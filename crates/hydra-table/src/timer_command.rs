@@ -183,7 +183,7 @@ pub(crate) fn family(handle: SessionHandle, character: String) -> Handler {
             };
             // The usage and the listing have columns.
             let table = |lines: Vec<String>| {
-                handle.say(Notice::table(NoticeKind::Info, lines).answering());
+                handle.say(crate::commands::table_or_help(lines, HELP).answering());
             };
             let Some(snapshot) = handle.snapshot().await else {
                 return;

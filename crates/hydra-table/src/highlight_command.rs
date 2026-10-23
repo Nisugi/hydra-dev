@@ -85,7 +85,7 @@ pub(crate) fn family(handle: SessionHandle) -> crate::commands::Handler {
         let table = matches!(asked, Ok(Asked::Help | Asked::List(_)));
         let said = asked.and_then(|asked| run(&crate::account::data_dir(), asked));
         let notice = match said {
-            Ok(lines) if table => Notice::table(NoticeKind::Info, lines),
+            Ok(lines) if table => crate::commands::table_or_help(lines, HELP),
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, format!("Triggers: {why}")),
         };

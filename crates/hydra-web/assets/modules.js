@@ -47,10 +47,43 @@ export function lineEl(line, tapped) {
   if (line.kind === "picture" && line.picture && PICTURE_SOURCE.test(line.picture.src)) {
     return pictureEl(line, tapped);
   }
+  if (line.kind === "help" && Array.isArray(line.help)) return helpEl(line.help);
   const el = runsEl(line.runs, tapped, "div");
   el.className = `text-line line ${line.kind}`;
   if (line.stream) el.dataset.stream = line.stream;
   if (line.kind === "picture" && !line.runs.length) el.hidden = true;
+  return el;
+}
+
+/**
+ * Help in two columns: each command in the accent colour and the
+ * fixed-width font, what it does beside it, wrapping in its own column; a
+ * heading over its commands, a note across both.
+ */
+function helpEl(parts) {
+  const el = document.createElement("div");
+  el.className = "line help";
+  for (const part of parts) {
+    if ("heading" in part) {
+      const heading = document.createElement("div");
+      heading.className = "help-heading";
+      heading.textContent = part.heading;
+      el.append(heading);
+    } else if ("note" in part) {
+      const note = document.createElement("div");
+      note.className = "help-note";
+      note.textContent = part.note;
+      el.append(note);
+    } else if (part.entry) {
+      const command = document.createElement("span");
+      command.className = "help-command mono";
+      command.textContent = part.entry.command;
+      const says = document.createElement("span");
+      says.className = "help-says";
+      says.textContent = part.entry.says;
+      el.append(command, says);
+    }
+  }
   return el;
 }
 

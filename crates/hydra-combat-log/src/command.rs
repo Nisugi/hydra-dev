@@ -15,7 +15,7 @@ pub const HELP: &[&str] = &[
     "cstats all | last <n>       every hunt added up, or the last n",
     "cstats abilities [SCOPE]    damage by ability, the flares, and the attacks against you",
     "cstats attacks [SCOPE] [recent [<n>]] [page <p>] [per <n>]  every attack name by damage, a page at a time; recent, the newest first",
-    "cstats attack [<name> [<n>]] the nth instance of an attack (the latest by default); attack #<id> by row",
+    "cstats attack [<name> [<n>]]  the nth instance of an attack (the latest by default); attack #<id> by row",
     "cstats creatures [SCOPE] [recent [<n>]] [page <p>] [per <n>]  every creature by damage, a page at a time; recent, the newest first",
     "cstats creature <id>|<noun> [<n>]  a creature's sequences; creature full <id>, its whole tree",
     "cstats tree <id>            a spawn tree by its root attack",

@@ -121,13 +121,7 @@ pub(crate) fn family(handle: SessionHandle, dir: PathBuf) -> Handler {
         }
         let rest = rest.trim().to_owned();
         if rest.eq_ignore_ascii_case("help") {
-            handle.say(
-                Notice::table(
-                    NoticeKind::Info,
-                    HELP.iter().map(|l| (*l).to_owned()).collect(),
-                )
-                .answering(),
-            );
+            handle.say(Notice::help_table(NoticeKind::Info, HELP).answering());
             return Some(Claimed::Done);
         }
         let groups = if rest.is_empty() || rest.eq_ignore_ascii_case("reset") {

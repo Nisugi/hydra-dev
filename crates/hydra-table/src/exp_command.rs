@@ -29,7 +29,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
                 hydra_exp::answer(ledger, &writer, &who, &asked, now)
             });
             let notice = match said {
-                Ok(lines) => Notice::table(NoticeKind::Info, lines),
+                Ok(lines) => crate::commands::table_or_help(lines, hydra_exp::HELP),
                 Err(why) => Notice::line(NoticeKind::Error, format!("Exp: {why}")),
             };
             handle.say(notice.answering());

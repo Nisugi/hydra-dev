@@ -107,7 +107,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
             run(&crate::account::data_dir(), &own, asked)
         });
         let notice = match said {
-            Ok(lines) if table => Notice::table(NoticeKind::Info, lines),
+            Ok(lines) if table => crate::commands::table_or_help(lines, HELP),
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, format!("Aliases: {why}")),
         };

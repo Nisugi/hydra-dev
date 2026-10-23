@@ -19,7 +19,7 @@ use crate::commands::Handler;
 const HELP: &[&str] = &[
     "note                    every note, by who wrote it, each with its first line",
     "note <name>             one note; your own first, then anyone's",
-    "note write <name> <text> make it say this, or make it",
+    "note write <name> <text>  make it say this, or make it",
     "note add <name> <text>   a line added to the end of it",
     "note clip <name>        what you last copied in the story added to it, links kept; nothing copied, the room",
     "note forget <name>      take it out, its text said back",
@@ -216,7 +216,7 @@ pub(crate) fn clipped(
 /// What is said of `said`: a table, prose, or why not.
 fn notice_of(said: Result<(Vec<String>, bool), String>) -> Notice {
     match said {
-        Ok((lines, true)) => Notice::table(NoticeKind::Info, lines),
+        Ok((lines, true)) => crate::commands::table_or_help(lines, HELP),
         Ok((lines, false)) => Notice::prose(NoticeKind::Info, lines),
         Err(why) => Notice::line(NoticeKind::Error, why),
     }

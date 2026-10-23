@@ -16,7 +16,7 @@ pub const HELP: &[&str] = &[
     "exp timing             how far apart the pulses came",
     "exp level              the level reached, what is left, and when at today's pace",
     "exp favor              Voln favor as last seen; exp resource, the profession's points",
-    "exp report <from> <to> the whole report over a span: times as 13:05, \"07-20 13:05\" or \"2026-07-20 13:05:52\"",
+    "exp report <from> <to>  the whole report over a span: times as 13:05, \"07-20 13:05\" or \"2026-07-20 13:05:52\"",
     "exp addgain <n>        a gain the bar did not state, typed in",
     "exp clean              drop rows with no gain; exp reset, every row of this character's (asks first)",
     "Nothing is ever sent to the game: the bars the game sends on its own are what is recorded.",

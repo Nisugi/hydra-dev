@@ -79,7 +79,7 @@ pub(crate) fn family(
             };
             let notice = match said {
                 Ok(Said::Lines(lines)) => Notice::prose(NoticeKind::Info, lines),
-                Ok(Said::Table(lines)) => Notice::table(NoticeKind::Info, lines),
+                Ok(Said::Table(lines)) => crate::commands::table_or_help(lines, HELP),
                 Err(why) => Notice::line(NoticeKind::Error, format!("Travel: {why}")),
             };
             handle.say(notice.answering());

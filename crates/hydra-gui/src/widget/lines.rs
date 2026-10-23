@@ -382,10 +382,7 @@ fn said<'a>(
         Shown::Game(runs) => Some(plain(runs)),
         Shown::From(stream, runs) if !open.contains(stream) => Some(plain(runs)),
         Shown::Hydra(text) if !hydra => Some(Cow::Owned(format!("[Hydra] {text}"))),
-        Shown::Said(notice) => Some(Cow::Owned(notice.lines().join(
-            "
-",
-        ))),
+        Shown::Said(notice) => Some(Cow::Owned(notice.lines().join("\n"))),
         Shown::Typed { prompt, line } if options.echo => {
             Some(Cow::Owned(format!("{prompt}{line}")))
         }
@@ -407,6 +404,7 @@ pub(super) fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) ->
     };
     let mut clicked = None;
     match &notice.body {
+        Body::Help { parts, .. } => clicked = help_drawn(ui, parts),
         Body::Lines(lines) => {
             for line in lines {
                 plain_row(ui, line, color, false);
@@ -452,6 +450,94 @@ pub(super) fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) ->
                     Clicked::Command(command.clone())
                 } else {
                     Clicked::FromGame(command.clone())
+                });
+            }
+        }
+    }
+    clicked
+}
+
+/// Help, drawn in two columns: each command in the accent colour and the
+/// fixed-width font, a link where a click only shows something; what it
+/// does in the text colour, wrapping within its own column. A heading
+/// stands over its commands, a note runs across both. The command clicked,
+/// if one was.
+fn help_drawn(ui: &mut egui::Ui, parts: &[hydra_session::notice::HelpPart]) -> Option<Clicked> {
+    use hydra_session::notice::HelpPart;
+    let ctx = ui.ctx().clone();
+    let (accent, text) = (theme::color(&ctx, T::Accent), theme::color(&ctx, T::Text));
+    let mono = egui::TextStyle::Monospace.resolve(ui.style());
+    // As wide as the widest command, and no more than half the width.
+    let widest = parts
+        .iter()
+        .filter_map(|part| match part {
+            HelpPart::Entry { command, .. } => Some(
+                ui.painter()
+                    .layout_no_wrap(command.clone(), mono.clone(), accent)
+                    .size()
+                    .x,
+            ),
+            _ => None,
+        })
+        .fold(0.0_f32, f32::max);
+    let column = (widest + 16.0).min(ui.available_width() * 0.5);
+    let mut clicked = None;
+    for (at, part) in parts.iter().enumerate() {
+        match part {
+            HelpPart::Heading(heading) => {
+                if at > 0 {
+                    ui.add_space(6.0);
+                }
+                // Larger and strong, in the text colour: it reads as a heading
+                // whatever the theme's Hydra colour.
+                let size = egui::TextStyle::Body.resolve(ui.style()).size + 2.0;
+                ui.label(egui::RichText::new(heading).strong().size(size).color(text));
+            }
+            HelpPart::Note(note) if note.is_empty() => {
+                ui.add_space(4.0);
+            }
+            HelpPart::Note(note) => {
+                ui.add(egui::Label::new(egui::RichText::new(note).color(text)).wrap());
+            }
+            HelpPart::Entry {
+                command,
+                runs,
+                says,
+            } => {
+                ui.horizontal_top(|ui| {
+                    let mut words = egui::RichText::new(command).monospace().color(accent);
+                    if runs.is_some() {
+                        words = words.underline();
+                    }
+                    let sense = if runs.is_some() {
+                        egui::Sense::click()
+                    } else {
+                        egui::Sense::hover()
+                    };
+                    // Its own column, set in a little, the command at its left.
+                    let height = ui.text_style_height(&egui::TextStyle::Monospace);
+                    let shown = ui
+                        .allocate_ui_with_layout(
+                            egui::vec2(column, height),
+                            egui::Layout::left_to_right(egui::Align::TOP),
+                            |ui| {
+                                // A command longer than its column wraps in it.
+                                ui.set_min_width(column);
+                                ui.set_max_width(column);
+                                ui.add_space(8.0);
+                                ui.add(egui::Label::new(words).sense(sense).wrap())
+                            },
+                        )
+                        .inner;
+                    if let Some(runs) = runs {
+                        let shown = shown.on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if shown.clicked() {
+                            clicked = Some(Clicked::Command(runs.clone()));
+                        }
+                    }
+                    ui.vertical(|ui| {
+                        ui.add(egui::Label::new(egui::RichText::new(says).color(text)).wrap());
+                    });
                 });
             }
         }
@@ -626,6 +712,69 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
     use hydra_session::Event;
+
+    /// Help is drawn in two columns, a heading over its commands: a click
+    /// on a linked command runs it, one with no link runs nothing.
+    #[test]
+    fn help_is_two_columns_and_its_links_run() {
+        use hydra_session::notice::HelpPart;
+        let notice = hydra_session::Notice::help(
+            hydra_session::NoticeKind::Info,
+            vec![
+                HelpPart::Note("Hydra's commands start with .".to_owned()),
+                HelpPart::Heading("Travel".to_owned()),
+                HelpPart::Entry {
+                    command: "go2 help".to_owned(),
+                    runs: Some("go2 help".to_owned()),
+                    says: "walk anywhere; route2 shows the way, and this is long \
+                           enough to wrap within its own column"
+                        .to_owned(),
+                },
+                HelpPart::Entry {
+                    command: "portal".to_owned(),
+                    runs: None,
+                    says: "the ways out that are no direction".to_owned(),
+                },
+                HelpPart::Entry {
+                    command: "cstats attacks [SCOPE] [recent [<n>]] [page <p>] [per <n>]"
+                        .to_owned(),
+                    runs: None,
+                    says: "every attack, a page at a time".to_owned(),
+                },
+                HelpPart::Entry {
+                    command: "map".to_owned(),
+                    runs: None,
+                    says: "the Map Explorer".to_owned(),
+                },
+            ],
+        );
+        let mut harness = Harness::builder().with_size((420.0, 220.0)).build_ui_state(
+            move |ui, clicked: &mut Option<Clicked>| {
+                if let Some(now) = notice_lines(ui, &notice) {
+                    *clicked = Some(now);
+                }
+            },
+            None,
+        );
+        harness.run();
+        assert!(harness.query_by_label("Travel").is_some(), "the heading");
+        harness.get_by_label("portal").click();
+        harness.run();
+        assert!(harness.state().is_none(), "no link, nothing run");
+        harness.get_by_label("go2 help").click();
+        harness.run();
+        assert!(
+            matches!(harness.state(), Some(Clicked::Command(command)) if command == "go2 help"),
+            "{:?}",
+            harness.state()
+        );
+        if let Some(folder) = std::env::var_os("HYDRA_LOOK_AT") {
+            let image = harness.render().expect("drawn");
+            image
+                .save(std::path::Path::new(&folder).join("help.png"))
+                .expect("written");
+        }
+    }
 
     /// A story that heard a swing, its prompt, and a thought, and the player
     /// typing `look`: every line at 7:08:05 in the evening.

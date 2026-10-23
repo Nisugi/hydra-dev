@@ -27,7 +27,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
                 hydra_rewards::answer(ledger, &who, &rest, hydra_net::eastern::now())
             });
             let notice = match said {
-                Ok(lines) => Notice::table(NoticeKind::Info, lines),
+                Ok(lines) => crate::commands::table_or_help(lines, hydra_rewards::HELP),
                 Err(why) => Notice::line(NoticeKind::Error, format!("Rewards: {why}")),
             };
             handle.say(notice.answering());

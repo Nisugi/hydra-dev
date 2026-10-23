@@ -144,7 +144,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
         }
         let said = answer(&handle, &roster_name, &asked);
         let notice = match said {
-            Ok(lines) => Notice::table(NoticeKind::Info, lines),
+            Ok(lines) => crate::commands::table_or_help(lines, HELP),
             Err(why) => Notice::line(NoticeKind::Error, why),
         };
         handle.say(notice.answering());

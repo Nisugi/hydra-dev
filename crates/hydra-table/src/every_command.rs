@@ -141,13 +141,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
         };
         match asked(rest) {
             Asked::Shown => say(NoticeKind::Info, shown(&roster_name)),
-            Asked::Help => handle.say(
-                Notice::table(
-                    NoticeKind::Info,
-                    HELP.iter().map(|&line| line.to_owned()).collect(),
-                )
-                .answering(),
-            ),
+            Asked::Help => handle.say(Notice::help_table(NoticeKind::Info, HELP).answering()),
             Asked::Off => say(
                 NoticeKind::Info,
                 if stop_every(&roster_name) {

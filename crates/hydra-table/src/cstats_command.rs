@@ -26,12 +26,25 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
         crate::commands::spawn(async move {
             let said = who(&roster_name).and_then(|who| {
                 let asked = hydra_combat_log::parse(&rest)?;
+                // Help in help's own columns, its quick actions after it.
+                if matches!(asked, hydra_combat_log::Asked::Help) {
+                    return Ok(None);
+                }
                 let (ledger, _) = crate::ledger::open()
                     .ok_or_else(|| "the ledger could not be opened.".to_owned())?;
-                hydra_combat_log::answer(ledger, &who, &asked)
+                hydra_combat_log::answer(ledger, &who, &asked).map(Some)
             });
             let notice = match said {
-                Ok(lines) => Notice::linked(NoticeKind::Info, hydra_combat_log::linked(&lines)),
+                Ok(None) => {
+                    handle.say(
+                        Notice::help_table(NoticeKind::Info, hydra_combat_log::HELP).answering(),
+                    );
+                    let actions = hydra_combat_log::report::quick_actions(None);
+                    Notice::linked(NoticeKind::Info, hydra_combat_log::linked(&actions))
+                }
+                Ok(Some(lines)) => {
+                    Notice::linked(NoticeKind::Info, hydra_combat_log::linked(&lines))
+                }
                 Err(why) => Notice::line(NoticeKind::Error, format!("Combat: {why}")),
             };
             handle.say(notice.answering());

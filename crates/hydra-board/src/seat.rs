@@ -730,10 +730,7 @@ mod tests {
                 Shown::Gap => "[gap]".to_owned(),
                 Shown::Hydra(text) => format!("[hydra] {text}"),
                 Shown::Picture(picture) => format!("[picture] {}", picture.src),
-                Shown::Said(notice) => notice.lines().join(
-                    "
-",
-                ),
+                Shown::Said(notice) => notice.lines().join("\n"),
             })
             .collect()
     }

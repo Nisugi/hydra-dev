@@ -1404,10 +1404,7 @@ mod tests {
             Shown::Prompt(prompt) => prompt.clone(),
             Shown::Gap => "[gap]".to_owned(),
             Shown::Hydra(text) => format!("[hydra] {text}"),
-            Shown::Said(notice) => notice.lines().join(
-                "
-",
-            ),
+            Shown::Said(notice) => notice.lines().join("\n"),
             Shown::Picture(picture) => format!("[picture {}]", picture.src),
         }
     }

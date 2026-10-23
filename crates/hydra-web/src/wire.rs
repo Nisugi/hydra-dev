@@ -727,6 +727,27 @@ pub struct Line {
     /// A `picture` line's picture, when it is shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<PictureOut>,
+    /// A `help` line's parts, drawn in two columns; its runs are the same
+    /// as plain lines, for a page that draws no columns.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<Vec<HelpOut>>,
+}
+
+/// One part of help, as the page draws it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelpOut {
+    /// A heading over the commands after it.
+    Heading(String),
+    /// A command, and what it does.
+    Entry {
+        /// The command as typed, without its symbol.
+        command: String,
+        /// What it does.
+        says: String,
+    },
+    /// A line across both columns.
+    Note(String),
 }
 
 /// A picture placed in the story, as the page draws it.
@@ -1022,6 +1043,7 @@ pub fn story_line(shown: &Shown, pictures: &Pictures) -> Line {
             stream: None,
             runs,
             picture,
+            help: None,
         };
     }
     let (kind, stream, runs) = match shown {
@@ -1039,6 +1061,9 @@ pub fn story_line(shown: &Shown, pictures: &Pictures) -> Line {
             vec![plain("— lines were lost here —", Some(Token::Warning))],
         ),
         Shown::Hydra(text) => ("hydra", None, vec![plain(text, Some(Token::Hydra))]),
+        Shown::Said(notice) if matches!(notice.body, hydra_session::notice::Body::Help { .. }) => {
+            return help_line(notice);
+        }
         Shown::Said(notice) => {
             let token = match notice.kind {
                 NoticeKind::Error => Token::Wrong,
@@ -1057,6 +1082,36 @@ pub fn story_line(shown: &Shown, pictures: &Pictures) -> Line {
         stream,
         runs,
         picture: None,
+        help: None,
+    }
+}
+
+/// Help, as a `help` line: its parts for the page's two columns, and its
+/// plain lines for a page that draws none.
+fn help_line(notice: &hydra_session::Notice) -> Line {
+    use hydra_session::notice::{Body, HelpPart};
+    let Body::Help { parts, .. } = &notice.body else {
+        return line(&Shown::Hydra(notice.lines().join("\n")));
+    };
+    let help = parts
+        .iter()
+        .map(|part| match part {
+            HelpPart::Heading(heading) => HelpOut::Heading(heading.clone()),
+            HelpPart::Entry { command, says, .. } => HelpOut::Entry {
+                command: command.clone(),
+                says: says.clone(),
+            },
+            HelpPart::Note(note) => HelpOut::Note(note.clone()),
+        })
+        .collect();
+    let mut said = plain(&notice.lines().join("\n"), Some(Token::Hydra));
+    said.mono = true;
+    Line {
+        kind: "help",
+        stream: None,
+        runs: vec![said],
+        picture: None,
+        help: Some(help),
     }
 }
 
@@ -1390,6 +1445,37 @@ pub fn menu(groups: Vec<MenuGroup>) -> Vec<MenuGroupOut> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Help goes to the page as a `help` line whose parts its script draws
+    /// in two columns -- `heading`, `entry` with its command and what it
+    /// does, `note` -- with its plain lines beside them.
+    #[test]
+    fn help_goes_as_its_parts() {
+        use hydra_session::notice::HelpPart;
+        let notice = hydra_session::Notice::help(
+            NoticeKind::Info,
+            vec![
+                HelpPart::Note("first".to_owned()),
+                HelpPart::Heading("Travel".to_owned()),
+                HelpPart::Entry {
+                    command: "go2 help".to_owned(),
+                    runs: Some("go2 help".to_owned()),
+                    says: "walk anywhere".to_owned(),
+                },
+            ],
+        );
+        let line = line(&Shown::Said(notice));
+        assert_eq!(line.kind, "help");
+        assert_eq!(
+            serde_json::to_value(&line.help).expect("written"),
+            serde_json::json!([
+                {"note": "first"},
+                {"heading": "Travel"},
+                {"entry": {"command": "go2 help", "says": "walk anywhere"}},
+            ])
+        );
+        assert!(line.runs[0].text.contains("go2 help  walk anywhere"));
+    }
 
     /// Each message is named by `t`, and what the page says is read by it.
     #[test]

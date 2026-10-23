@@ -107,10 +107,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
         let rest = rest.trim();
         let (sub, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
         let notice = match sub.to_lowercase().as_str() {
-            "" | "help" => Notice::table(
-                NoticeKind::Info,
-                HELP.iter().map(|&line| line.to_owned()).collect(),
-            ),
+            "" | "help" => Notice::help_table(NoticeKind::Info, HELP),
             "start" => start(&handle, &roster_name, Resume::New),
             "resume" if arg.is_empty() => start(&handle, &roster_name, Resume::Newest),
             "resume" => start(

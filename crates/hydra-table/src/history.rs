@@ -276,7 +276,7 @@ pub(crate) fn family(
                 // Every answer has columns: the usage, the days and their
                 // sizes, lines read back behind their clocks.
                 Ok(Ok(lines)) => {
-                    handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
+                    handle.say_unlogged(crate::commands::table_or_help(lines, USAGE).answering());
                 }
                 Ok(Err(why)) => {
                     handle.say(

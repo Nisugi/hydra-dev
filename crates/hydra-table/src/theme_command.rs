@@ -94,7 +94,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
         let table = matches!(asked, Ok(Asked::Help));
         let said = asked.and_then(|asked| run(&dir, &roster_name, asked));
         let notice = match said {
-            Ok(lines) if table => Notice::table(NoticeKind::Info, lines),
+            Ok(lines) if table => crate::commands::table_or_help(lines, HELP),
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, format!("Theme: {why}")),
         };

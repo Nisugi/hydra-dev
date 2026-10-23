@@ -161,13 +161,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
             handle.say(Notice::prose(kind, lines).answering());
         };
         match asked(rest) {
-            Asked::Help => handle.say(
-                Notice::table(
-                    NoticeKind::Info,
-                    HELP.iter().map(|&line| line.to_owned()).collect(),
-                )
-                .answering(),
-            ),
+            Asked::Help => handle.say(Notice::help_table(NoticeKind::Info, HELP).answering()),
             Asked::Detail(id) => {
                 let line = format!("_inventory viewitem {} {id}", token());
                 let handle = handle.clone();

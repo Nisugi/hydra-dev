@@ -457,10 +457,7 @@ pub fn room_uid(state: &hydra_model::GameState) -> Option<u32> {
 #[must_use]
 pub fn answered(asked: Asked, uid: Option<u32>, profession: Option<&str>) -> Notice {
     match asked {
-        Asked::Help => Notice::table(
-            NoticeKind::Info,
-            HELP.iter().map(|&line| line.to_owned()).collect(),
-        ),
+        Asked::Help => Notice::help_table(NoticeKind::Info, HELP),
         Asked::Entry(name) => match named(&name).as_slice() {
             [] => Notice::line(
                 NoticeKind::Warn,
