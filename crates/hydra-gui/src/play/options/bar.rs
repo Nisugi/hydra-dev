@@ -161,6 +161,7 @@ fn thresholds_row(now: &Look, default: &Look) -> Row {
         ),
         here: now.thresholds != default.thresholds,
         from: None,
+        needs: None,
     }
 }
 
@@ -200,6 +201,7 @@ pub(super) fn bar_rows(
         value,
         here,
         from: None,
+        needs: None,
     };
     let says = |key: &str, label: &str, help: &str, now: bool, default: bool| {
         row(
@@ -286,7 +288,30 @@ pub(super) fn bar_rows(
     .chain(clock.then(|| clock_row(now, default)))
     .chain(image_rows(now, pictures))
     .chain(emblems.map(|names| emblem_row(now, names)))
+    .map(|row| Row {
+        needs: rests_on(&row.key, now),
+        ..row
+    })
     .collect()
+}
+
+/// Why the row `key` of a bar looking as `now` does nothing now, when it
+/// does nothing: what it shapes is not drawn.
+fn rests_on(key: &str, now: &Look) -> Option<String> {
+    match key {
+        "ring" if now.fills != Fills::Ring => Some("Set Fills to a ring first."),
+        "label" | "words" | "numbers" | "percent" | "text_color" | "outline_color" | "outline"
+            if now.place == Place::Hidden =>
+        {
+            Some("Set Text to show the words first.")
+        }
+        "track" if now.fills == Fills::Orb => Some("An orb has no track: it wears its glass."),
+        "track" if now.background.is_some() => {
+            Some("Take the background away first: the track shows only without one.")
+        }
+        _ => None,
+    }
+    .map(str::to_owned)
 }
 
 /// A bar's words' colour and their outline's colour and width, as `now`
@@ -300,18 +325,21 @@ fn text_rows(now: &Look, default: &Look) -> [Row; 3] {
         value: Value::Text(set.map(crate::menu::hex).unwrap_or_default()),
         here: set.is_some(),
         from: None,
+        needs: None,
     };
     [
         color(
             "text_color",
             "Text colour",
-            "Its words' colour; empty, black or white inside the bar, whichever reads over what              is behind them, and the theme's text colour beside it.",
+            "Its words' colour; empty, black or white inside the bar, whichever reads over what \
+             is behind them, and the theme's text colour beside it.",
             now.text_color,
         ),
         color(
             "outline_color",
             "Outline colour",
-            "The outline round its words; empty, the other of black and white from the words              inside the bar, and no outline beside it.",
+            "The outline round its words; empty, the other of black and white from the words \
+             inside the bar, and no outline beside it.",
             now.outline_color,
         ),
         Row {
@@ -328,6 +356,7 @@ fn text_rows(now: &Look, default: &Look) -> [Row; 3] {
             value: Value::Text(now.outline.to_string()),
             here: now.outline != default.outline,
             from: None,
+            needs: None,
         },
     ]
 }
@@ -343,6 +372,7 @@ fn clock_row(now: &Look, default: &Look) -> Row {
         value: Value::On(now.clock),
         here: now.clock != default.clock,
         from: None,
+        needs: None,
     }
 }
 
@@ -360,6 +390,7 @@ fn image_rows(now: &Look, pictures: &Pictures) -> Vec<Row> {
         value: Value::Text(set.clone().unwrap_or_default()),
         here: set.is_some(),
         from: None,
+        needs: None,
     };
     vec![
         row(
@@ -398,6 +429,7 @@ fn image_rows(now: &Look, pictures: &Pictures) -> Vec<Row> {
             ),
             here: now.track != Track::default(),
             from: None,
+            needs: None,
         },
         row(
             "overlay",
@@ -426,6 +458,7 @@ fn emblem_row(now: &Look, (first, second): (&str, &str)) -> Row {
         value: Value::Text(if now.second_emblem { "second" } else { "first" }.to_owned()),
         here: now.second_emblem,
         from: None,
+        needs: None,
     }
 }
 

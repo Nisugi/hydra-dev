@@ -123,6 +123,7 @@ fn toggle(key: &str, label: &str, help: &str, on: bool, default: bool) -> Row {
         value: Value::On(on),
         here: on != default,
         from: None,
+        needs: None,
     }
 }
 
@@ -136,6 +137,7 @@ fn heading(label: &str) -> Row {
         value: Value::Unset,
         here: false,
         from: None,
+        needs: None,
     }
 }
 
@@ -149,6 +151,7 @@ fn color_row(key: &str, label: &str, help: &str, color: Option<[u8; 3]>) -> Row 
         value: Value::Text(color.map(crate::menu::hex).unwrap_or_default()),
         here: color.is_some(),
         from: None,
+        needs: None,
     }
 }
 
@@ -175,6 +178,7 @@ fn choice_row(
         value: Value::Text(now.to_owned()),
         here,
         from: None,
+        needs: None,
     }
 }
 
@@ -232,6 +236,8 @@ fn name_rows(look: &TargetsLook, default: &TargetsLook) -> Vec<Row> {
 /// The Targets widget's rows about the health: the bar, its height, the
 /// percent, the bar's colours.
 fn health_rows(look: &TargetsLook, default: &TargetsLook) -> Vec<Row> {
+    // How the bar is drawn: nothing to set while there is none.
+    let barless = (!look.bar).then(|| "Turn on Health bar first.".to_owned());
     vec![
         heading("Health"),
         toggle(
@@ -250,6 +256,7 @@ fn health_rows(look: &TargetsLook, default: &TargetsLook) -> Vec<Row> {
             value: Value::Text(look.height.to_string()),
             here: look.height != default.height,
             from: None,
+            needs: barless.clone(),
         },
         toggle(
             PERCENT,
@@ -280,6 +287,7 @@ fn health_rows(look: &TargetsLook, default: &TargetsLook) -> Vec<Row> {
             ),
             here: !look.thresholds.is_empty(),
             from: None,
+            needs: barless,
         },
     ]
 }
@@ -317,6 +325,7 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
         value: Value::Text(look.shown.to_string()),
         here: look.shown != default.shown,
         from: None,
+        needs: None,
     });
     rows.push(toggle(
         WRAP,
@@ -353,6 +362,7 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
         ),
         here: !look.statuses.is_empty(),
         from: None,
+        needs: None,
     });
     rows
 }

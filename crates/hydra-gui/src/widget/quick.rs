@@ -302,6 +302,7 @@ pub(crate) fn rows(look: Option<&QuickLook>) -> Vec<hydra_ui::settings::Row> {
         value: Value::Table(links.iter().map(|cells| cells.to_vec()).collect()),
         here: false,
         from: None,
+        needs: None,
     }]
 }
 

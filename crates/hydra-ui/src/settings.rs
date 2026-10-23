@@ -44,6 +44,10 @@ pub struct Row {
     /// can: a setting's level -- `built in`, `global`, `the profile`, `the
     /// character's file`. Shown in place of *default*.
     pub from: Option<String>,
+    /// Why it cannot be changed now, when it cannot: the setting it rests
+    /// on is off -- `Turn on Claim the login reward first.` Drawn greyed
+    /// and still, the reason on hover; `None`, it can be.
+    pub needs: Option<String>,
 }
 
 impl Row {
@@ -70,6 +74,7 @@ impl Row {
             value: Value::Unset,
             here: false,
             from: None,
+            needs: None,
         }
     }
 }

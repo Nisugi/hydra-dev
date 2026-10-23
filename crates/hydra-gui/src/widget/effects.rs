@@ -693,6 +693,7 @@ fn rows_showing(
             value: Value::On(now.numbers),
             here: here[0],
             from: from[0].clone(),
+            needs: None,
         },
         Row {
             key: keys[1].to_owned(),
@@ -708,6 +709,7 @@ fn rows_showing(
             value: Value::Text(now.height.to_string()),
             here: here[1],
             from: from[1].clone(),
+            needs: None,
         },
         Row {
             key: keys[2].to_owned(),
@@ -725,6 +727,7 @@ fn rows_showing(
                 .map_or(Value::Unset, |gap| Value::Text(gap.to_string())),
             here: here[2],
             from: from[2].clone(),
+            needs: None,
         },
     ]
 }
@@ -903,6 +906,7 @@ pub(crate) fn timers_rows(
                 value: Value::On(on),
                 here: is_on(&default, key) != Some(on),
                 from: None,
+                needs: None,
             }
         })
         .collect();

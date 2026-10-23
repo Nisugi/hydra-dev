@@ -437,6 +437,7 @@ impl Own {
             value: Value::Text(value.to_owned()),
             here: set,
             from: None,
+            needs: None,
         };
         Page {
             id: HUB_PAGE.to_owned(),
@@ -468,13 +469,18 @@ impl Own {
                     self.follow_computer(),
                     self.file.follow_computer,
                 ),
-                choice(
-                    "light_theme",
-                    "Light theme",
-                    "Worn while the computer is in light mode, when following it.".to_owned(),
-                    self.light_theme(),
-                    self.file.light_theme.is_some(),
-                ),
+                Row {
+                    needs: (!self.follow_computer()).then(|| {
+                        "Turn on Follow the computer's dark or light mode first.".to_owned()
+                    }),
+                    ..choice(
+                        "light_theme",
+                        "Light theme",
+                        "Worn while the computer is in light mode, when following it.".to_owned(),
+                        self.light_theme(),
+                        self.file.light_theme.is_some(),
+                    )
+                },
             ],
         }
     }
@@ -502,6 +508,7 @@ impl Own {
             value: Value::Text(self.web_port().to_string()),
             here: self.file.web_port.is_some(),
             from: None,
+            needs: None,
         }
     }
 
@@ -510,7 +517,10 @@ impl Own {
         Row {
             key: "graphics".to_owned(),
             label: "Graphics".to_owned(),
-            help: "On Windows, how the windows are drawn. Vulkan opens at once;                    DirectX 12 can take half a minute to open on some computers, but                    is the one to choose where Vulkan crashes. Takes from Hydra's next                    start; WGPU_BACKEND set in the environment still wins."
+            help: "On Windows, how the windows are drawn. Vulkan opens at once; DirectX 12 can \
+                   take half a minute to open on some computers, but is the one to choose where \
+                   Vulkan crashes. Takes from Hydra's next start; WGPU_BACKEND set in the \
+                   environment still wins."
                 .to_owned(),
             kind: RowKind::Choice(
                 Graphics::CHOICES
@@ -519,8 +529,14 @@ impl Own {
                     .collect(),
             ),
             value: Value::Text(self.graphics().key().to_owned()),
-            here: self.file.graphics.as_deref().and_then(Graphics::of).is_some(),
+            here: self
+                .file
+                .graphics
+                .as_deref()
+                .and_then(Graphics::of)
+                .is_some(),
             from: None,
+            needs: None,
         }
     }
 
@@ -540,7 +556,8 @@ impl Own {
         self.keep(file)?;
         Ok(match self.graphics() {
             Graphics::Auto => {
-                "The windows open on Vulkan where a card has it, DirectX 12 otherwise,                  from Hydra's next start."
+                "The windows open on Vulkan where a card has it, DirectX 12 otherwise, from \
+                 Hydra's next start."
                     .to_owned()
             }
             Graphics::Vulkan => "The windows open on Vulkan, from Hydra's next start.".to_owned(),
@@ -561,15 +578,20 @@ impl Own {
                 self.checks_for_updates(),
                 self.file.check_updates,
             ),
-            toggle(
-                "update_when_idle",
-                "Update on its own",
-                "Fetch a newer Hydra as soon as one is out, with no one asking. It \
+            Row {
+                // Fetched only once a look has found it.
+                needs: (!self.checks_for_updates())
+                    .then(|| "Turn on Check for updates first.".to_owned()),
+                ..toggle(
+                    "update_when_idle",
+                    "Update on its own",
+                    "Fetch a newer Hydra as soon as one is out, with no one asking. It \
                  runs from Hydra's next start: when Hydra starts fresh with nothing \
                  playing, or is started again.",
-                self.updates_on_its_own(),
-                self.file.update_when_idle,
-            ),
+                    self.updates_on_its_own(),
+                    self.file.update_when_idle,
+                )
+            },
         ]
     }
 
@@ -641,6 +663,8 @@ impl Own {
                 value: Value::Text(self.file.pictures_folder.clone().unwrap_or_default()),
                 here: self.file.pictures_folder.is_some(),
                 from: None,
+                needs: (!self.story_pictures())
+                    .then(|| "Turn on Pictures in the story first.".to_owned()),
             },
         ]
     }
@@ -708,6 +732,7 @@ impl Own {
             value: Value::Text(self.fresh_seconds().to_string()),
             here: self.file.fresh_seconds.is_some(),
             from: None,
+            needs: None,
         }
     }
 
@@ -724,6 +749,7 @@ impl Own {
             value: Value::Text(self.volume().to_string()),
             here: self.file.volume.is_some(),
             from: None,
+            needs: None,
         }
     }
 
@@ -744,6 +770,7 @@ impl Own {
             value: Value::Text(self.zoom().to_string()),
             here: self.file.zoom.is_some(),
             from: None,
+            needs: None,
         }
     }
 
@@ -945,6 +972,7 @@ fn heading(label: &str) -> Row {
         value: Value::Unset,
         here: false,
         from: None,
+        needs: None,
     }
 }
 
@@ -957,6 +985,7 @@ fn toggle(key: &str, label: &str, help: &str, on: bool, set: Option<bool>) -> Ro
         value: Value::On(on),
         here: set.is_some(),
         from: None,
+        needs: None,
     }
 }
 

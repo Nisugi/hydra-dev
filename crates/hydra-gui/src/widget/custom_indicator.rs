@@ -166,6 +166,7 @@ pub(crate) fn rows(custom: Option<&CustomIndicator>, every: &status::EveryIndica
             value,
             here,
             from: None,
+            needs: None,
         };
     let mut rows = vec![
         row(

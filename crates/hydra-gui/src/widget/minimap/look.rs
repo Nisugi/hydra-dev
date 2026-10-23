@@ -63,6 +63,7 @@ pub(crate) fn rows(look: Option<&MinimapLook>) -> Vec<Row> {
         value: Value::Text(format!("{value}")),
         here: (value - default).abs() > f32::EPSILON,
         from: None,
+        needs: None,
     };
     vec![
         zoom(
@@ -94,6 +95,7 @@ pub(crate) fn rows(look: Option<&MinimapLook>) -> Vec<Row> {
             value: Value::Text(now.maps_out.to_string()),
             here: now.maps_out != default.maps_out,
             from: None,
+            needs: None,
         },
         Row {
             key: "centred".to_owned(),
@@ -105,6 +107,7 @@ pub(crate) fn rows(look: Option<&MinimapLook>) -> Vec<Row> {
             value: Value::On(now.centred),
             here: now.centred != default.centred,
             from: None,
+            needs: None,
         },
         Row {
             key: "flow".to_owned(),
@@ -116,6 +119,7 @@ pub(crate) fn rows(look: Option<&MinimapLook>) -> Vec<Row> {
             value: Value::On(now.flow),
             here: now.flow != default.flow,
             from: None,
+            needs: None,
         },
     ]
 }

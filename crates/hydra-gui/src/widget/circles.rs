@@ -99,6 +99,7 @@ pub(crate) fn row(circles: Option<&Circles>) -> Row {
         ),
         here: circles.is_some(),
         from: None,
+        needs: None,
     }
 }
 

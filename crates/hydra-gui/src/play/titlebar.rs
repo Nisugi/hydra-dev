@@ -342,6 +342,7 @@ impl TitleBar {
             value: Value::On(self.own),
             here: self.own,
             from: None,
+            needs: None,
         }];
         for side in Side::ALL {
             rows.push(Row {
@@ -355,6 +356,7 @@ impl TitleBar {
                 value: Value::Text(written(self.on(side))),
                 here: self.on(side) != default.on(side),
                 from: None,
+                needs: None,
             });
         }
         Page {

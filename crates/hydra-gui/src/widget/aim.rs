@@ -44,6 +44,7 @@ pub(crate) fn rows(look: Option<&AimLook>) -> Vec<Row> {
         value: Value::On(label),
         here: !label,
         from: None,
+        needs: None,
     }]
 }
 

@@ -1339,7 +1339,8 @@ fn side_unknown(here: &Here) -> Option<String> {
     let (place, memory, called) = SIDED.iter().find(|(place, ..)| *place == location)?;
     (!here.notes.memories.contains_key(*memory)).then(|| {
         format!(
-            "I do not know which side you came into {place} from, so the way back is not              priced. Set {called} on the Travel page, or ride in again."
+            "I do not know which side you came into {place} from, so the way back is not \
+             priced. Set {called} on the Travel page, or ride in again."
         )
     })
 }

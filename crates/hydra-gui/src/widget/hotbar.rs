@@ -116,6 +116,7 @@ pub(crate) fn rows(look: Option<&HotbarLook>, names: &[String]) -> Vec<Row> {
         here: chosen.is_some(),
         value: chosen.map_or(Value::Unset, Value::Text),
         from: None,
+        needs: None,
     }]
 }
 

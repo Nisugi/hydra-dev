@@ -145,7 +145,8 @@ pub const TABLE: &[Key] = &[
     Key::toggle(
         "call_wind",
         "Call wind into the sail",
-        "Sailing your own ship, cast Breeze (612) into the sail now and then, when this \n         character knows it.",
+        "Sailing your own ship, cast Breeze (612) into the sail now and then, when this \
+         character knows it.",
     ),
     Key::toggle(
         "use_seeking",

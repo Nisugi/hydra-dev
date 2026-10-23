@@ -137,6 +137,7 @@ pub(crate) fn rows(look: Option<&CompassLook>, sets: &[PathBuf]) -> Vec<Row> {
         value: Value::Text(picture.clone().unwrap_or_default()),
         here: picture.is_some(),
         from: None,
+        needs: None,
     }]
 }
 

@@ -575,6 +575,7 @@ mod tests {
             value: Value::Unset,
             here: false,
             from: None,
+            needs: None,
         };
         let page = Page {
             id: "widget:3".to_owned(),

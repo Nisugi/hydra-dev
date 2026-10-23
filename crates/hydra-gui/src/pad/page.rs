@@ -390,15 +390,19 @@ impl ControllerPage {
             ] {
                 ui.label(label);
                 let mut picked = now.clone();
-                egui::ComboBox::from_id_salt(("controller-moment", moment))
-                    .selected_text(picked.clone())
-                    .show_ui(ui, |ui| {
-                        for name in &names {
-                            ui.selectable_value(&mut picked, name.clone(), name);
-                        }
-                    })
-                    .response
-                    .on_hover_text("The pattern felt at this moment; off, nothing");
+                // Nothing is felt with rumble off: the pattern waits for it.
+                ui.add_enabled_ui(rumble.enabled, |ui| {
+                    egui::ComboBox::from_id_salt(("controller-moment", moment))
+                        .selected_text(picked.clone())
+                        .show_ui(ui, |ui| {
+                            for name in &names {
+                                ui.selectable_value(&mut picked, name.clone(), name);
+                            }
+                        })
+                        .response
+                        .on_hover_text("The pattern felt at this moment; off, nothing")
+                        .on_disabled_hover_text("Turn on Rumble first.");
+                });
                 if picked != *now {
                     asked = Some(PageAsked::Change(ControllerChange::Moment {
                         moment: moment.to_owned(),
@@ -808,7 +812,8 @@ fn words(ui: &mut egui::Ui, tuning: &Tuning) -> Option<PageAsked> {
             "A slice fires",
             fire_mode_name(tuning.fire_mode),
             &["release", "edge", "retract"],
-            "When a slice fires, unless it says otherwise: as the stick is let go, as it              reaches the edge, or as it comes back",
+            "When a slice fires, unless it says otherwise: as the stick is let go, as it \
+             reaches the edge, or as it comes back",
         ),
     ];
     let mut asked = None;

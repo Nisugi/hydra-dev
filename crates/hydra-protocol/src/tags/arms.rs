@@ -28,7 +28,9 @@ pub(super) fn include_str_of_sibling(relative: &str) -> String {
     match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) => panic!(
-            "the tag/arm cross-check could not read {}: {e}. A source file was              renamed or moved without updating `sources` in `table_tests.rs`;              reading it as empty would make this test pass by seeing nothing.",
+            "the tag/arm cross-check could not read {}: {e}. A source file was \
+             renamed or moved without updating `sources` in `table_tests.rs`; \
+             reading it as empty would make this test pass by seeing nothing.",
             path.display()
         ),
     }

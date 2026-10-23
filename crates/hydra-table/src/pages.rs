@@ -109,7 +109,11 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
                     &section(&file, Scrollback::SECTION)?,
                 ),
             ),
-            log_rows(&section(&file, LOG_SECTION)?, character),
+            log_rows(
+                &section(&file, LOG_SECTION)?,
+                character,
+                hydra_board::keeps_player_log(dir),
+            ),
             theme_rows(
                 &section(&file, Chosen::SECTION)?,
                 &Themes::load(&dir.join("themes")).names(),
@@ -160,6 +164,7 @@ fn rewards_page(dir: &Path) -> Page {
     };
     let on = settings.is_some();
     let shown = settings.unwrap_or_else(default_rewards);
+    // Every row but the switch rests on it: nothing is claimed with it off.
     let row = |key: &str, label: &str, help: &str, kind: RowKind, value: Value| Row {
         key: key.to_owned(),
         label: label.to_owned(),
@@ -168,6 +173,7 @@ fn rewards_page(dir: &Path) -> Page {
         value,
         here: on,
         from: None,
+        needs: (!on && key != "claim").then(|| "Turn on Claim the login reward first.".to_owned()),
     };
     page.rows = vec![
         row(
@@ -344,6 +350,7 @@ fn macros_rows(file: &hydra_ui::macros::MacroFile) -> Vec<Row> {
         ),
         here: !file.macros.is_empty(),
         from: None,
+        needs: None,
     };
     vec![macros]
 }
@@ -516,6 +523,7 @@ fn travel_rows(settings: &TravelSettings, memories: &BTreeMap<String, String>) -
             value: Value::Unset,
             here: false,
             from: None,
+            needs: None,
         });
         if group.memories {
             rows.extend(
@@ -524,14 +532,34 @@ fn travel_rows(settings: &TravelSettings, memories: &BTreeMap<String, String>) -
                     .map(|memory| memory_row(memory, memories)),
             );
         }
+        // The setting a row sits under: the one above it that does not.
+        let mut over: Option<&travel::Key> = None;
         for (name, under) in group.keys {
             let Some(key) = travel::key(name) else {
                 continue;
             };
-            rows.push(travel_row(key, settings, *under));
+            let mut row = travel_row(key, settings, *under);
+            if !*under {
+                over = Some(key);
+            } else if let Some(over) = over.filter(|over| !travel_set(over, settings)) {
+                row.needs = Some(match over.kind {
+                    KeyKind::Toggle => format!("Turn on {} first.", over.label),
+                    _ => format!("Set {} first.", over.label),
+                });
+            }
+            rows.push(row);
         }
     }
     rows
+}
+
+/// Whether `key` is on, or for one that is not a switch, says something:
+/// what a setting under it rests on.
+fn travel_set(key: &travel::Key, settings: &TravelSettings) -> bool {
+    match key.kind {
+        KeyKind::Toggle => settings.on(key.name),
+        _ => !settings.shown(key).trim().is_empty(),
+    }
 }
 
 /// One travel setting's row, indented when it sits `under` another.
@@ -562,6 +590,7 @@ fn travel_row(key: &travel::Key, settings: &TravelSettings, under: bool) -> Row 
         },
         here: settings.0.contains_key(key.name),
         from: None,
+        needs: None,
     }
 }
 
@@ -588,6 +617,7 @@ fn memory_row(memory: &travel::Memory, memories: &BTreeMap<String, String>) -> R
         value: Value::Text(value),
         here: memories.contains_key(memory.name),
         from: None,
+        needs: None,
     }
 }
 
@@ -633,6 +663,7 @@ fn toggle(key: &str, label: &str, help: &str, set: Option<bool>, default: bool) 
         value: Value::On(set.unwrap_or(default)),
         here: set.is_some(),
         from: None,
+        needs: None,
     }
 }
 
@@ -651,6 +682,7 @@ fn general_rows(
         value: Value::Text(commands.symbol().to_string()),
         here: commands.symbol.is_some(),
         from: None,
+        needs: None,
     };
     let lich = Row {
         key: "lich_symbol".to_owned(),
@@ -662,6 +694,7 @@ fn general_rows(
         value: Value::Text(commands.lich_symbol().to_string()),
         here: commands.lich_symbol.is_some(),
         from: None,
+        needs: None,
     };
     let tags = toggle(
         "targetid",
@@ -692,14 +725,27 @@ fn general_rows(
         value: Value::Text(sorting.width.unwrap_or(0).to_string()),
         here: sorting.width.is_some(),
         from: None,
+        needs: None,
+    };
+    // How a sorted look is laid out: nothing to set while none is sorted.
+    let unsorted = (!sorting.enabled.unwrap_or(false))
+        .then(|| "Turn on Sort container looks first.".to_owned());
+    let width = Row {
+        needs: unsorted.clone(),
+        ..width
     };
     let long = toggle(
         SORTER_LONG,
         "Sorted looks' long names",
-        "Each thing in a sorted look named in full, its article and what follows its name, as          the game lists it; off, by its name alone.",
+        "Each thing in a sorted look named in full, its article and what follows its name, as \
+         the game lists it; off, by its name alone.",
         sorting.long_names,
         true,
     );
+    let long = Row {
+        needs: unsorted,
+        ..long
+    };
     let mut rows = vec![
         heading("Commands"),
         symbol,
@@ -726,6 +772,7 @@ fn heading(label: &str) -> Row {
         value: Value::Unset,
         here: false,
         from: None,
+        needs: None,
     }
 }
 
@@ -743,6 +790,7 @@ fn scrollback_rows(scrollback: &Scrollback) -> [Row; 2] {
         value: Value::Text(value.to_string()),
         here,
         from: None,
+        needs: None,
     };
     [
         row(
@@ -817,6 +865,7 @@ fn history_rows(kept: &Kept) -> [Row; 3] {
         value: Value::Unset,
         here: false,
         from: None,
+        needs: None,
     };
     let shortest = Row {
         value: Value::Text(kept.min_length().to_string()),
@@ -863,7 +912,7 @@ fn history_rows(kept: &Kept) -> [Row; 3] {
     [shortest, longest, lines]
 }
 
-fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
+fn log_rows(log: &LogSettings, character: &str, kept: bool) -> Vec<Row> {
     let keep_days = log.keep_days.unwrap_or(0);
     let keep = Row {
         key: KEEP.to_owned(),
@@ -892,6 +941,7 @@ fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
         value: Value::Text(keep_days.to_string()),
         here: log.keep_days.is_some(),
         from: None,
+        needs: None,
     };
     let archive = Row {
         key: ARCHIVE.to_owned(),
@@ -915,7 +965,17 @@ fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
         value: Value::Text(log.archive.unwrap_or_default().word().to_owned()),
         here: log.archive.is_some(),
         from: None,
+        needs: None,
     };
+    // Nothing is written, archived or removed while Hydra keeps no logs.
+    let needs = (!kept).then(|| "Turn on Player log on Hydra's General page first.".to_owned());
+    let (archive, keep) = (
+        Row {
+            needs: needs.clone(),
+            ..archive
+        },
+        Row { needs, ..keep },
+    );
     // No choice of what is written: every feed a player reads is, and the
     // log window chooses what is shown.
     vec![heading("Keeping logs"), archive, keep]
@@ -937,6 +997,7 @@ fn theme_rows(chosen: &Chosen, themes: &[String]) -> Vec<Row> {
             value: Value::Text(chosen.theme.clone().unwrap_or_default()),
             here: chosen.theme.is_some(),
             from: None,
+            needs: None,
         },
         Row {
             key: "accent".to_owned(),
@@ -948,6 +1009,7 @@ fn theme_rows(chosen: &Chosen, themes: &[String]) -> Vec<Row> {
             value: Value::Text(chosen.accent.clone().unwrap_or_default()),
             here: chosen.accent.is_some(),
             from: None,
+            needs: None,
         },
     ]
 }
@@ -1382,8 +1444,21 @@ mod tests {
             let time = row(&pages, REWARDS, "time").map(|r| r.value.clone());
             (on, time)
         };
-        // Nothing is claimed until it is turned on.
+        // Nothing is claimed until it is turned on; until then the rest is
+        // greyed, the switch alone free.
         assert_eq!(shown(&dir).0, Some(Value::On(false)));
+        let needs = |dir: &Path, key: &str| {
+            let pages = pages(dir, "GS3:Ashryn").expect("pages");
+            row(&pages, REWARDS, key).and_then(|r| r.needs.clone())
+        };
+        assert_eq!(needs(&dir, "claim"), None);
+        for key in ["time", "store", "skip"] {
+            assert_eq!(
+                needs(&dir, key).as_deref(),
+                Some("Turn on Claim the login reward first."),
+                "{key}"
+            );
+        }
         let refused = apply(&dir, &change(REWARDS, "time", Some("20")));
         assert_eq!(refused.said, "Turn on Claim the login reward first.");
         let done = apply(&dir, &change(REWARDS, "claim", Some("on")));
@@ -1399,6 +1474,7 @@ mod tests {
         assert_eq!(settings.skip, ["GS3:Dicate", "Nerten"]);
         assert!(!settings.store);
         assert_eq!(shown(&dir).0, Some(Value::On(true)));
+        assert_eq!(needs(&dir, "time"), None, "free once claiming is on");
         let late = apply(&dir, &change(REWARDS, "time", Some("25")));
         assert_eq!(late.said, "The time is within the day.");
         let done = apply(&dir, &change(REWARDS, "claim", Some("off")));
@@ -1456,6 +1532,27 @@ mod tests {
 
     /// A memory on the Travel page is the travel file's own: set from the
     /// page it is what a crossing wrote, shown by name, and blank forgets it.
+    /// A travel setting set under another rests on it: greyed while that
+    /// one is off, free once it is on; one under a word rests on the word.
+    #[test]
+    fn a_travel_setting_under_another_rests_on_it() {
+        let dir = scratch("travel-under");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        let needs = |key: &str| {
+            let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+            row(&pages, TRAVEL, key).and_then(|r| r.needs.clone())
+        };
+        assert_eq!(needs("use_day_pass"), None, "the switch itself is free");
+        assert!(
+            needs("day_pass_sack").is_some(),
+            "greyed with day passes off"
+        );
+        assert!(needs("key_sack").is_some(), "greyed with no key named");
+        apply(&dir, &change(TRAVEL, "use_day_pass", Some("on")));
+        assert_eq!(needs("day_pass_sack"), None, "free once they are on");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_memory_on_the_page_is_the_travel_files_own() {
         let dir = scratch("memory");

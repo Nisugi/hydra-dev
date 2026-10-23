@@ -235,6 +235,7 @@ pub(crate) fn indicator_rows(
         value: Value::Text(drawn.key().to_owned()),
         here: look.drawn.is_some(),
         from: None,
+        needs: None,
     }];
     let written = look
         .icon
@@ -251,6 +252,7 @@ pub(crate) fn indicator_rows(
             value: written.clone().map_or(Value::Unset, Value::Text),
             here: look.icon.is_some(),
             from: None,
+            needs: None,
         });
     }
     rows.push(Row {
@@ -271,6 +273,7 @@ pub(crate) fn indicator_rows(
             .map_or(Value::Unset, |size| Value::Text(size.to_string())),
         here: look.size.is_some(),
         from: (look.size.is_none() && every.size.is_some()).then(|| FROM_EVERY.to_owned()),
+        needs: None,
     });
     if let (Drawn::Icon, Some(written)) = (drawn, written) {
         rows.push(Row::fold("Icon look"));
@@ -284,6 +287,7 @@ pub(crate) fn indicator_rows(
             value: Value::Text(written),
             here: false,
             from: None,
+            needs: None,
         });
     }
     rows.push(Row::heading("When off"));
@@ -311,6 +315,10 @@ fn off_rows(
     let here = |set: bool, differs: bool| if own.is_some() { set } else { differs };
     let from = |set: bool| (own.is_some() && !set).then(|| FROM_EVERY.to_owned());
     let shown_faded = faded.unwrap_or(every.faded);
+    // Faded and grey are how it is drawn while off: nothing is, hidden.
+    let hidden = hide.unwrap_or(every.hide_off).then(|| {
+        "Turn off Hide when not lit first: hidden, nothing is drawn while off.".to_owned()
+    });
     vec![
         Row {
             key: hide_key.to_owned(),
@@ -322,6 +330,7 @@ fn off_rows(
             value: Value::On(hide.unwrap_or(every.hide_off)),
             here: here(hide.is_some(), every.hide_off != plain.hide_off),
             from: from(hide.is_some()),
+            needs: None,
         },
         Row {
             key: fade_key.to_owned(),
@@ -337,6 +346,7 @@ fn off_rows(
             value: Value::Text(shown_faded.to_string()),
             here: here(faded.is_some(), every.faded != plain.faded),
             from: from(faded.is_some()),
+            needs: hidden.clone(),
         },
         Row {
             key: grey_key.to_owned(),
@@ -346,6 +356,7 @@ fn off_rows(
             value: Value::On(grey.unwrap_or(every.grey)),
             here: here(grey.is_some(), every.grey != plain.grey),
             from: from(grey.is_some()),
+            needs: hidden,
         },
     ]
 }
@@ -370,6 +381,7 @@ pub(crate) fn every_rows(every: &EveryIndicator) -> Vec<Row> {
             .map_or(Value::Unset, |size| Value::Text(size.to_string())),
         here: every.size.is_some(),
         from: None,
+        needs: None,
     }];
     rows.extend(off_rows(None, every, [EVERY_HIDE, EVERY_FADE, EVERY_GREY]));
     rows

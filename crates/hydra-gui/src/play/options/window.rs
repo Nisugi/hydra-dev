@@ -51,6 +51,7 @@ fn drawer_rows(zone: Zone, drawer: &Drawer, was: &Drawer) -> Vec<Row> {
             value: Value::On(drawer.open),
             here: drawer.open != was.open,
             from: None,
+            needs: None,
         },
         Row {
             key: key("mode"),
@@ -65,6 +66,7 @@ fn drawer_rows(zone: Zone, drawer: &Drawer, was: &Drawer) -> Vec<Row> {
             value: Value::Text(mode_key(drawer.mode).to_owned()),
             here: drawer.mode != was.mode,
             from: None,
+            needs: None,
         },
         Row {
             key: key("size"),
@@ -78,6 +80,7 @@ fn drawer_rows(zone: Zone, drawer: &Drawer, was: &Drawer) -> Vec<Row> {
             value: Value::Text(format!("{}", drawer.size.round())),
             here: (drawer.size - was.size).abs() > f32::EPSILON,
             from: None,
+            needs: None,
         },
     ];
     if drawer.mode == Mode::Clip {
@@ -97,6 +100,7 @@ fn drawer_rows(zone: Zone, drawer: &Drawer, was: &Drawer) -> Vec<Row> {
             value: Value::Text(format!("{}", (drawer.opacity * 100.0).round())),
             here: (drawer.opacity - was.opacity).abs() > f32::EPSILON,
             from: None,
+            needs: None,
         });
     }
     rows

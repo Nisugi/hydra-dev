@@ -308,121 +308,130 @@ impl Menu {
         let mut wanted = None;
         // The help on the control too, not the name alone: a checkbox, a
         // list or a field is what a player points at.
-        let drawn = ui.scope(|ui| match (&row.kind, &row.value) {
-            (RowKind::Toggle, value) => {
-                let mut on = matches!(value, Value::On(true));
-                let toggled = ui.add(egui::Checkbox::without_text(&mut on));
-                // Its own label is empty; a screen reader hears the row's.
-                toggled.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, &row.label)
-                });
-                if toggled.changed() {
-                    wanted = Some(Wanted::Set(if on { "on" } else { "off" }.to_owned()));
-                }
+        // Greyed and still while the setting it rests on is off.
+        let drawn = ui.scope(|ui| {
+            if row.needs.is_some() {
+                ui.disable();
             }
-            (RowKind::Choice(choices), value) => {
-                // A list that drops down: the choices side by side would wrap
-                // in the value's narrow column, a letter to a line.
-                let now = shown(value);
-                let called = choices
-                    .iter()
-                    .find(|(choice, _)| *choice == now)
-                    .map_or(now.as_str(), |(_, called)| called.as_str());
-                let dropped = egui::ComboBox::from_id_salt(("settings-choice", &page.id, &row.key))
-                    .selected_text(called)
-                    .show_ui(ui, |ui| {
-                        for (choice, called) in choices {
-                            if ui.selectable_label(now == *choice, called).clicked()
-                                && now != *choice
-                            {
-                                wanted = Some(Wanted::Set(choice.clone()));
-                            }
-                        }
+            match (&row.kind, &row.value) {
+                (RowKind::Toggle, value) => {
+                    let mut on = matches!(value, Value::On(true));
+                    let toggled = ui.add(egui::Checkbox::without_text(&mut on));
+                    // Its own label is empty; a screen reader hears the row's.
+                    toggled.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, &row.label)
                     });
-                // It shows its choice; a screen reader hears the row's name.
-                dropped.response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, &row.label)
-                });
-            }
-            (RowKind::Color, value) => {
-                let mut rgb = rgb(&shown(value)).unwrap_or(GREY);
-                let picked = ui.color_edit_button_srgb(&mut rgb);
-                picked.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, true, &row.label)
-                });
-                if picked.changed() {
-                    wanted = Some(Wanted::Set(hex(rgb)));
+                    if toggled.changed() {
+                        wanted = Some(Wanted::Set(if on { "on" } else { "off" }.to_owned()));
+                    }
                 }
-            }
-            (RowKind::Slider { min, max, step }, value) => {
-                wanted = slider_row(ui, row, value, (*min, *max, *step));
-            }
-            (RowKind::TimeOfDay, value) => wanted = clock_row(ui, row, value),
-            // (drawn by the page: `page_drawn`)
-            (RowKind::Buttons(_) | RowKind::Heading | RowKind::Fold, _) => {}
-            (RowKind::Font, value) => wanted = font_row(ui, page, row, value, pickers.fonts),
-            (RowKind::Icon, value) => wanted = icon_row(ui, page, row, value, pickers.icons),
-            (RowKind::IconLook, value) => wanted = icon_look_row(ui, page, row, value),
-            (RowKind::Condition, value) => {
-                wanted = condition_row(ui, page, row, value, pickers.live);
-            }
-            (RowKind::GameValue, value) => {
-                let state = pickers.live.world.map(|world| world.state);
-                wanted = game_value_row(ui, page, row, value, state);
-            }
-            (RowKind::Map, value) => {
-                // Read-only, whatever the value: a hunt page shows a
-                // character's own setting, or a table of targets, as words.
-                // Only nothing is "none": a non-map value read as none would
-                // hide the setting in effect.
-                let words = shown(value);
-                let words = if words.is_empty() {
-                    "none".to_owned()
-                } else {
-                    words
-                };
-                ui.label(words).on_hover_text(&row.help);
-            }
-            (RowKind::Table(columns), value) => {
-                wanted = self.table(ui, &(page.id.clone(), row.key.clone()), columns, value);
-            }
-            (kind, value) => {
-                let shown = shown(value);
-                let key = (page.id.clone(), row.key.clone());
-                let mut text = self
-                    .typed
-                    .get(&key)
-                    .cloned()
-                    .unwrap_or_else(|| shown.clone());
-                // Sized outright: a grid gives a field only its column's
-                // width from the last frame, which would never grow. As wide
-                // as what is in it, within reason: a short word takes a short
-                // field.
-                #[expect(clippy::cast_precision_loss, reason = "a count of letters")]
-                let width = (text.chars().count() as f32)
-                    .mul_add(8.0, 36.0)
-                    .clamp(90.0, 220.0);
-                let size = egui::vec2(width, ui.spacing().interact_size.y);
-                let field = ui
-                    .add_sized(size, egui::TextEdit::singleline(&mut text))
-                    .labelled_by(label.id);
-                if field.has_focus() {
-                    self.typed.insert(key, text);
-                } else {
-                    self.typed.remove(&key);
-                    if field.lost_focus() && text != shown {
-                        match typed(kind, &text) {
-                            Ok(to) => {
-                                self.note = None;
-                                wanted = Some(Wanted::Set(to));
+                (RowKind::Choice(choices), value) => {
+                    // A list that drops down: the choices side by side would wrap
+                    // in the value's narrow column, a letter to a line.
+                    let now = shown(value);
+                    let called = choices
+                        .iter()
+                        .find(|(choice, _)| *choice == now)
+                        .map_or(now.as_str(), |(_, called)| called.as_str());
+                    let dropped =
+                        egui::ComboBox::from_id_salt(("settings-choice", &page.id, &row.key))
+                            .selected_text(called)
+                            .show_ui(ui, |ui| {
+                                for (choice, called) in choices {
+                                    if ui.selectable_label(now == *choice, called).clicked()
+                                        && now != *choice
+                                    {
+                                        wanted = Some(Wanted::Set(choice.clone()));
+                                    }
+                                }
+                            });
+                    // It shows its choice; a screen reader hears the row's name.
+                    dropped.response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, &row.label)
+                    });
+                }
+                (RowKind::Color, value) => {
+                    let mut rgb = rgb(&shown(value)).unwrap_or(GREY);
+                    let picked = ui.color_edit_button_srgb(&mut rgb);
+                    picked.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, true, &row.label)
+                    });
+                    if picked.changed() {
+                        wanted = Some(Wanted::Set(hex(rgb)));
+                    }
+                }
+                (RowKind::Slider { min, max, step }, value) => {
+                    wanted = slider_row(ui, row, value, (*min, *max, *step));
+                }
+                (RowKind::TimeOfDay, value) => wanted = clock_row(ui, row, value),
+                // (drawn by the page: `page_drawn`)
+                (RowKind::Buttons(_) | RowKind::Heading | RowKind::Fold, _) => {}
+                (RowKind::Font, value) => wanted = font_row(ui, page, row, value, pickers.fonts),
+                (RowKind::Icon, value) => wanted = icon_row(ui, page, row, value, pickers.icons),
+                (RowKind::IconLook, value) => wanted = icon_look_row(ui, page, row, value),
+                (RowKind::Condition, value) => {
+                    wanted = condition_row(ui, page, row, value, pickers.live);
+                }
+                (RowKind::GameValue, value) => {
+                    let state = pickers.live.world.map(|world| world.state);
+                    wanted = game_value_row(ui, page, row, value, state);
+                }
+                (RowKind::Map, value) => {
+                    // Read-only, whatever the value: a hunt page shows a
+                    // character's own setting, or a table of targets, as words.
+                    // Only nothing is "none": a non-map value read as none would
+                    // hide the setting in effect.
+                    let words = shown(value);
+                    let words = if words.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        words
+                    };
+                    ui.label(words).on_hover_text(&row.help);
+                }
+                (RowKind::Table(columns), value) => {
+                    wanted = self.table(ui, &(page.id.clone(), row.key.clone()), columns, value);
+                }
+                (kind, value) => {
+                    let shown = shown(value);
+                    let key = (page.id.clone(), row.key.clone());
+                    let mut text = self
+                        .typed
+                        .get(&key)
+                        .cloned()
+                        .unwrap_or_else(|| shown.clone());
+                    // Sized outright: a grid gives a field only its column's
+                    // width from the last frame, which would never grow. As wide
+                    // as what is in it, within reason: a short word takes a short
+                    // field.
+                    #[expect(clippy::cast_precision_loss, reason = "a count of letters")]
+                    let width = (text.chars().count() as f32)
+                        .mul_add(8.0, 36.0)
+                        .clamp(90.0, 220.0);
+                    let size = egui::vec2(width, ui.spacing().interact_size.y);
+                    let field = ui
+                        .add_sized(size, egui::TextEdit::singleline(&mut text))
+                        .labelled_by(label.id);
+                    if field.has_focus() {
+                        self.typed.insert(key, text);
+                    } else {
+                        self.typed.remove(&key);
+                        if field.lost_focus() && text != shown {
+                            match typed(kind, &text) {
+                                Ok(to) => {
+                                    self.note = None;
+                                    wanted = Some(Wanted::Set(to));
+                                }
+                                Err(why) => self.note = Some(format!("{}: {why}", row.label)),
                             }
-                            Err(why) => self.note = Some(format!("{}: {why}", row.label)),
                         }
                     }
                 }
             }
         });
-        if !row.help.is_empty() {
+        if let Some(needs) = &row.needs {
+            drawn.response.on_disabled_hover_text(needs);
+        } else if !row.help.is_empty() {
             drawn.response.on_hover_text(&row.help);
         }
         // Set here: a mark to put it back. Not set: where its value comes
@@ -430,7 +439,7 @@ impl Menu {
         // is not a column of the word *default*.
         if row.here {
             if ui
-                .small_button("\u{21ba}")
+                .add_enabled(row.needs.is_none(), egui::Button::new("\u{21ba}").small())
                 .on_hover_text("Back to the default: take this setting out of the file")
                 .clicked()
             {
@@ -1148,6 +1157,7 @@ mod icon_tests {
             value: Value::Text(serde_json::to_string(&icon).unwrap()),
             here: true,
             from: None,
+            needs: None,
         };
         let page = Page {
             id: "widget:1".to_owned(),
@@ -1194,6 +1204,7 @@ mod rule_tests {
             value,
             here: true,
             from: None,
+            needs: None,
         };
         let page = Page {
             id: "widget:1".to_owned(),
@@ -1463,6 +1474,7 @@ mod heading_tests {
             value: Value::On(false),
             here: false,
             from: None,
+            needs: None,
         }
     }
 
@@ -1570,6 +1582,48 @@ mod heading_tests {
         harness.run();
         assert!(folded(&harness), "opened");
     }
+
+    /// A setting that rests on another, off, is greyed: a click on it
+    /// sends nothing, where a click on one free sends its change.
+    #[test]
+    fn a_setting_resting_on_one_off_is_greyed_and_sends_nothing() {
+        let page = page(vec![
+            setting("Free"),
+            Row {
+                needs: Some("Turn on Free first.".to_owned()),
+                ..setting("Resting")
+            },
+        ]);
+        let fonts = crate::fonts::Names::default();
+        let icons = crate::hotbar_editor::icon::Folder::default();
+        let mut harness = Harness::builder().with_size((500.0, 200.0)).build_ui_state(
+            move |ui, (menu, sent): &mut (Menu, Vec<String>)| {
+                let pickers = Pickers {
+                    fonts: &fonts,
+                    icons: &icons,
+                    live: crate::highlight_editor::when::Live {
+                        world: None,
+                        names: &[],
+                    },
+                };
+                if let Some(change) = menu.page(ui, &page, pickers) {
+                    sent.push(change.key);
+                }
+            },
+            (Menu::default(), Vec::new()),
+        );
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Resting")
+            .click();
+        harness.run();
+        assert!(harness.state().1.is_empty(), "greyed: nothing sent");
+        harness
+            .get_by_role_and_label(Role::CheckBox, "Free")
+            .click();
+        harness.run();
+        assert_eq!(harness.state().1, ["free"], "free: sent");
+    }
 }
 
 #[cfg(test)]
@@ -1593,6 +1647,7 @@ mod clock_tests {
             value: Value::Text((f64::from(19 * 60 + 7) / 60.0).to_string()),
             here: false,
             from: None,
+            needs: None,
         };
         let mut harness = Harness::builder().with_size((400.0, 80.0)).build_ui_state(
             move |ui, sent: &mut usize| {

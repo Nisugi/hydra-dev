@@ -30,6 +30,7 @@ fn general() -> Page {
             value: Value::Text(".".to_owned()),
             here: false,
             from: None,
+            needs: None,
         }],
     }
 }
@@ -275,6 +276,7 @@ fn theme_page(theme: &str) -> Page {
             value: Value::Text(theme.to_owned()),
             here: !theme.is_empty(),
             from: None,
+            needs: None,
         }],
     }
 }

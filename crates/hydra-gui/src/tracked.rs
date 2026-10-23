@@ -290,6 +290,7 @@ pub(crate) fn table(tracked: &TrackedEffects) -> hydra_ui::settings::Row {
         value: Value::Table(rows),
         here: false,
         from: None,
+        needs: None,
     }
 }
 

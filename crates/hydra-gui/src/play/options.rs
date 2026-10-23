@@ -91,6 +91,7 @@ fn face_rows(
                 .map_or(Value::Unset, Value::Text),
             here: font.is_some(),
             from: from(font.is_some(), every_font.is_some()),
+            needs: None,
         },
         Row {
             key: TEXT_SIZE.to_owned(),
@@ -105,6 +106,7 @@ fn face_rows(
                 .map_or(Value::Unset, |size| Value::Text(format!("{size}"))),
             here: size.is_some(),
             from: from(size.is_some(), every_size.is_some()),
+            needs: None,
         },
     ]
 }
@@ -455,6 +457,7 @@ fn heading(label: &str) -> Row {
         value: Value::Unset,
         here: false,
         from: None,
+        needs: None,
     }
 }
 
@@ -1223,12 +1226,14 @@ fn title_look_rows(holder: &crate::layout::Holder) -> [Row; 2] {
             value: Value::Text(holder.title_color.map(crate::menu::hex).unwrap_or_default()),
             here: holder.title_color.is_some(),
             from: None,
+            needs: None,
         },
         Row {
             key: TITLE_SIZE.to_owned(),
             label: "Its window's title size".to_owned(),
             help: format!(
-                "The size of its window's title, in points, {least} to {most}; empty, the                  theme's. A larger title makes its title bar taller."
+                "The size of its window's title, in points, {least} to {most}; empty, the \
+                 theme's. A larger title makes its title bar taller."
             ),
             kind: RowKind::Number {
                 min: f64::from(least),
@@ -1239,6 +1244,7 @@ fn title_look_rows(holder: &crate::layout::Holder) -> [Row; 2] {
                 .map_or(Value::Unset, |size| Value::Text(size.to_string())),
             here: holder.title_size.is_some(),
             from: None,
+            needs: None,
         },
     ]
 }
@@ -1284,6 +1290,7 @@ fn indicator_style_row(style: Option<&str>, styles: &[PathBuf]) -> Row {
         value: Value::Text(style.unwrap_or_default().to_owned()),
         here: style.is_some(),
         from: None,
+        needs: None,
     }
 }
 
@@ -1309,6 +1316,7 @@ fn background_row(background: Option<f32>) -> Row {
         value: Value::Text(percent.round().to_string()),
         here: background.is_some(),
         from: None,
+        needs: None,
     }
 }
 
@@ -1330,6 +1338,7 @@ fn layer_row(layer: u8) -> Row {
         value: Value::Text(layer.to_string()),
         here: layer > 0,
         from: None,
+        needs: None,
     }
 }
 
@@ -1357,6 +1366,7 @@ fn custom_window_page(holder: &crate::layout::Holder, title: &str, file: &str) -
         value: Value::Text(title.to_owned()),
         here: false,
         from: None,
+        needs: None,
     }];
     rows.extend(window_rows(holder));
     // Said of the window itself, not of a widget's window.
@@ -1393,6 +1403,7 @@ fn title_row(untitled: bool) -> Row {
         value: Value::On(!untitled),
         here: untitled,
         from: None,
+        needs: None,
     }
 }
 
@@ -1489,6 +1500,7 @@ fn room_rows(parts: Option<&RoomParts>) -> Vec<Row> {
                 value: Value::On(on),
                 here: on != was,
                 from: None,
+                needs: None,
             }
         })
         .collect()
@@ -1508,6 +1520,7 @@ fn lines_rows(lines: Option<&Lines>, kind: LinesKind) -> Vec<Row> {
         value,
         here,
         from: None,
+        needs: None,
     };
     let switch = |key: &str, label: &str, help: &str, now: bool, was: bool| {
         row(
@@ -1583,6 +1596,15 @@ fn lines_rows(lines: Option<&Lines>, kind: LinesKind) -> Vec<Row> {
             now.summary,
             default.summary,
         ));
+    }
+    // How a time is said: nothing to set while no time is shown.
+    if now.stamps == Stamps::None {
+        for row in rows
+            .iter_mut()
+            .filter(|row| matches!(row.key.as_str(), "seconds" | "hours"))
+        {
+            row.needs = Some("Set Timestamps to show the time first.".to_owned());
+        }
     }
     rows
 }
@@ -1686,6 +1708,7 @@ fn list_rows(listing: Option<Listing>) -> Vec<Row> {
         value: Value::Text(now.value().to_owned()),
         here: now != Listing::default(),
         from: None,
+        needs: None,
     }]
 }
 

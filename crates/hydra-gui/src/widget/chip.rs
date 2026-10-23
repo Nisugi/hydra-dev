@@ -47,6 +47,7 @@ pub(crate) fn rows(chip: Option<&Chip>) -> Vec<Row> {
             value: Value::Text(now.name.clone()),
             here: now.name != default.name,
             from: None,
+            needs: None,
         },
         heading("Shows"),
     ];
@@ -84,6 +85,7 @@ pub(crate) fn rows(chip: Option<&Chip>) -> Vec<Row> {
         value: Value::List(now.named.clone()),
         here: !now.named.is_empty(),
         from: None,
+        needs: None,
     });
     rows.extend(look_rows(&now, &default));
     rows
@@ -101,6 +103,7 @@ fn look_rows(now: &Chip, default: &Chip) -> Vec<Row> {
         value: Value::Text(now.mark.clone()),
         here: now.mark != default.mark,
         from: None,
+        needs: None,
     });
     rows.push(Row {
         key: COLOR.to_owned(),
@@ -110,6 +113,7 @@ fn look_rows(now: &Chip, default: &Chip) -> Vec<Row> {
         value: Value::Text(now.color.map(crate::menu::hex).unwrap_or_default()),
         here: now.color.is_some(),
         from: None,
+        needs: None,
     });
     rows.push(Row {
         key: SAYS.to_owned(),
@@ -136,6 +140,7 @@ fn look_rows(now: &Chip, default: &Chip) -> Vec<Row> {
         value: Value::Text(now.says.as_str().to_owned()),
         here: now.says != default.says,
         from: None,
+        needs: None,
     });
     rows.push(Row {
         key: WARN.to_owned(),
@@ -145,6 +150,7 @@ fn look_rows(now: &Chip, default: &Chip) -> Vec<Row> {
         value: Value::Text(now.warn.to_string()),
         here: now.warn != default.warn,
         from: None,
+        needs: None,
     });
     rows.push(Row {
         key: CRITICAL.to_owned(),
@@ -154,6 +160,7 @@ fn look_rows(now: &Chip, default: &Chip) -> Vec<Row> {
         value: Value::Text(now.critical.to_string()),
         here: now.critical != default.critical,
         from: None,
+        needs: None,
     });
     rows.push(Row {
         key: EMPTY.to_owned(),
@@ -172,6 +179,7 @@ fn look_rows(now: &Chip, default: &Chip) -> Vec<Row> {
         ),
         here: now.empty != default.empty,
         from: None,
+        needs: None,
     });
     rows
 }
@@ -185,6 +193,7 @@ fn heading(label: &str) -> Row {
         value: Value::Unset,
         here: false,
         from: None,
+        needs: None,
     }
 }
 
@@ -197,6 +206,7 @@ fn toggle(key: &str, label: &str, help: &str, on: bool, default: bool) -> Row {
         value: Value::On(on),
         here: on != default,
         from: None,
+        needs: None,
     }
 }
 

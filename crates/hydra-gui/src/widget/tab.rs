@@ -119,6 +119,7 @@ pub(crate) fn bar_row(bar: Option<crate::layout::Bar>) -> Row {
         value: Value::Text(now.key().to_owned()),
         here: now != Bar::default(),
         from: None,
+        needs: None,
     }
 }
 
@@ -146,6 +147,7 @@ pub(crate) fn look_row(look: Option<hydra_ui::theme::TabStyle>) -> Row {
         value: Value::Text(look.map_or(THEMES, TabStyle::name).to_owned()),
         here: look.is_some(),
         from: None,
+        needs: None,
     }
 }
 
@@ -166,6 +168,7 @@ pub(crate) fn height_row(height: Option<u8>) -> Row {
         value: height.map_or(Value::Unset, |height| Value::Text(height.to_string())),
         here: height.is_some(),
         from: None,
+        needs: None,
     }
 }
 
@@ -219,6 +222,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
         value: Value::Text(value.map(crate::menu::hex).unwrap_or_default()),
         here: value.is_some(),
         from: None,
+        needs: None,
     };
     vec![
         Row {
@@ -231,6 +235,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             value: Value::Text(now.title.clone().unwrap_or_default()),
             here: now.title.is_some(),
             from: None,
+            needs: None,
         },
         Row {
             key: WIDTH.to_owned(),
@@ -246,6 +251,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             value: Value::Text(now.width.unwrap_or(0).to_string()),
             here: now.width.is_some(),
             from: None,
+            needs: None,
         },
         Row {
             key: QUIET.to_owned(),
@@ -255,6 +261,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             value: Value::On(now.quiet),
             here: now.quiet,
             from: None,
+            needs: None,
         },
         Row {
             key: MARK.to_owned(),
@@ -270,6 +277,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             value: Value::Text(now.mark.key().to_owned()),
             here: !now.mark.is_count(),
             from: None,
+            needs: None,
         },
         Row {
             key: WORDS.to_owned(),
@@ -284,6 +292,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             }),
             here: matches!(now.mark, Mark::Words(_)),
             from: None,
+            needs: None,
         },
         color(
             UNREAD,
@@ -298,6 +307,20 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             now.showing,
         ),
     ]
+    .into_iter()
+    .map(|row| quieted(row, now.quiet))
+    .collect()
+}
+
+/// `row` greyed when it says how unread lines are marked and the tab is
+/// `quiet`: a quiet tab marks none.
+fn quieted(row: Row, quiet: bool) -> Row {
+    let unread = [MARK, WORDS, UNREAD].contains(&row.key.as_str());
+    Row {
+        needs: (unread && quiet)
+            .then(|| "Turn off Quiet tab first: a quiet tab marks nothing unread.".to_owned()),
+        ..row
+    }
 }
 
 /// Set the tab's `key` to `to`, or back to its own.

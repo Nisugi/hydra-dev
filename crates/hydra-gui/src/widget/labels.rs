@@ -85,6 +85,7 @@ pub(crate) fn rows(widget: &Widget, look: Option<&LabelLook>) -> Vec<Row> {
         value: Value::Text(written.unwrap_or(own).to_owned()),
         here: written.is_some(),
         from: None,
+        needs: None,
     }]
 }
 
