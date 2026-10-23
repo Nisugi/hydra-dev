@@ -356,8 +356,16 @@ fn macros_change(
     key: &str,
     to: Option<&str>,
 ) -> Result<String, String> {
-    use hydra_ui::macros::{MacroDef, MacroFile};
     let path = hydra_board::macros_paths(dir, Some(instance), name)[1].clone();
+    // The macros file's own lock, beside the settings file's: `.macro`
+    // changes this file too.
+    hydra_session::store::changing(&path, || macros_changed(&path, key, to))
+}
+
+/// [`macros_change`] to the file at `path`, its lock held.
+fn macros_changed(path: &Path, key: &str, to: Option<&str>) -> Result<String, String> {
+    use hydra_ui::macros::{MacroDef, MacroFile};
+    let path = path.to_path_buf();
     let mut file = MacroFile::load(&path).map_err(|why| format!("Nothing was changed: {why}"))?;
     let rows: Vec<Vec<String>> = match to {
         None => Vec::new(),

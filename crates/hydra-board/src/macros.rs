@@ -74,6 +74,13 @@ pub fn macro_chain(
 /// The file does not read or would not be written, the name is not one
 /// word, or another macro in the file has it.
 pub fn keep(path: &Path, made: &MacroDef, was: Option<&str>) -> Result<(), String> {
+    // The file read, changed and written with no other change to it made
+    // meanwhile: the Macros page and `.macro` both change it.
+    hydra_session::store::changing(path, || keep_held(path, made, was))
+}
+
+/// [`keep`], the file's lock held.
+fn keep_held(path: &Path, made: &MacroDef, was: Option<&str>) -> Result<(), String> {
     let name = made.name.trim();
     if name.is_empty() || name.contains(char::is_whitespace) {
         return Err(format!("A macro's name is one word: `{name}` is not."));
@@ -106,6 +113,13 @@ pub fn keep(path: &Path, made: &MacroDef, was: Option<&str>) -> Result<(), Strin
 ///
 /// The file does not read or would not be written, or has no such macro.
 pub fn remove(path: &Path, name: &str) -> Result<(), String> {
+    // The file read, changed and written with no other change to it made
+    // meanwhile: the Macros page and `.macro` both change it.
+    hydra_session::store::changing(path, || remove_held(path, name))
+}
+
+/// [`remove`], the file's lock held.
+fn remove_held(path: &Path, name: &str) -> Result<(), String> {
     let mut file = MacroFile::load(path)?;
     let at = file
         .macros
