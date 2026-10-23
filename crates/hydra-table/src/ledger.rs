@@ -27,3 +27,15 @@ fn shared() -> Option<&'static (Ledger, Writer)> {
 pub(crate) fn open() -> Option<(&'static Ledger, Writer)> {
     shared().map(|(ledger, writer)| (ledger, writer.clone()))
 }
+
+/// Every row handed to the ledger so far written, waited for: Hydra
+/// stopping, the writer's thread not waited for otherwise. Nothing when the
+/// ledger was never opened.
+pub(crate) async fn flush() {
+    let Some((_, writer)) = shared() else {
+        return;
+    };
+    if let Err(why) = writer.flush().await {
+        eprintln!("[hydra] the ledger as Hydra stopped: {why}");
+    }
+}

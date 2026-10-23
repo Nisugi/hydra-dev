@@ -827,6 +827,8 @@ impl Table {
             }
         }
         self.lichs.shutdown().await;
+        // What the recorders handed the ledger as their sessions ended.
+        crate::ledger::flush().await;
     }
 }
 

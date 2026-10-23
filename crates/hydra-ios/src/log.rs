@@ -67,6 +67,11 @@ fn piped() -> std::io::Result<()> {
         }
         libc::close(writing);
     }
+    // A copy of the app's standard error, to put back should the thread
+    // not start: left on the pipe with no reader, the next message would
+    // end the app.
+    // SAFETY: `before` is open.
+    let restore = unsafe { libc::dup(before) };
     // SAFETY: each is open and owned by nothing else.
     let (read, mut app) = unsafe {
         (
@@ -74,7 +79,7 @@ fn piped() -> std::io::Result<()> {
             std::fs::File::from_raw_fd(before),
         )
     };
-    std::thread::Builder::new()
+    let started = std::thread::Builder::new()
         .name("hydra-log".to_owned())
         .spawn(move || {
             let mut file = Kept::open();
@@ -83,7 +88,19 @@ fn piped() -> std::io::Result<()> {
                 let _ = std::io::Write::write_all(&mut app, line.as_bytes());
                 file.write(&line);
             }
-        })?;
+        });
+    let started = started.map(|_| ());
+    // SAFETY: `restore` is open when it is not -1; standard error is put
+    // back on it when the thread did not start, and it is closed either way.
+    unsafe {
+        if started.is_err() && restore >= 0 {
+            libc::dup2(restore, libc::STDERR_FILENO);
+        }
+        if restore >= 0 {
+            libc::close(restore);
+        }
+    }
+    started?;
     Ok(())
 }
 

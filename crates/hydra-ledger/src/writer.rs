@@ -18,7 +18,8 @@ const QUEUE: usize = 1024;
 /// What the channel carries: a row, or a flush to answer.
 enum Sent {
     Row(Row),
-    Flush(oneshot::Sender<()>),
+    /// Answered whether every row since the last flush was written.
+    Flush(oneshot::Sender<bool>),
 }
 
 /// A handle on the writing thread. Clone it for every recorder.
@@ -77,21 +78,25 @@ impl Writer {
     ///
     /// # Errors
     ///
-    /// The thread has ended.
+    /// The thread has ended, or a row sent since the last flush could not
+    /// be written: a flush never says rows are on disk that are not.
     pub async fn flush(&self) -> Result<(), Closed> {
         let (done, answered) = oneshot::channel();
         self.tx.send(Sent::Flush(done)).await.map_err(|_| Closed)?;
-        answered.await.map_err(|_| Closed)
+        match answered.await {
+            Ok(true) => Ok(()),
+            Ok(false) | Err(_) => Err(Closed),
+        }
     }
 }
 
-/// The writing thread has ended, or its queue is full.
+/// The writing thread has ended, its queue is full, or rows were lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Closed;
 
 impl std::fmt::Display for Closed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the ledger is not taking rows")
+        f.write_str("the ledger is not taking rows, or lost some")
     }
 }
 
@@ -102,6 +107,8 @@ impl std::error::Error for Closed {}
 fn run(mut conn: Connection, mut rx: mpsc::Receiver<Sent>) {
     let mut batch = Vec::new();
     let mut flushes = Vec::new();
+    // A batch lost since the last flush was answered.
+    let mut lost = false;
     while let Some(first) = rx.blocking_recv() {
         batch.clear();
         flushes.clear();
@@ -113,14 +120,18 @@ fn run(mut conn: Connection, mut rx: mpsc::Receiver<Sent>) {
             // The rows are lost; the recorder that sent them cannot be told
             // which, and a failing disk is not a reason to end the session.
             eprintln!("hydra-ledger: {e}");
+            lost = true;
         }
-        for done in flushes.drain(..) {
-            let _ = done.send(());
+        if !flushes.is_empty() {
+            for done in flushes.drain(..) {
+                let _ = done.send(!lost);
+            }
+            lost = false;
         }
     }
 }
 
-fn take(sent: Sent, batch: &mut Vec<Row>, flushes: &mut Vec<oneshot::Sender<()>>) {
+fn take(sent: Sent, batch: &mut Vec<Row>, flushes: &mut Vec<oneshot::Sender<bool>>) {
     match sent {
         Sent::Row(row) => batch.push(row),
         Sent::Flush(done) => flushes.push(done),
