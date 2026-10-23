@@ -112,7 +112,7 @@ use hydra_session::{Event, Origin, State};
 
 pub use scrollback::Scrollback;
 pub use stamp::{Hours, Stamp};
-pub use streams::{Kept, MAX_STREAM, STREAMS, Streams};
+pub use streams::{Kept, MAX_STREAM, STREAMS, Streams, own_streams};
 
 use crate::run::{StyledRun, styled};
 

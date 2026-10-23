@@ -703,6 +703,17 @@ fn exported(entry: &Entry, parts: Parts) -> String {
         line.push_str(&entry.at);
         line.push(' ');
     }
+    line.push_str(&tagged(entry, parts));
+    line
+}
+
+/// `entry` after its time, as an export writes it and as a copy of the
+/// line takes it: its tag as `parts` asks (`[cmd/lich]`, `[lich]`, none),
+/// then its text. One form, so a copy and an export of the same lines
+/// read alike.
+#[must_use]
+pub fn tagged(entry: &Entry, parts: Parts) -> String {
+    let mut line = String::new();
     let tag = match (parts.tag, parts.sender, super::sender(&entry.stream)) {
         (true, false, Some(_)) => Some(super::COMMANDS),
         (true, _, _) => Some(entry.stream.as_str()),

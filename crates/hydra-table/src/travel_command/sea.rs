@@ -68,7 +68,8 @@ fn way(
             sail: Some((from, to)),
             ..
         }) => Err(super::Said::Lines(vec![format!(
-            "{none} Your own ship could take you, from {} to {}: turn on \"Use your own ship\" \n             on the Travel page.",
+            "{none} Your own ship could take you, from {} to {}: turn on \"Use your own ship\" \
+             on the Travel page.",
             from.name, to.name
         )])),
         Some(_) | None => Err(super::Said::Lines(vec![none])),
@@ -77,16 +78,19 @@ fn way(
 
 /// What the way by sea is found with, as the character is now: the ocean,
 /// whether its own ship may be taken, and its state -- SHIP INFO asked
-/// first when the ship may be taken and nothing has said where it lies,
-/// since that decides the port sailed from.
+/// first, when `ask`, if the ship may be taken and nothing has said where
+/// it lies, since that decides the port sailed from. `.route2` never asks:
+/// it says what is known, and writes nothing to the game.
 async fn at_sea(
     handle: &SessionHandle,
     dir: &Path,
     roster_name: &str,
+    ask: bool,
 ) -> (Option<&'static Ocean>, bool, Option<GameState>) {
     let ocean = hydra_map::ocean().as_ref().ok();
     let own_ship = crate::pages::travel_settings(dir, roster_name).on(OWN_SHIP);
-    if own_ship
+    if ask
+        && own_ship
         && handle
             .snapshot()
             .await
@@ -113,7 +117,7 @@ pub(super) async fn asker(
     dir: &Path,
     roster_name: &str,
 ) -> impl Fn(&Here, &str, String) -> Result<super::Way, super::Said> + Send + 'static {
-    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name).await;
+    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name, true).await;
     move |here: &Here, what: &str, none: String| {
         let (what, sure) = match what.strip_suffix(" --no-confirm") {
             Some(what) => (what, true),
@@ -145,7 +149,7 @@ pub(super) async fn teller(
     dir: &Path,
     roster_name: &str,
 ) -> impl Fn(&Here, &str) -> Option<BySea> + Send + 'static {
-    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name).await;
+    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name, false).await;
     move |here: &Here, what: &str| {
         let (ocean, state) = ocean.zip(state.as_ref())?;
         let passage = passage(here, ocean, state, what)?;
@@ -176,7 +180,8 @@ fn told(here: &Here, ocean: &'static Ocean, passage: &Passage, own_ship: bool) -
     if !own_ship {
         return BySea {
             lines: vec![format!(
-                "No way by land to {}. Your own ship could take you, from {} to {}: turn on                  \"Use your own ship\" on the Travel page.",
+                "No way by land to {}. Your own ship could take you, from {} to {}: turn on \
+                 \"Use your own ship\" on the Travel page.",
                 passage.named, from.name, to.name
             )],
             walk: None,

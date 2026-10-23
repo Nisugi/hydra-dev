@@ -12,7 +12,7 @@ use super::config::{
     CLIENT_CLOSE, CLIENT_OPEN, bytes_timestamps_enabled, line_time, rotate_after_lines,
 };
 use super::redactions::Redactions;
-use crate::behind::Behind;
+use crate::behind::{Behind, Gap};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::time::Duration;
@@ -85,6 +85,7 @@ pub struct SessionSink {
 impl Drop for SessionSink {
     fn drop(&mut self) {
         let _ = self.drain_pending();
+        self.note_gap();
         self.bytes.settle(SETTLE);
         self.events.settle(SETTLE);
     }
@@ -364,7 +365,28 @@ impl SessionSink {
         if let Some(last) = bytes.last() {
             self.at_line_start = *last == b'\n';
         }
+        self.note_gap();
         Ok(())
+    }
+
+    /// A gap in the bytes file -- the disk too far behind to take what
+    /// came, then caught up -- noted in the events file at each end, so the
+    /// recording says where it is short and a replay of it is not taken as
+    /// whole. The bytes file holds no mark: it is the wire, nothing else.
+    fn note_gap(&mut self) {
+        let said = match self.bytes.gap() {
+            Some(Gap::Began) => {
+                "recording gap: the disk is too far behind; the wire from here is left out of \
+                 the .bytes file"
+                    .to_owned()
+            }
+            Some(Gap::Ended(bytes)) => format!(
+                "recording gap ended: {bytes} bytes of the wire are missing from the .bytes \
+                 file before here"
+            ),
+            None => return,
+        };
+        let _ = self.event(&said);
     }
 
     /// One outbound command, redacted and framed, ready to write.
@@ -657,8 +679,27 @@ impl SessionSink {
         // caller flushes to make the file complete, and a session that panics
         // should still leave the log explaining why.
         self.drain_pending()?;
-        self.bytes.settle(SETTLE);
-        self.events.settle(SETTLE);
+        self.note_gap();
+        let left_out = self.bytes.left_out();
+        let bytes_settled = self.bytes.settle(SETTLE);
+        let events_settled = self.events.settle(SETTLE);
+        // Told the truth: a file the disk has not taken, or is short of,
+        // is not complete.
+        if !bytes_settled || !events_settled {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    "the disk did not take the recording within {}s",
+                    SETTLE.as_secs()
+                ),
+            ));
+        }
+        if left_out > 0 {
+            return Err(io::Error::other(format!(
+                "{left_out} bytes of the wire were left out of the .bytes file: the disk \
+                 was too far behind"
+            )));
+        }
         Ok(())
     }
 
@@ -672,6 +713,7 @@ impl SessionSink {
     /// Any failure handing over the held tail.
     pub fn hand_over(&mut self) -> io::Result<()> {
         self.drain_pending()?;
+        self.note_gap();
         self.bytes.flush()?;
         self.events.flush()
     }

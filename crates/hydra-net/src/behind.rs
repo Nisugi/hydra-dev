@@ -72,6 +72,21 @@ pub struct Behind {
     gathered: Vec<u8>,
     /// What the file is, for what is said about it.
     name: String,
+    /// Bytes left out since the disk last took any: the gap under way.
+    gap: u64,
+    /// The gap's turn, not yet taken by [`Behind::gap`].
+    turned: Option<Gap>,
+}
+
+/// A turn in what the file holds: what is written is being left out, or
+/// is taken again after a gap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gap {
+    /// The disk fell too far behind: what more is written is left out.
+    Began,
+    /// The disk caught up: this many bytes were left out, and what is
+    /// written is taken again.
+    Ended(u64),
 }
 
 impl Behind {
@@ -119,7 +134,16 @@ impl Behind {
             shared,
             gathered: Vec::new(),
             name,
+            gap: 0,
+            turned: None,
         }
+    }
+
+    /// The turn the last write made, if one: a gap begun, or ended with
+    /// what it lost. Taken: the file's writer notes it where it can, since
+    /// the file itself holds no mark of what it is short of.
+    pub fn gap(&mut self) -> Option<Gap> {
+        self.turned.take()
     }
 
     /// Hand `job` to the file's thread.
@@ -153,7 +177,14 @@ impl Behind {
                     self.name
                 );
             }
+            if self.gap == 0 {
+                self.turned = Some(Gap::Began);
+            }
+            self.gap += bytes.len() as u64;
             return;
+        }
+        if self.gap > 0 {
+            self.turned = Some(Gap::Ended(std::mem::take(&mut self.gap)));
         }
         self.shared.held.fetch_add(bytes.len(), Ordering::Relaxed);
         self.hand(Job::Bytes(bytes));

@@ -120,10 +120,14 @@ pub(super) fn apply_image(character: &mut super::Character, part: &str, name: &s
         // mode has it. Under Scars it says nothing of the wound: a script
         // that switches the window to Scars and back every move would
         // otherwise heal the nerves and hurt them again each time. Under
-        // Wounds a whole image says nothing of a scar.
+        // Wounds a whole image says the wound is healed, and nothing of a
+        // scar.
         let nerve = match character.injury_mode {
             Some(InjuryMode::Scars) => None,
-            Some(InjuryMode::Wounds) if name == part => None,
+            Some(InjuryMode::Wounds) if name == part => {
+                character.nerves_wound_healed();
+                None
+            }
             _ if name == part => Some(0),
             _ => rank("Nsys"),
         };

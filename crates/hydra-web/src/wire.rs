@@ -1695,14 +1695,9 @@ pub fn streams(own: &[String]) -> Vec<StreamOut> {
     let game = hydra_ui::story::STREAMS
         .iter()
         .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()));
-    let own = own
-        .iter()
-        .filter(|id| {
-            !hydra_ui::story::STREAMS
-                .iter()
-                .any(|(known, _)| known == id)
-        })
-        .map(|id| (id.clone(), id.clone()));
+    let own = hydra_ui::story::own_streams(own.iter().map(String::as_str))
+        .into_iter()
+        .map(|id| (id.clone(), id));
     game.chain(own)
         .map(|(id, name)| StreamOut { id, name })
         .collect()

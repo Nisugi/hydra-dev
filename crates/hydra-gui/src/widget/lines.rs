@@ -110,13 +110,14 @@ impl Lines {
     }
 
     /// A line of the game's as this draws it: its runs, with the time `at`
-    /// where this puts it; kept when it was right-clicked, unless it is
-    /// `sortable` by no rule; the link clicked in it, if one was.
+    /// where this puts it; kept when the pass's right-click, `clicked`,
+    /// was in it, unless it is `sortable` by no rule; the link clicked in
+    /// it, if one was.
     fn label(
         self,
         ui: &mut egui::Ui,
         at: Stamp,
-        (runs, sortable): (&[StyledRun], Sortable<'_>),
+        (clicked, runs, sortable): (Option<egui::Pos2>, &[StyledRun], Sortable<'_>),
     ) -> Option<Clicked> {
         let all = self.with_stamp(at, runs);
         let mut job = text::job(&all, ui.style(), &theme::palette(ui.ctx()));
@@ -136,7 +137,7 @@ impl Lines {
         // Every line owns its row, words or none: a selection dragged past
         // a line's end takes it whole and goes on to the next.
         let row = ui.scope(|ui| text::linked_row(ui, job, &all).map(Clicked::from));
-        point(ui, row.response.rect, sortable, runs);
+        point(ui, row.response.rect, clicked, sortable, runs);
         row.inner
     }
 }
@@ -180,10 +181,28 @@ fn pointed_id(ctx: &egui::Context) -> Id {
     Id::new(("line-pointed", ctx.viewport_id()))
 }
 
-/// `runs`, a line drawn over `rect`, kept as the one right-clicked when it
-/// was in this pass, on the layer the pointer is over, unless no rule can
-/// sort it.
-fn point(ui: &egui::Ui, rect: egui::Rect, sortable: Sortable<'_>, runs: &[StyledRun]) {
+/// Where the pointer right-clicked in this pass, if it did: asked once a
+/// widget, not once a line, since the input is locked to ask.
+fn right_clicked(ctx: &egui::Context) -> Option<egui::Pos2> {
+    ctx.input(|input| {
+        input
+            .pointer
+            .secondary_clicked()
+            .then(|| input.pointer.interact_pos())
+            .flatten()
+    })
+}
+
+/// `runs`, a line drawn over `rect`, kept as the one right-clicked when
+/// the right-click of this pass, `clicked`, was in it, on the layer the
+/// pointer is over, unless no rule can sort it.
+fn point(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    clicked: Option<egui::Pos2>,
+    sortable: Sortable<'_>,
+    runs: &[StyledRun],
+) {
     let main = hydra_session::player_log::MAIN;
     let (shown, from) = match sortable {
         Sortable::No => return,
@@ -191,13 +210,6 @@ fn point(ui: &egui::Ui, rect: egui::Rect, sortable: Sortable<'_>, runs: &[Styled
         Sortable::Shown(stream) => (stream, None),
     };
     let ctx = ui.ctx();
-    let clicked = ctx.input(|input| {
-        input
-            .pointer
-            .secondary_clicked()
-            .then(|| input.pointer.interact_pos())
-            .flatten()
-    });
     let Some(at) = clicked else {
         return;
     };
@@ -252,6 +264,7 @@ pub(super) fn story(
             .filter_map(|(_, shown)| said(shown, (open, hydra), options)),
     );
     let pictures = crate::story_picture::rules(ui.ctx()).shown;
+    let right_click = right_clicked(ui.ctx());
     super::split::scrolled(ui, id.with("story"), first, scroll, |ui, tops| {
         tops.look(&options);
         let mut prompts = Prompts::default();
@@ -300,13 +313,18 @@ pub(super) fn story(
                 .and_then(|_| said(shown, (open, hydra), options));
             let line = |ui: &mut egui::Ui| match shown {
                 Shown::Game(runs) => {
-                    clicked = clicked
-                        .take()
-                        .or(options.label(ui, *at, (runs, Sortable::Main)));
+                    clicked = clicked.take().or(options.label(
+                        ui,
+                        *at,
+                        (right_click, runs, Sortable::Main),
+                    ));
                 }
                 Shown::From(stream, runs) => {
                     let sortable = Sortable::Shown(stream);
-                    clicked = clicked.take().or(options.label(ui, *at, (runs, sortable)));
+                    clicked =
+                        clicked
+                            .take()
+                            .or(options.label(ui, *at, (right_click, runs, sortable)));
                 }
                 Shown::Typed { prompt, line } => {
                     weak_row(ui, &options.stamped(*at, &format!("{prompt}{line}")));
@@ -517,6 +535,7 @@ pub(super) fn stream(
     (id, options): (Id, Lines),
 ) -> Option<Clicked> {
     let kept = seen.story.streams.get(stream);
+    let right_click = right_clicked(ui.ctx());
     // The bounty in brief, when its page asks and what the stream says is
     // a task: read from its own words, so it is never another's.
     if options.summary
@@ -551,7 +570,7 @@ pub(super) fn stream(
                         return;
                     };
                     for (at, runs) in &kept.lines {
-                        let line = (runs.as_slice(), Sortable::No);
+                        let line = (right_click, runs.as_slice(), Sortable::No);
                         clicked = clicked.take().or(options.label(ui, *at, line));
                     }
                 });
@@ -580,7 +599,7 @@ pub(super) fn stream(
                 for (index, (at, runs)) in kept.lines.iter().enumerate() {
                     tops.mark(ui);
                     let draw = |ui: &mut egui::Ui| {
-                        let line = (runs.as_slice(), Sortable::Shown(stream));
+                        let line = (right_click, runs.as_slice(), Sortable::Shown(stream));
                         clicked = clicked.take().or(options.label(ui, *at, line));
                     };
                     if let Some(finder) = &mut finder {

@@ -22,7 +22,9 @@ use cena_map::{RoomId, Target, Uid};
 use hydra_session::{Notice, NoticeKind};
 
 use super::super::Trip;
-use super::super::preflight::{WORKROOM, gigas_way, out_of_a_shop, silver_for, withdraw_command};
+use super::super::preflight::{
+    WORKROOM, gigas_least, gigas_way, out_of_a_shop, silver_for, withdraw_command,
+};
 use super::super::routines::day_pass;
 use super::{Driver, Ended, Setting};
 
@@ -170,13 +172,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
             .currency
             .gigas_artifact_fragments
             .unwrap_or(0);
-        let least = setting
-            .settings
-            .0
-            .get("gigas_min_number")
-            .and_then(|least| least.parse().ok())
-            .unwrap_or(4);
-        if fragments < least {
+        if fragments < gigas_least(&setting.settings) {
             return Ok(());
         }
         let (teleporter, commands, side) = (way.teleporter, way.commands, way.side);

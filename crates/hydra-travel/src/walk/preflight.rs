@@ -104,6 +104,19 @@ pub struct GigasWay {
     pub arriving: bool,
 }
 
+/// The gigas fragments the Travel page keeps back: a walk spends them only
+/// with at least this many carried. Read from `settings`'s
+/// `gigas_min_number`, four until set. One reading, so `.go2` spends and
+/// `.route2` says by the same count.
+#[must_use]
+pub fn gigas_least(settings: &crate::settings::TravelSettings) -> u64 {
+    settings
+        .0
+        .get("gigas_min_number")
+        .and_then(|least| least.parse().ok())
+        .unwrap_or(4)
+}
+
 /// The way by gigas fragments a walk from `here` to `goal` along `path`
 /// (from `here`) would take instead, when `path` takes the long way: into
 /// the Hinterwilds by the teleporter -- Ta'Illistim's when `path` passes

@@ -131,6 +131,19 @@ impl Table {
         if let Some(why) = hydra_board::stream_rules::load(&dir, &sessions.stream_rules()) {
             eprintln!("{why}");
         }
+        // The highlights too, so a Hydra without a window has them; and a
+        // trigger that moves its line, from an older file or an import, is
+        // made a stream rule here, whatever front end is on.
+        if let Some(why) = hydra_board::highlights::load(&dir, &sessions.highlights()) {
+            eprintln!("{why}");
+        }
+        if let Some(said) = hydra_board::stream_rules::fold_redirects(
+            &dir,
+            &sessions.highlights(),
+            &sessions.stream_rules(),
+        ) {
+            eprintln!("{said}");
+        }
         Arc::new(Self {
             host: tokio::sync::Mutex::new(host),
             sessions,
@@ -230,7 +243,13 @@ impl Table {
             )
         })?;
         let handle = session.handle();
-        crate::commands::install(&handle, &login, self.running(), &self.lichs);
+        crate::commands::install(
+            &handle,
+            &login,
+            self.running(),
+            &self.lichs,
+            self.sessions.stream_rules(),
+        );
         give_typing(&handle, &login.game_code, &character);
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.

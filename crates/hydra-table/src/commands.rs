@@ -93,13 +93,14 @@ pub fn install(
     login: &crate::account::Login,
     characters: crate::relay::Characters,
     lichs: &crate::lich_command::Lichs,
+    rules: hydra_session::stream_rules::StreamRules,
 ) {
     let roster_name = format!("{}:{}", login.game_code, login.character);
     let (symbol, lich) = crate::pages::symbols(&crate::account::data_dir(), &roster_name);
     let mut families: Vec<Handler> = vec![
         help(handle.clone()),
         version(handle.clone()),
-        crate::history::family(handle.clone(), roster_name.clone()),
+        crate::history::family(handle.clone(), roster_name.clone(), rules),
         crate::theme_command::family(handle.clone(), roster_name.clone()),
         crate::targetid_command::family(handle.clone(), roster_name.clone()),
         crate::sorter_command::family(handle.clone(), roster_name.clone()),
@@ -281,6 +282,7 @@ mod tests {
             &login,
             alone,
             &crate::lich_command::Lichs::default(),
+            hydra_session::stream_rules::StreamRules::default(),
         );
         let mut events = handle.subscribe();
         let deadline = Duration::from_secs(1);
@@ -351,6 +353,7 @@ mod stop_tests {
             &login,
             alone,
             &crate::lich_command::Lichs::default(),
+            hydra_session::stream_rules::StreamRules::default(),
         );
         let mut lich = handle.lich_door().attach().expect("a Lich");
         let mut events = handle.subscribe();
@@ -412,6 +415,7 @@ mod stop_tests {
             &login,
             alone,
             &crate::lich_command::Lichs::default(),
+            hydra_session::stream_rules::StreamRules::default(),
         );
         let _lich = handle.lich_door().attach().expect("a Lich");
         // Typed for it until it holds no more, none of it read.

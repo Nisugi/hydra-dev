@@ -226,6 +226,16 @@ impl<S: ByteSource> SessionActor<S> {
                 break failed;
             }
             self.begin_lich();
+            // A quit handed to Lich, which has since let go of what is
+            // typed -- detached, or died -- is sent here, not waited on.
+            let lich_let_go =
+                self.lich_quitting.is_some() && !crate::lich::lock(&self.lich).takes_typing();
+            if lich_let_go && let Some(handed) = self.lich_quitting.take() {
+                self.log("quit: Lich let go before passing it on; sent here");
+                if !self.quit_with(handed.timeout, handed.replies).await {
+                    break EndReason::Cancelled;
+                }
+            }
             tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => {

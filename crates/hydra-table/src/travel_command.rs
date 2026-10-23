@@ -1123,11 +1123,7 @@ impl Gigas {
             .and_then(|snapshot| snapshot.state.character.currency.gigas_artifact_fragments);
         Self {
             on: settings.on("use_gigas_hwtravel"),
-            least: settings
-                .0
-                .get("gigas_min_number")
-                .and_then(|least| least.parse().ok())
-                .unwrap_or(4),
+            least: hydra_travel::walk::preflight::gigas_least(&settings),
             carried,
         }
     }

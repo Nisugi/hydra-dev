@@ -237,7 +237,11 @@ fn is_time(word: &str) -> bool {
 /// `.history` on the command line of the character `roster_name` names
 /// (`GAME:Name`), saying what it read on `handle`: its log, and its
 /// settings, read again at each use.
-pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::commands::Handler {
+pub(crate) fn family(
+    handle: SessionHandle,
+    roster_name: String,
+    rules: hydra_session::stream_rules::StreamRules,
+) -> crate::commands::Handler {
     let handler = handle;
     Arc::new(move |line: &str, _| {
         let command = match parse(line)? {
@@ -248,6 +252,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
             }
         };
         let (handle, roster_name) = (handler.clone(), roster_name.clone());
+        let rules = rules.clone();
         crate::commands::spawn(async move {
             // What the writer holds is the last second of play, which is the
             // part a player reading back is most likely to want.
@@ -257,7 +262,14 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
                     crate::pages::log_settings(&crate::account::data_dir(), &roster_name)
                         .keep_days
                         .unwrap_or(0);
-                run(&writer::root(), &roster_name, keep_days, command)
+                let rules = rules.current();
+                run(
+                    &writer::root(),
+                    &roster_name,
+                    keep_days,
+                    Some(&rules),
+                    command,
+                )
             })
             .await;
             match read {
@@ -288,11 +300,14 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
 /// lines to say.
 ///
 /// `keep_days` is how many days the character's settings keep (0, forever),
-/// for the day list to say what the next login removes.
+/// for the day list to say what the next login removes. `rules` are the
+/// stream rules an export sorts past lines by again, as the log window's
+/// export does, so the two write the same lines.
 fn run(
     root: &Path,
     character: &str,
     keep_days: u32,
+    rules: Option<&hydra_session::stream_rules::Compiled>,
     command: Command,
 ) -> Result<Vec<String>, String> {
     let io = |e: std::io::Error| e.to_string();
@@ -367,7 +382,7 @@ fn run(
                 root,
                 character,
                 (&from, &to),
-                (&streams, None),
+                (&streams, rules),
                 reader::Parts::default(),
                 &out,
             )
@@ -587,7 +602,7 @@ mod tests {
         )
         .expect("write");
 
-        let lines = run(&root, "Nisugi", 0, parsed("history search ROCK")).expect("run");
+        let lines = run(&root, "Nisugi", 0, None, parsed("history search ROCK")).expect("run");
         assert_eq!(
             lines,
             [
@@ -599,11 +614,12 @@ mod tests {
             &root,
             "Nisugi",
             0,
+            None,
             parsed("history day 2026-09-21 06:47:13"),
         )
         .expect("run");
         assert_eq!(lines[1], "06:47:13 [main] A kobold dies.");
-        assert!(run(&root, "Nisugi", 0, parsed("history search /(/")).is_err());
+        assert!(run(&root, "Nisugi", 0, None, parsed("history search /(/")).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -623,8 +639,8 @@ mod tests {
         .expect("write");
         let broken = hydra_session::player_log::archive::path(&root, "Nisugi", "2026-09");
         std::fs::write(&broken, "not a gzip archive").expect("write");
-        let days = run(&root, "Nisugi", 0, parsed("history")).expect("days");
-        let found = run(&root, "Nisugi", 0, parsed("history search rock")).expect("search");
+        let days = run(&root, "Nisugi", 0, None, parsed("history")).expect("days");
+        let found = run(&root, "Nisugi", 0, None, parsed("history search rock")).expect("search");
         let _ = std::fs::remove_dir_all(&root);
         assert!(
             days.iter()
@@ -667,6 +683,7 @@ mod tests {
             &root,
             "Nisugi",
             0,
+            None,
             parsed("history export 2026-09-22 2026-09-21"),
         )
         .expect("run");

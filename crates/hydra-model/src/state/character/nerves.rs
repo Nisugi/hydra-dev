@@ -120,6 +120,16 @@ impl Character {
         self.nerves.seen.push(rank);
     }
 
+    /// The injury window, showing wounds alone, shows the nerves whole: no
+    /// wound remains, whatever scar is known stays. Nothing is asked.
+    pub(super) fn nerves_wound_healed(&mut self) {
+        self.nerves.rank = 0;
+        self.nerves.known = true;
+        self.nerves.settled = true;
+        let scar = self.nsys().scar;
+        self.set_nsys(Injury { wound: 0, scar });
+    }
+
     /// Read the chunk's nerve ranks, knowing whether it ate a herb; then a
     /// `health` report among `lines`, if it is one and says.
     pub(crate) fn consume_nerves(&mut self, lines: &[String]) {

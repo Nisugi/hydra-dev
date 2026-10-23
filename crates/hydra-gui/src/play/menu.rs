@@ -566,7 +566,8 @@ fn line_items(ui: &mut egui::Ui, menu: &mut Menu, own: &[String]) -> Option<Act>
     } else if ui
         .button("Send lines like this to...")
         .on_hover_text(
-            "A stream rule made from this line, its names and numbers loosened, to look over              and save on the Streams page",
+            "A stream rule made from this line, its names and numbers loosened, to look over \
+             and save on the Streams page",
         )
         .clicked()
     {

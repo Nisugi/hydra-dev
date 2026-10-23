@@ -1135,7 +1135,7 @@ impl App {
         // merged while it shows them.
         self.hub
             .chat
-            .offer_streams(self.sessions.stream_rules().current().streams());
+            .offer_streams(&self.sessions.stream_rules().current().streams());
         let asked = {
             let merged = self.sessions.merged();
             let mut merged = merged

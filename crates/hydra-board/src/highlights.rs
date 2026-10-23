@@ -272,26 +272,42 @@ impl Watched {
             return None;
         }
         self.seen = Some(generation);
-        match read {
-            Ok(file) => {
-                let problems = Matcher::check(&file);
-                highlights.set(file);
-                (!problems.is_empty()).then(|| {
-                    let more = problems.len().saturating_sub(3);
-                    format!(
-                        "{} trigger(s) not used: {}{}",
-                        problems.len(),
-                        problems[..problems.len().min(3)].join("; "),
-                        if more > 0 {
-                            format!("; and {more} more")
-                        } else {
-                            String::new()
-                        }
-                    )
-                })
-            }
-            Err(why) => Some(format!("The triggers were not read: {why}")),
+        set_read(read, highlights)
+    }
+}
+
+/// The highlights file in `dir`, the data folder, set into `highlights`
+/// once, before any character starts: a Hydra without a window reads it
+/// here or not at all; a window reads it again as it changes
+/// ([`Watched::read_again`]). What to tell the player, as a read says it.
+#[must_use]
+pub fn load(dir: &Path, highlights: &Highlights) -> Option<String> {
+    set_read(HighlightFile::load(dir), highlights)
+}
+
+/// `read`, the highlights file as it came, set into `highlights`: what to
+/// tell the player, why it did not read, or which highlights cannot be
+/// used.
+fn set_read(read: Result<HighlightFile, String>, highlights: &Highlights) -> Option<String> {
+    match read {
+        Ok(file) => {
+            let problems = Matcher::check(&file);
+            highlights.set(file);
+            (!problems.is_empty()).then(|| {
+                let more = problems.len().saturating_sub(3);
+                format!(
+                    "{} trigger(s) not used: {}{}",
+                    problems.len(),
+                    problems[..problems.len().min(3)].join("; "),
+                    if more > 0 {
+                        format!("; and {more} more")
+                    } else {
+                        String::new()
+                    }
+                )
+            })
         }
+        Err(why) => Some(format!("The triggers were not read: {why}")),
     }
 }
 

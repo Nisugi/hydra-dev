@@ -178,12 +178,11 @@ fn plain_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
-/// Every pack of a kind Hydra reads that the pool's ledger says is
-/// installed, by id, with its version.
-pub(crate) fn installed(pool: &Path) -> BTreeMap<String, String> {
-    kept(pool)
-        .into_iter()
-        .map(|(id, pack)| (id, pack.version))
+/// Every pack among `kept`, those the pool's ledger says are installed,
+/// by id, with its version.
+pub(crate) fn installed(kept: &BTreeMap<String, Kept>) -> BTreeMap<String, String> {
+    kept.iter()
+        .map(|(id, pack)| (id.clone(), pack.version.clone()))
         .collect()
 }
 
@@ -557,7 +556,7 @@ mod tests {
         let pool = std::env::temp_dir().join(format!("hydra-packs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&pool);
         std::fs::create_dir_all(pool.join("packs")).unwrap();
-        assert!(installed(&pool).is_empty(), "no ledger yet");
+        assert!(installed(&kept(&pool)).is_empty(), "no ledger yet");
         std::fs::write(
             gs_base::packs::ledger_path(&pool),
             "[pack.rangerly]\nversion = \"1.0.0\"\nkind = \"frames\"\n\
@@ -566,7 +565,7 @@ mod tests {
              [pack.orb_fill_lava]\nversion = \"2\"\nkind = \"orb_fills\"\n",
         )
         .unwrap();
-        let have = installed(&pool);
+        let have = installed(&kept(&pool));
         assert!(
             !have.contains_key("rangerly"),
             "a frame recipe pack is not listed"

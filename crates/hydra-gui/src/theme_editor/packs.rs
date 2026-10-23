@@ -43,7 +43,10 @@ pub(crate) fn show(ui: &mut egui::Ui) {
             packs::list(repaint.clone());
         }
     });
-    let have = packs::installed(&pool);
+    // The pool's ledger, read once a frame: what is installed, and of it
+    // what is shown under its kind when the catalogue does not offer it.
+    let kept = packs::kept(&pool);
+    let have = packs::installed(&kept);
     let mut offered: Vec<&str> = Vec::new();
     match &listing {
         Listing::Idle => {
@@ -63,7 +66,7 @@ pub(crate) fn show(ui: &mut egui::Ui) {
     }
     // What is installed and not offered any more, or all of it before the
     // catalogue is looked at.
-    installed_only(ui, &packs::kept(&pool), &offered, &pool);
+    installed_only(ui, &kept, &offered, &pool);
 }
 
 /// The catalogue's packs of Hydra's kinds, a section for each kind and,

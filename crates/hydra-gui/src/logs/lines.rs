@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 
-use hydra_session::player_log::reader::Entry;
+use hydra_session::player_log::reader::{self, Entry};
 
 use super::around::{self, Group, Item};
 use super::find::{self, Marks};
@@ -249,7 +249,7 @@ fn within((first, last): (usize, usize), index: Option<usize>) -> bool {
 }
 
 /// The lines of `rows` in `selection` as text, one a line, each part as
-/// `show` says: `12:12:24 [cmd] [lich] stand`, a folded run's count after.
+/// `show` says: `12:12:24 [cmd/lich] stand`, a folded run's count after.
 pub(super) fn copied(rows: Rows<'_>, selection: (usize, usize), show: Show) -> String {
     let mut text = String::new();
     for row in 0..rows.len() {
@@ -259,20 +259,18 @@ pub(super) fn copied(rows: Rows<'_>, selection: (usize, usize), show: Show) -> S
         let Some((entry, count)) = rows.get(row) else {
             continue;
         };
-        let mut line = Vec::new();
+        // The time as the window shows it; the rest as an export writes
+        // it, so the two read alike.
         if show.time {
-            line.push(entry.at.get(..8).unwrap_or(&entry.at).to_owned());
+            text.push_str(entry.at.get(..8).unwrap_or(&entry.at));
+            text.push(' ');
         }
-        if show.class {
-            line.push(format!("[{}]", class(&entry.stream)));
-        }
-        if show.sender
-            && let Some(sender) = hydra_session::player_log::sender(&entry.stream)
-        {
-            line.push(format!("[{sender}]"));
-        }
-        line.push(entry.text.clone());
-        text.push_str(&line.join(" "));
+        let parts = reader::Parts {
+            time: false,
+            tag: show.class,
+            sender: show.sender,
+        };
+        text.push_str(&reader::tagged(entry, parts));
         if count > 1 {
             let _ = write!(text, "  ×{count}");
         }

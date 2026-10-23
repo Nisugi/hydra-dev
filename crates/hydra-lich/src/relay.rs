@@ -595,15 +595,19 @@ async fn finish((child, within): (Child, Duration), stdin: ChildStdin) {
     reap(child, within).await;
 }
 
-/// Wait [`STOP_DEADLINE`] for Lich to exit, its standard input closed, and
-/// kill it if it has not; then wait as long again, and no longer. On Windows
-/// a killed Ruby that had stopped reading was seen to take more than ten
-/// seconds to be reported gone, and a stop that waits on it for ever is the
-/// wedge [`feed`] exists to prevent.
+/// How long a Lich killed is waited for after, and no longer. On Windows a
+/// killed Ruby that had stopped reading was seen to take more than ten
+/// seconds to be reported gone, and a stop that waits on it for ever is
+/// the wedge [`feed`] exists to prevent.
+const KILLED_DEADLINE: Duration = Duration::from_secs(20);
+
+/// Wait `within` ([`STOP_DEADLINE`] for a player's Lich) for Lich to exit,
+/// its standard input closed, and kill it if it has not; then wait
+/// [`KILLED_DEADLINE`] for the kill to be reported, and no longer.
 async fn reap(mut child: Child, within: Duration) {
     if tokio::time::timeout(within, child.wait()).await.is_err() {
         let _ = child.start_kill();
-        let _ = tokio::time::timeout(within, child.wait()).await;
+        let _ = tokio::time::timeout(KILLED_DEADLINE, child.wait()).await;
     }
 }
 

@@ -28,6 +28,24 @@ pub const STREAMS: [(&str, &str); 8] = [
     ("death", "Deaths"),
 ];
 
+/// The player's own streams among `own`, those a rule made: each trimmed,
+/// once, and not one of [`STREAMS`] nor `main`, the story, which is no
+/// stream to send lines to. What every front end offers beside the game's.
+pub fn own_streams<'a>(own: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut streams: Vec<String> = Vec::new();
+    for id in own {
+        let id = id.trim();
+        if !id.is_empty()
+            && id != "main"
+            && !STREAMS.iter().any(|(known, _)| *known == id)
+            && !streams.iter().any(|kept| kept == id)
+        {
+            streams.push(id.to_owned());
+        }
+    }
+    streams
+}
+
 /// Every stream heard, by id.
 #[derive(Debug, Default)]
 pub struct Streams {

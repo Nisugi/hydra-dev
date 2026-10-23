@@ -160,11 +160,8 @@ fn streams<'a>(own: impl IntoIterator<Item = &'a str>) -> Vec<(String, String)> 
         .iter()
         .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
         .collect();
-    for id in own {
-        let id = id.trim();
-        if !id.is_empty() && id != MAIN && !streams.iter().any(|(known, _)| known == id) {
-            streams.push((id.to_owned(), id.to_owned()));
-        }
+    for id in hydra_ui::story::own_streams(own) {
+        streams.push((id.clone(), id));
     }
     streams
 }

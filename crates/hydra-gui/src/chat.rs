@@ -100,15 +100,8 @@ impl Chat {
 
     /// Offer `streams`, those the stream rules make, beside the game's: the
     /// player's own among them.
-    pub(crate) fn offer_streams(&mut self, streams: Vec<String>) {
-        self.offered = streams
-            .into_iter()
-            .filter(|id| {
-                !hydra_ui::story::STREAMS
-                    .iter()
-                    .any(|(known, _)| known == id)
-            })
-            .collect();
+    pub(crate) fn offer_streams(&mut self, streams: &[String]) {
+        self.offered = hydra_ui::story::own_streams(streams.iter().map(String::as_str));
     }
 
     /// The streams it shows: what the merge must take.
