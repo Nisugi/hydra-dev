@@ -311,6 +311,13 @@ impl Sessions {
     }
 
     /// The page's server follows `port`.
+    /// The page listened for again on the port it is wanted on, whatever
+    /// wants it: the listener may have been lost while the app on a phone
+    /// was frozen. Nothing changes when the page is not wanted.
+    pub fn listen_again(&self) {
+        self.web.send_modify(|_| {});
+    }
+
     fn serve_on(&self, port: Option<u16>) {
         self.web.send_if_modified(|wanted| {
             let changed = *wanted != port;
@@ -443,5 +450,18 @@ mod tests {
         sessions.want_web(None);
         assert_eq!(*wanted.borrow(), Some(8_040), "the team's still");
         assert_eq!(sessions.web_team(), Some(8_040));
+    }
+
+    /// Listened for again, the server is told so though the port it is
+    /// wanted on is the same: a team's wish does not hide it.
+    #[test]
+    fn a_page_listened_for_again_is_told_on_the_same_port() {
+        let sessions = Sessions::default();
+        sessions.serve_web(8_040);
+        let mut wanted = sessions.web_wanted();
+        wanted.borrow_and_update();
+        sessions.listen_again();
+        assert!(wanted.has_changed().expect("open"), "told again");
+        assert_eq!(*wanted.borrow_and_update(), Some(8_040));
     }
 }

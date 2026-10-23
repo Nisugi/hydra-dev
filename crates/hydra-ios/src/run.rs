@@ -260,8 +260,10 @@ pub(crate) fn awake() {
     let page = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let answered = TcpStream::connect_timeout(&page, DIAL_FOR).is_ok();
     if !answered {
-        sessions.want_web(None);
-        sessions.want_web(Some(port));
+        // Listened for again whatever keeps it wanted, a team for the web
+        // among them: setting it off and on again would change nothing
+        // while a team holds the same port.
+        sessions.listen_again();
     }
     let before = heard(&sessions);
     let connected: Vec<String> = before
