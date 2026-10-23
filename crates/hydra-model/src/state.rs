@@ -164,6 +164,10 @@ pub struct GameState {
     pub worn: worn::Worn,
     /// What its wandolier holds in reserve.
     pub reserve: worn::Reserve,
+    /// The society stream's lines since the game last cleared it, as it
+    /// said them: the society and its task, which a Lich that starts late
+    /// reads from the game's own words.
+    pub society_said: Vec<String>,
     /// The context-menu commands the game has taught.
     pub learned_commands: menu::LearnedCommands,
     /// The game's own dialogs that nothing else reads.
@@ -345,16 +349,7 @@ impl GameState {
             Frame::InventoryManager(_) | Frame::InventoryViewItem(_) => {
                 self.apply_inventory(frame);
             }
-            Frame::ClearStream { id, .. } => {
-                self.clear_stream(id);
-                self.pending.clear_stream(id);
-                if id == known_spells::STREAM {
-                    self.known_spells.begin();
-                }
-                if id == bounty::STREAM {
-                    self.bounty.stream_cleared();
-                }
-            }
+            Frame::ClearStream { id, .. } => self.stream_cleared(id),
             Frame::UnknownTag { name, raw } => self.record_unknown_tag(name, raw),
             Frame::StreamPush { id } => self.stream_opened(id),
             Frame::StreamPop { .. } => self.ship.stream_closed(),

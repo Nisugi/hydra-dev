@@ -24,6 +24,7 @@
 //! back to what it was written from (the tests).
 
 use hydra_protocol::write::{element, empty, escape, runs};
+use std::fmt::Write as _;
 
 use super::GameState;
 use super::hands::Hand;
@@ -72,7 +73,11 @@ impl GameState {
         self.tell_room(&mut login);
         self.tell_effects(&mut login, now);
         self.tell_worn(&mut login);
+        self.tell_reserve(&mut login);
+        self.tell_containers(&mut login);
         self.tell_bounty(&mut login);
+        self.tell_society(&mut login);
+        self.tell_targets(&mut login);
         if let Some(now) = now {
             for (tag, ends) in [
                 ("roundTime", self.roundtime_ends),
@@ -317,23 +322,122 @@ impl GameState {
         }
     }
 
+    /// The society stream as the game last said it: a Lich reads the
+    /// society's task from it. Nothing when it has not.
+    fn tell_society(&self, login: &mut String) {
+        told_stream(login, SOCIETY, &self.society_said);
+    }
+
+    /// What the wandolier holds in reserve, as the `reserve` stream lists
+    /// it, a slot a line in order. Nothing until a list was read.
+    fn tell_reserve(&self, login: &mut String) {
+        let Some(items) = self.reserve.items() else {
+            return;
+        };
+        let stream = super::worn::RESERVE;
+        login.push_str(&empty("clearStream", &[("id", stream)]));
+        login.push_str(&empty("pushStream", &[("id", stream)]));
+        login.push_str("You have the following items reserved for combat:");
+        login.push('\n');
+        for (at, item) in items.iter().enumerate() {
+            let _ = write!(login, "  Slot {}: ", at + 1);
+            login.push_str(&element(
+                "a",
+                &[("exist", &item.id), ("noun", &item.noun)],
+                &escape(&item.text),
+            ));
+            login.push('\n');
+        }
+        login.push_str(&empty("popStream", &[]));
+        login.push('\n');
+    }
+
+    /// Each container the session knows and what is in it, as the game
+    /// declares and fills one: a Lich keeps them as its containers, the
+    /// prompt after committing them.
+    fn tell_containers(&self, login: &mut String) {
+        for (id, container) in self.inventory.containers() {
+            let target = container.target.as_ref().map(|target| format!("#{target}"));
+            let mut attrs = vec![("id", id)];
+            if let Some(title) = &container.title {
+                attrs.push(("title", title.as_str()));
+            }
+            if let Some(target) = &target {
+                attrs.push(("target", target.as_str()));
+            }
+            login.push_str(&empty("container", &attrs));
+            login.push_str(&empty("clearContainer", &[("id", id)]));
+            for item in &container.items {
+                let mut line = String::from(" ");
+                if let Some(before) = &item.before {
+                    line.push_str(&escape(before));
+                    line.push(' ');
+                }
+                line.push_str(&element(
+                    "a",
+                    &[("exist", &item.id), ("noun", &item.noun)],
+                    &escape(&item.text),
+                ));
+                if let Some(after) = &item.after {
+                    line.push(' ');
+                    line.push_str(&escape(after));
+                }
+                login.push_str(&element("inv", &[("id", id)], &line));
+            }
+            login.push('\n');
+        }
+    }
+
+    /// What the game says can be attacked, as its target dropdown says it:
+    /// the current one first, else `target help`. A Lich reads its targets
+    /// from the ids. Nothing until the game has said.
+    fn tell_targets(&self, login: &mut String) {
+        if !self.targeting.is_stated() {
+            return;
+        }
+        let ids = self.targeting.ids();
+        let mut values: Vec<String> = Vec::new();
+        if self.targeting.current().is_none() {
+            values.push("target help".to_owned());
+        }
+        values.extend(ids.iter().map(|id| format!("#{id}")));
+        let value = self.targeting.name().unwrap_or("none");
+        let names: Vec<&str> = ids
+            .iter()
+            .map(|id| {
+                let id = id.to_string();
+                self.room
+                    .creatures
+                    .iter()
+                    .find(|creature| creature.id == id)
+                    .map_or("", |creature| creature.text.as_str())
+            })
+            .collect();
+        let content_text = if self.targeting.current().is_none() {
+            std::iter::once("none")
+                .chain(names)
+                .collect::<Vec<_>>()
+                .join(",")
+        } else {
+            names.join(",")
+        };
+        let dropdown = empty(
+            "dropDownBox",
+            &[
+                ("id", "dDBTarget"),
+                ("value", value),
+                ("cmd", "target %dDBTarget%"),
+                ("content_text", &content_text),
+                ("content_value", &values.join(",")),
+            ],
+        );
+        dialog(login, "combat", &dropdown);
+    }
+
     /// The bounty stream as the game last said it, framed as it frames it:
     /// a Lich reads the task from these words. Nothing when it has not.
     fn tell_bounty(&self, login: &mut String) {
-        let said = self.bounty.stream_lines();
-        if said.is_empty() {
-            return;
-        }
-        let stream = super::bounty::STREAM;
-        login.push_str(&empty("clearStream", &[("id", stream)]));
-        login.push_str(&empty("pushStream", &[("id", stream)]));
-        login.push('\n');
-        for line in said {
-            login.push_str(&escape(line));
-            login.push('\n');
-        }
-        login.push_str(&empty("popStream", &[("id", stream)]));
-        login.push('\n');
+        told_stream(login, super::bounty::STREAM, self.bounty.stream_lines());
     }
 
     /// What the character wears, as the `inv` stream lists it.
@@ -356,6 +460,27 @@ impl GameState {
         login.push_str(&empty("popStream", &[]));
         login.push('\n');
     }
+}
+
+/// The society stream's id.
+pub const SOCIETY: &str = "society";
+
+/// The stream `id` told again with `said`, its lines as the game said
+/// them, framed as the game frames it: cleared, pushed, a line break,
+/// each line, popped. Nothing when nothing was said.
+fn told_stream(login: &mut String, id: &str, said: &[String]) {
+    if said.is_empty() {
+        return;
+    }
+    login.push_str(&empty("clearStream", &[("id", id)]));
+    login.push_str(&empty("pushStream", &[("id", id)]));
+    login.push('\n');
+    for line in said {
+        login.push_str(&escape(line));
+        login.push('\n');
+    }
+    login.push_str(&empty("popStream", &[("id", id)]));
+    login.push('\n');
 }
 
 /// `<dialogData id=>` around `body`, when there is any.

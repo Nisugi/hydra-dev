@@ -36,6 +36,7 @@ impl GameState {
             known_spells,
             worn,
             reserve,
+            society_said,
             bounty,
             kits,
             order_menu,
@@ -94,6 +95,8 @@ impl GameState {
         overwatch.clear();
         known_spells.clear();
         bounty.clear();
+        // The game says the society again at the next login.
+        society_said.clear();
         // Kits are known by item id, and every item id changes at a login.
         kits.clear();
         targeting.clear();
