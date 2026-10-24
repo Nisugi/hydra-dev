@@ -19,11 +19,13 @@ Add the stream's window from the play window's **Menu › Layout › Add a
 widget**, under *Streams*, or a tab of it beside another window. The story
 keeps every line as it was; the lookout's window gets a copy.
 
-The **Lookout** trigger comes with it: a sound and a banner for each line
-that reaches the stream, at most one every ten seconds. Change it, or
-switch it off, in **Menu › Editors › Triggers**. Any trigger can do the
-same: give it the stream `lookout` and no words to look for, and it acts on
-every line put there.
+The **Lookout** trigger comes with it, switched off: a sound and a banner
+for each line that reaches the stream, at most one every ten seconds.
+Switch it on with **Sound and banner** on the lookout's settings page, once
+the lookout has learned your routine; its sound and words are changed in
+**Menu › Editors › Triggers**. Any trigger can do the same: give it the
+stream `lookout` and no words to look for, and it acts on every line put
+there.
 
 ## How a line is judged
 
@@ -68,6 +70,8 @@ about fifteen seconds' work.
 ![The Lookout page of the settings menu](images/lookout_page.png)
 
 - **Paused**: nothing is read, learned or shown.
+- **Sound and banner**: the Lookout trigger, on or off. Off unless you
+  switch it on.
 - **Mark in the story**: each new line is coloured in the story as well,
   where it came, in the theme's `lookout` colour. Best left off while the
   lookout is still learning most lines.

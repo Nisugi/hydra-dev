@@ -152,9 +152,10 @@ impl App {
     /// own page, the shown character's widget pages and its state, the
     /// icons folder.
     fn gather(&mut self) -> Gathered {
-        let own = self
+        let mut own = self
             .own
             .pages(&self.themes.names(), self.theme_problem.as_deref());
+        hydra_board::lookout::with_trigger_row(&mut own, &self.sessions.highlights());
         let pictures = self.pictures();
         if self.font_names.is_none() {
             self.font_names = Some(self.fonts.names());
@@ -310,6 +311,15 @@ impl App {
                 self.editors
                     .tell("The keybinds files are read again.".to_owned());
                 return;
+            }
+            // The lookout's trigger is the highlights', which the window
+            // holds.
+            MenuAsked::Own { key, to } if key == hydra_board::lookout::TRIGGER_KEY => {
+                hydra_board::lookout::set_trigger(
+                    &self.data,
+                    &self.sessions.highlights(),
+                    to.as_deref() == Some("on"),
+                )
             }
             MenuAsked::Own { key, to } => {
                 let said = self.own.change(&key, to.as_deref());

@@ -295,11 +295,17 @@ pub const TRIGGER: &str = "Lookout";
 /// The sound it plays, in the sounds folder.
 pub const SOUND: &str = "lookout.wav";
 
+/// The key of the page's row that switches the trigger on or off.
+pub const TRIGGER_KEY: &str = "lookout.trigger";
+
 /// The trigger the lookout comes with: a sound and a banner for each line
-/// put in its stream, ten seconds apart at most.
+/// put in its stream, ten seconds apart at most. Switched off until the
+/// player switches it on: while the lookout is still learning, most lines
+/// are new.
 #[must_use]
 pub fn trigger() -> hydra_ui::highlight::Rule {
     hydra_ui::highlight::Rule {
+        off: true,
         category: "Lookout".to_owned(),
         stream: Some(hydra_lookout::STREAM.to_owned()),
         sound: Some(SOUND.to_owned()),
@@ -307,6 +313,61 @@ pub fn trigger() -> hydra_ui::highlight::Rule {
         cooldown: Some(10.0),
         ..hydra_ui::highlight::Rule::default()
     }
+}
+
+/// `pages`, Hydra's own, with the Lookout page's row that switches its
+/// trigger, as `highlights` have it: on, off, or gone from the triggers.
+pub fn with_trigger_row(pages: &mut [Page], highlights: &crate::highlights::Highlights) {
+    let Some(page) = pages.iter_mut().find(|page| page.id == PAGE) else {
+        return;
+    };
+    let file = highlights.file();
+    let rule = file.rules.get(TRIGGER);
+    let on = rule.is_some_and(|rule| !rule.off);
+    let row = Row {
+        key: TRIGGER_KEY.to_owned(),
+        label: "Sound and banner".to_owned(),
+        help: format!(
+            "The {TRIGGER} trigger: a sound and a banner for each new line, at most one every \
+             ten seconds. Off unless switched on: while the lookout is still learning, most \
+             lines are new. Its sound and words are changed in Editors > Triggers{}.",
+            if rule.is_none() {
+                "; it is not there now, and switching this on puts it back"
+            } else {
+                ""
+            }
+        ),
+        kind: RowKind::Toggle,
+        value: Value::On(on),
+        here: on,
+        from: None,
+        needs: None,
+    };
+    // Under Paused, the first row.
+    let at = page.rows.len().min(1);
+    page.rows.insert(at, row);
+}
+
+/// Switch the lookout's trigger on or off in `highlights` and its file in
+/// `dir`; switched on when it is gone, it is put back. What was done.
+///
+/// # Errors
+///
+/// The triggers could not be changed.
+pub fn set_trigger(
+    dir: &Path,
+    highlights: &crate::highlights::Highlights,
+    on: bool,
+) -> Result<String, String> {
+    highlights.change(dir, move |file| {
+        let rule = file.rules.entry(TRIGGER.to_owned()).or_insert_with(trigger);
+        rule.off = !on;
+        Ok(if on {
+            "The lookout's sound and banner are on.".to_owned()
+        } else {
+            "The lookout's sound and banner are off.".to_owned()
+        })
+    })
 }
 
 /// Add the lookout's trigger to `highlights` and its file in `dir`, and its
@@ -340,7 +401,7 @@ pub fn add_trigger(dir: &Path, highlights: &crate::highlights::Highlights) -> Op
     settings.trigger_added = true;
     match settings.write(dir) {
         Ok(()) => Some(format!(
-            "The trigger {TRIGGER} is added: a sound and a banner for each line in the lookout stream."
+            "The trigger {TRIGGER} is added, switched off: Settings > Lookout switches it on."
         )),
         Err(why) => Some(format!("The lookout's choices were not written: {why}")),
     }
@@ -412,6 +473,25 @@ mod tests {
         });
         assert!(add_trigger(&dir, &highlights).is_none());
         assert!(!highlights.file().rules.contains_key(TRIGGER));
+        // Switched on from the page: put back, on.
+        assert!(set_trigger(&dir, &highlights, true).is_ok());
+        assert_eq!(
+            highlights.file().rules.get(TRIGGER).map(|rule| rule.off),
+            Some(false)
+        );
+        let mut pages = vec![page(&dir, &[])];
+        with_trigger_row(&mut pages, &highlights);
+        let row = pages[0]
+            .rows
+            .iter()
+            .find(|row| row.key == TRIGGER_KEY)
+            .unwrap();
+        assert_eq!(row.value, Value::On(true));
+        assert!(set_trigger(&dir, &highlights, false).is_ok());
+        assert_eq!(
+            highlights.file().rules.get(TRIGGER).map(|rule| rule.off),
+            Some(true)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
