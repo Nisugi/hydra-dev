@@ -10,7 +10,8 @@
 //!
 //! The families so far: `help`, `version`, `history`, `theme`, `targetid`,
 //! `sorter`, `alias`, `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
-//! (`travel_command`), `quick`, `timer`, `inventory`, `bestiary`, `exp`, `rewards`, `cstats`, and `stop`.
+//! (`travel_command`), `quick`, `timer`, `inventory`, `bestiary`, `exp`, `rewards`, `cstats`,
+//! `lookout`, and `stop`.
 
 use std::sync::Arc;
 
@@ -122,6 +123,11 @@ pub const HELP: &[(&str, &[Entry])] = &[
                 "rewards help",
                 Some("rewards help"),
                 "the daily login reward",
+            ),
+            (
+                "lookout help",
+                Some("lookout help"),
+                "lines never seen before: a script check",
             ),
             (
                 "sync help",
@@ -249,6 +255,7 @@ pub fn install(
         crate::rewards_command::family(handle.clone(), roster_name.clone()),
         crate::sync::family(handle.clone(), crate::account::data_dir()),
         crate::cstats_command::family(handle.clone(), roster_name.clone()),
+        crate::lookout_command::family(handle.clone(), roster_name.clone()),
         stop(handle.clone(), roster_name.clone()),
     ];
     if SURVEY {

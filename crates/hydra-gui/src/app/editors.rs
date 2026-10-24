@@ -100,6 +100,7 @@ impl App {
                     .map(hydra_session::stream_rules::Compiled::rules),
             ),
             themes: (&mut self.themer, &self.themes),
+            lookout: (&mut self.lookout_editor, &self.data),
             hotbars: &mut self.hotbar_editor,
             macros: &mut self.macro_editor,
             cards: (&mut self.cards, &glance.seats),
@@ -365,6 +366,11 @@ struct Editors<'a, 'w> {
     hotbars: &'a mut crate::hotbar_editor::Editor,
     macros: &'a mut crate::macro_editor::Editor,
     cards: (&'a mut crate::card::Cards, &'a [Arc<crate::seat::Seat>]),
+    /// The lookout's ignore list's page, and the data folder it is kept in.
+    lookout: (
+        &'a mut crate::lookout_editor::LookoutEditor,
+        &'a std::path::Path,
+    ),
     /// The triggers, once read, while their page shows.
     trigger_file: Option<&'a hydra_ui::highlight::HighlightFile>,
     /// What the hotbar editor draws over, while its page or the Icons page
@@ -410,6 +416,10 @@ impl Editors<'_, '_> {
                 }
             },
             Editor::Cards => self.cards.0.edit(ui, self.cards.1),
+            Editor::Lookout => {
+                let (editor, data) = (&mut *self.lookout.0, self.lookout.1);
+                editor.show(ui, data);
+            }
             // The editors above scroll themselves; these are scrolled here,
             // as a settings page is.
             Editor::Packs => scrolled(ui, editor, crate::theme_editor::packs::show),

@@ -30,6 +30,8 @@ hydra-exp = { path = "../hydra-exp" }
 hydra-rewards = { path = "../hydra-rewards" }
 # Combat recorded as hunts, and reported on.
 hydra-combat-log = { path = "../hydra-combat-log" }
+# The lookout: `.lookout`.
+hydra-lookout = { path = "../hydra-lookout" }
 hydra-map = { path = "../hydra-map" }
 tokio-util = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "signal", "sync", "time"] }

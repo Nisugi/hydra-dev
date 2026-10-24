@@ -45,6 +45,9 @@ use crate::stream_rules::{Line, SortedLine, StreamRules};
 /// chunk with fighting in it.
 pub const COMBAT: &str = crate::stream_rules::COMBAT;
 
+/// The style the game gives a room's description.
+const ROOM_DESC: &str = "roomDesc";
+
 /// A chunk is written unclassified once it holds this many lines: the login
 /// burst and a long `look` in a crowded room run far past anything a combat
 /// chunk does, and a connection that never prompts must not hold its log in
@@ -134,6 +137,26 @@ struct Held {
     feed: String,
     text: String,
     links: Vec<LogLink>,
+    /// It began as a room's description: the lookout leaves it out.
+    room: bool,
+}
+
+/// A line the lookout found new, as the windows are told it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Noticed {
+    /// The stream the game sent it to, `main` for the main window.
+    pub stream: String,
+    /// Its text.
+    pub text: String,
+    /// It gave a resolution stat at or over the lookout's floor.
+    pub stat: bool,
+}
+
+/// The lookout a feed shows its lines to, and whose they are.
+#[derive(Debug)]
+struct Watched {
+    lookout: hydra_lookout::Shared,
+    who: String,
 }
 
 /// One connection's feed: owned by the actor, which hands it each frame,
@@ -148,11 +171,19 @@ pub struct Feed {
     rules: StreamRules,
     /// The lines the rules sorted since last taken.
     sorted: Vec<SortedLine>,
-    /// Each stream's line under way, as text, and its links.
-    unfinished: BTreeMap<String, (String, Vec<LogLink>)>,
+    /// Each stream's line under way, as text, its links, and whether it
+    /// began as a room's description.
+    unfinished: BTreeMap<String, (String, Vec<LogLink>, bool)>,
     held: Vec<Held>,
     /// What each readout last wrote, so an unchanged rewrite is not written.
     written: BTreeMap<String, Vec<String>>,
+    /// The lookout its lines are shown to, once the game has said whose.
+    lookout: Option<Watched>,
+    /// When the character became ready to play: until then, and for the
+    /// lookout's quiet minute after, its lines are learned and not shown.
+    ready: Option<std::time::Instant>,
+    /// The lines the lookout found new since last taken.
+    noticed: Vec<Noticed>,
 }
 
 impl Feed {
@@ -168,7 +199,42 @@ impl Feed {
             unfinished: BTreeMap::new(),
             held: Vec::new(),
             written: BTreeMap::new(),
+            lookout: None,
+            ready: None,
+            noticed: Vec::new(),
         }
+    }
+
+    /// Show its lines to `lookout` from now on, as `who`'s.
+    pub(crate) fn watch(&mut self, lookout: hydra_lookout::Shared, who: &str) {
+        hydra_lookout::lock(&lookout).own(who);
+        self.lookout = Some(Watched {
+            lookout,
+            who: who.to_owned(),
+        });
+    }
+
+    /// Whether it is shown to a lookout.
+    pub(crate) const fn watched(&self) -> bool {
+        self.lookout.is_some()
+    }
+
+    /// The character became ready to play, at `at`.
+    pub(crate) const fn ready(&mut self, at: std::time::Instant) {
+        self.ready = Some(at);
+    }
+
+    /// The lines the lookout found new since last asked, in order, and
+    /// whether the story marks them too.
+    pub fn take_noticed(&mut self) -> (Vec<Noticed>, bool) {
+        if self.noticed.is_empty() {
+            return (Vec::new(), false);
+        }
+        let mark = self
+            .lookout
+            .as_ref()
+            .is_some_and(|watched| hydra_lookout::lock(&watched.lookout).settings().mark);
+        (std::mem::take(&mut self.noticed), mark)
     }
 
     /// Sort its lines by `rules` from now on.
@@ -192,7 +258,10 @@ impl Feed {
     pub fn frame(&mut self, frame: &Frame) {
         match frame {
             Frame::Text(text) => {
-                let (line, links) = self.unfinished.entry(text.stream.clone()).or_default();
+                let (line, links, room) = self.unfinished.entry(text.stream.clone()).or_default();
+                if line.is_empty() && text.style.preset.as_deref() == Some(ROOM_DESC) {
+                    *room = true;
+                }
                 let from = line.len();
                 line.push_str(&text.content);
                 if let Some(does) = text.link.as_ref().and_then(Does::of) {
@@ -200,10 +269,11 @@ impl Feed {
                 }
                 if text.ends_line {
                     let (whole, links) = (std::mem::take(line), std::mem::take(links));
+                    let room = std::mem::take(room);
                     let mut at = 0;
-                    for piece in whole.split('\n') {
+                    for (index, piece) in whole.split('\n').enumerate() {
                         let piece_links = links::within(&links, (at, at + piece.len()));
-                        self.linked(&text.stream, piece, piece_links);
+                        self.linked(&text.stream, piece, piece_links, room && index == 0);
                         at += piece.len() + 1;
                     }
                 }
@@ -217,13 +287,14 @@ impl Feed {
 
     /// One completed line of game text, from the stream the wire named.
     pub fn line(&mut self, stream: &str, text: &str) {
-        self.linked(stream, text, Vec::new());
+        self.linked(stream, text, Vec::new(), false);
     }
 
-    /// [`Self::line`], with its links.
-    fn linked(&mut self, stream: &str, text: &str, links: Vec<LogLink>) {
+    /// [`Self::line`], with its links, and whether it began as a room's
+    /// description.
+    fn linked(&mut self, stream: &str, text: &str, links: Vec<LogLink>, room: bool) {
         if !text.trim().is_empty() {
-            self.hold(tag(stream), text, links);
+            self.hold(tag(stream), text, links, room);
         }
     }
 
@@ -231,16 +302,17 @@ impl Feed {
     pub fn command(&mut self, line: &str, origin: crate::Origin) {
         let text = line.trim_end_matches(['\r', '\n']);
         if !text.is_empty() {
-            self.hold(&super::command_tag(origin), text, Vec::new());
+            self.hold(&super::command_tag(origin), text, Vec::new(), false);
         }
     }
 
-    fn hold(&mut self, feed: &str, text: &str, links: Vec<LogLink>) {
+    fn hold(&mut self, feed: &str, text: &str, links: Vec<LogLink>, room: bool) {
         self.held.push(Held {
             at: hydra_net::line_time(),
             feed: feed.to_owned(),
             text: text.to_owned(),
             links,
+            room,
         });
         if self.held.len() >= MAX_HELD {
             self.close(false, &[]);
@@ -253,6 +325,7 @@ impl Feed {
     /// reader marked, by their text.
     pub fn close(&mut self, fighting: bool, marks: &[LineMark]) {
         let held = std::mem::take(&mut self.held);
+        self.notice(&held);
         let rules = self.rules.current();
         // Each line sorted, written or not: the windows are told.
         let mut kept = Vec::with_capacity(held.len());
@@ -308,6 +381,53 @@ impl Feed {
                 links: line.links,
             });
         }
+    }
+
+    /// Each of `held` the lookout finds new, kept for the windows; a
+    /// command and a readout are no line of the game's to it.
+    fn notice(&mut self, held: &[Held]) {
+        let Some(watched) = &self.lookout else {
+            return;
+        };
+        let now = hydra_lookout::now_seconds();
+        let mut lookout = hydra_lookout::lock(&watched.lookout);
+        let quiet_for = std::time::Duration::from_secs(u64::from(lookout.settings().quiet_secs));
+        let quiet = self.ready.is_none_or(|at| at.elapsed() < quiet_for);
+        for line in held {
+            if line.feed.starts_with(COMMANDS) || READOUTS.contains(&line.feed.as_str()) {
+                continue;
+            }
+            let objects: Vec<hydra_lookout::Object> = line
+                .links
+                .iter()
+                .filter_map(|link| match &link.does {
+                    Does::Object { noun, .. } => Some(hydra_lookout::Object {
+                        at: link.from..link.to,
+                        noun: noun.clone(),
+                    }),
+                    _ => None,
+                })
+                .collect();
+            let verdict = lookout.judge(
+                &watched.who,
+                &hydra_lookout::Line {
+                    stream: &line.feed,
+                    text: &line.text,
+                    objects: &objects,
+                    room: line.room,
+                },
+                now,
+                quiet,
+            );
+            if verdict.shown() {
+                self.noticed.push(Noticed {
+                    stream: line.feed.clone(),
+                    text: line.text.clone(),
+                    stat: verdict == hydra_lookout::Verdict::Stat,
+                });
+            }
+        }
+        lookout.save_now_and_then();
     }
 
     /// The readouts in this chunk that say exactly what they said last time.

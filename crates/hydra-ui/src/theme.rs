@@ -143,6 +143,9 @@ pub enum Token {
     /// A status landing on the character -- stunned, webbed, knocked down --
     /// the `status_you` preset.
     StatusYou,
+    /// A line the lookout found new, the `lookout` preset: where the story
+    /// marks it, and always where its stat is absurd.
+    Lookout,
     /// A line's time, where a widget shows it.
     Timestamp,
     // Channels: a line said on one, whole.
@@ -267,7 +270,7 @@ pub enum Token {
 
 impl Token {
     /// Every token, in the order they are listed.
-    pub const ALL: [Token; 94] = [
+    pub const ALL: [Token; 95] = [
         Token::Canvas,
         Token::Surface,
         Token::Raised,
@@ -305,6 +308,7 @@ impl Token {
         Token::CreatureRecover,
         Token::Flare,
         Token::StatusYou,
+        Token::Lookout,
         Token::Timestamp,
         Token::ChannelMerchant,
         Token::ChannelGeneral,
@@ -377,6 +381,7 @@ impl Token {
                 | Token::CreatureRecover
                 | Token::Flare
                 | Token::StatusYou
+                | Token::Lookout
                 | Token::ChannelMerchant
                 | Token::ChannelGeneral
                 | Token::ChannelHelp
@@ -435,6 +440,7 @@ impl Token {
             Token::CreatureRecover => "creature_recover",
             Token::Flare => "flare",
             Token::StatusYou => "status_you",
+            Token::Lookout => "lookout",
             Token::Timestamp => "timestamp",
             Token::ChannelMerchant => "channel_merchant",
             Token::ChannelGeneral => "channel_general",
@@ -597,7 +603,7 @@ impl Token {
             | Token::MarkAlchemist
             | Token::Container
             | Token::Shut => anchored(0.0, 0.0),
-            Token::Wrong | Token::Pulse => anchored(0.06, 0.0),
+            Token::Wrong | Token::Pulse | Token::Lookout => anchored(0.06, 0.0),
             Token::Blood => anchored(-0.15, 0.0),
             // Injuries: a wound's ramp is in its hues (brown, orange, red),
             // a scar's in lightness alone, greys.
@@ -670,6 +676,7 @@ impl Token {
             | Token::CreatureRecover
             | Token::Flare
             | Token::StatusYou
+            | Token::Lookout
             | Token::Timestamp => Group::Text,
             Token::ChannelMerchant
             | Token::ChannelGeneral
@@ -755,6 +762,7 @@ impl Token {
             Token::CreatureRecover => [0x6c, 0xc4, 0xb4],
             Token::Flare => [0xf2, 0xd2, 0x5a],
             Token::StatusYou => [0xe0, 0x6c, 0xd0],
+            Token::Lookout => [0x5c, 0xe0, 0xe8],
             Token::ChannelMerchant => [0xe0, 0xb0, 0x5c],
             Token::ChannelGeneral => [0x8c, 0xc8, 0xe8],
             Token::ChannelHelp => [0x7c, 0xd0, 0x8c],

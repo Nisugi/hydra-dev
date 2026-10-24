@@ -107,6 +107,7 @@ use hydra_model::state::stream_windows::{Destination, MAIN, Windows};
 use hydra_protocol::Frame;
 use hydra_protocol::runs::Run;
 use hydra_session::lich::{Mark, View};
+use hydra_session::player_log::feed::Noticed;
 use hydra_session::stream_rules::SortedLine;
 use hydra_session::{Event, Origin, State};
 
@@ -245,6 +246,10 @@ pub struct Story {
     /// shown yet, as [`Self::awaited`] are. Oldest first, at most
     /// [`AWAITED`].
     awaited_sorts: VecDeque<SortedLine>,
+    /// In Lich's view, the lines the lookout found new that Lich has not
+    /// shown yet, each with whether the story marks it, as
+    /// [`Self::awaited`] are. Oldest first, at most [`AWAITED`].
+    awaited_lookout: VecDeque<(Noticed, bool)>,
     /// How container looks are sorted (`crate::sorter`); `None`, not.
     sorting: Option<crate::sorter::Sorted>,
     /// What the `<inv>` lines said around each item's name, for the look
@@ -673,6 +678,7 @@ impl Story {
             }
             Event::Marked(marks) => self.marked(marks),
             Event::Sorted(lines) => self.sorted(lines),
+            Event::Lookout { lines, mark } => self.lookout(lines, *mark),
             Event::LichShown { frame, mark } => self.lich_shown(frame, *mark),
             Event::LichBegun { login } => {
                 self.lich = Some(LichShowing {
@@ -750,6 +756,7 @@ impl Story {
         self.beside.clear();
         self.awaited.clear();
         self.awaited_sorts.clear();
+        self.awaited_lookout.clear();
     }
 
     /// A frame of what the player's Lich shows, and whose line it was.
@@ -1063,14 +1070,19 @@ impl Story {
                     crate::combat_line::mark(&mut runs, &mark.kind);
                     true
                 });
+            if let Some((noticed, mark)) = self.awaited_lookout_for(stream, &text) {
+                let copy = lookout_copy(&runs, noticed.stat);
+                if main && (mark || noticed.stat) {
+                    crate::lookout_line::mark(&mut runs);
+                }
+                self.put_in_stream(crate::lookout_line::STREAM, copy);
+            }
             let stays = sort.as_ref().is_none_or(|sort| sort.copy);
             if !main && stays {
-                self.merging.push((stream.to_owned(), runs.clone()));
-                self.streams.hear(stream, std::iter::once(runs.clone()));
+                self.put_in_stream(stream, runs.clone());
             }
             if let Some(sort) = &sort {
-                self.merging.push((sort.to.clone(), runs.clone()));
-                self.streams.hear(&sort.to, std::iter::once(runs.clone()));
+                self.put_in_stream(&sort.to, runs.clone());
             }
             if matches!(route, Destination::Dropped) {
                 if !main {
@@ -1232,8 +1244,7 @@ impl Story {
         if !sorted.copy {
             *shown = Shown::From(sorted.to.clone(), runs.clone());
         }
-        self.merging.push((sorted.to.clone(), runs.clone()));
-        self.streams.hear(&sorted.to, std::iter::once(runs));
+        self.put_in_stream(&sorted.to, runs);
         true
     }
 
@@ -1267,9 +1278,122 @@ impl Story {
         {
             stream.clone_from(&sorted.to);
         }
-        self.merging.push((sorted.to.clone(), runs.clone()));
-        self.streams.hear(&sorted.to, std::iter::once(runs));
+        self.put_in_stream(&sorted.to, runs);
         true
+    }
+
+    /// `runs`, a line put in `stream`: the highlights that look at that
+    /// stream alone see it first ([`crate::highlight::Rule::stream`]), then
+    /// it goes to the stream and the merged history.
+    fn put_in_stream(&mut self, stream: &str, runs: Vec<StyledRun>) {
+        let runs = match self.highlights.clone() {
+            Some(highlights) if highlights.has_stream(stream) => {
+                let response = {
+                    let world = self.world();
+                    hydra_mem::part(hydra_mem::Part::Highlights, || {
+                        highlights.respond_streamed(stream, &runs, world.as_ref())
+                    })
+                };
+                self.attend(response.fired);
+                if response.squelched {
+                    return;
+                }
+                response.runs
+            }
+            _ => runs,
+        };
+        self.merging.push((stream.to_owned(), runs.clone()));
+        self.streams.hear(stream, std::iter::once(runs));
+    }
+
+    /// Each of `lines`, the lookout's word on the chunk the last prompt
+    /// closed, copied into its stream: found by its stream and its text
+    /// among that chunk's lines, in order, and marked in the story when
+    /// `mark` asks or its stat is absurd. In Lich's view a line not found
+    /// waits for Lich to show it ([`Self::awaited_lookout`]).
+    fn lookout(&mut self, lines: &[Noticed], mark: bool) {
+        let lichs = self.lichs_view();
+        let (mut main_from, mut other_from) = (0, 0);
+        for noticed in lines {
+            let found = if is_main(&noticed.stream) {
+                self.lookout_main(noticed, mark, &mut main_from)
+            } else {
+                self.lookout_streamed(noticed, &mut other_from)
+            };
+            if !found && lichs {
+                if self.awaited_lookout.len() == AWAITED {
+                    self.awaited_lookout.pop_front();
+                }
+                self.awaited_lookout.push_back((noticed.clone(), mark));
+            }
+        }
+    }
+
+    /// `noticed`, a main line, found among the closed chunk's from `from`
+    /// on: copied into the lookout's stream, and marked where it is when
+    /// `mark` asks or its stat is absurd. Whether it was found.
+    fn lookout_main(&mut self, noticed: &Noticed, mark: bool, from: &mut usize) -> bool {
+        let text = noticed.text.trim();
+        let Some(at) = self.closed_lines[*from..]
+            .iter()
+            .position(|(seen, _)| seen.trim() == text)
+        else {
+            return false;
+        };
+        let number = self.closed_lines[*from + at].1;
+        *from += at + 1;
+        let place = number
+            .checked_sub(self.dropped)
+            .and_then(|place| usize::try_from(place).ok());
+        let Some((_, shown)) = place.and_then(|place| self.lines.get_mut(place)) else {
+            return true;
+        };
+        let (Shown::Game(runs) | Shown::From(_, runs)) = shown else {
+            return true;
+        };
+        let copy = lookout_copy(runs, noticed.stat);
+        if mark || noticed.stat {
+            crate::lookout_line::mark(runs);
+        }
+        self.put_in_stream(crate::lookout_line::STREAM, copy);
+        true
+    }
+
+    /// `noticed`, a line of another stream, found among the closed chunk's
+    /// from `from` on: copied into the lookout's stream from the stream it
+    /// is in. Whether it was found.
+    fn lookout_streamed(&mut self, noticed: &Noticed, from: &mut usize) -> bool {
+        let text = noticed.text.trim();
+        let Some(at) = self.closed_streamed[*from..]
+            .iter()
+            .position(|(stream, seen, _)| *stream == noticed.stream && seen.trim() == text)
+        else {
+            return false;
+        };
+        *from += at + 1;
+        let Some(runs) = self.streams.last(&noticed.stream, text).cloned() else {
+            return true;
+        };
+        let copy = lookout_copy(&runs, noticed.stat);
+        self.put_in_stream(crate::lookout_line::STREAM, copy);
+        true
+    }
+
+    /// The awaited word of the lookout on the line of `stream` that says
+    /// `text`, if one waits: taken, and every one before it let go, as
+    /// marks are ([`Self::awaited_for`]).
+    fn awaited_lookout_for(&mut self, stream: &str, text: &str) -> Option<(Noticed, bool)> {
+        if self.awaited_lookout.is_empty() {
+            return None;
+        }
+        let stream = if is_main(stream) { MAIN } else { stream };
+        let text = text.trim();
+        let at = self
+            .awaited_lookout
+            .iter()
+            .position(|(noticed, _)| noticed.stream == stream && noticed.text.trim() == text)?;
+        self.awaited_lookout.drain(..at);
+        self.awaited_lookout.pop_front()
     }
 
     /// The awaited word of the stream rules on the line of `stream` that
@@ -1338,6 +1462,16 @@ impl Story {
             self.dropped += 1;
         }
     }
+}
+
+/// The copy of `runs` the lookout's stream shows: marked when its stat is
+/// absurd, so the stream says why it is there.
+fn lookout_copy(runs: &[StyledRun], stat: bool) -> Vec<StyledRun> {
+    let mut copy = runs.to_vec();
+    if stat {
+        crate::lookout_line::mark(&mut copy);
+    }
+    copy
 }
 
 /// Whether a line is on the main stream: the wire writes main's text with an
@@ -1535,6 +1669,139 @@ mod tests {
             ["ambients", "combat", "guild"],
             "offered to the merge"
         );
+    }
+
+    fn noticed(stream: &str, text: &str, stat: bool) -> Noticed {
+        Noticed {
+            stream: stream.to_owned(),
+            text: text.to_owned(),
+            stat,
+        }
+    }
+
+    fn presets_of(story: &Story, text: &str) -> Vec<Option<String>> {
+        story
+            .lines
+            .iter()
+            .find_map(|(_, shown)| match shown {
+                Shown::Game(runs) | Shown::From(_, runs) if plain(runs) == text => Some(
+                    runs.iter()
+                        .map(|run| run.preset.clone())
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// The lookout's word copies its lines into its stream, marks one in
+    /// the story only when asked, and marks one whose stat is absurd
+    /// always, in the story and in the stream.
+    #[test]
+    fn the_lookout_s_lines_are_copied_and_marked_as_asked() {
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            concat!(
+                "A hooded figure asks, \"Are you there?\"\n",
+                "AS: +450 vs DS: +12000\n",
+                "<pushStream id=\"speech\"/>Someone says, \"Hello.\"\n<popStream/>",
+                "<prompt time=\"1\">&gt;</prompt>\n",
+            ),
+        );
+        story.hear(&Event::Lookout {
+            lines: vec![
+                noticed("main", "A hooded figure asks, \"Are you there?\"", false),
+                noticed("main", "AS: +450 vs DS: +12000", true),
+                noticed("speech", "Someone says, \"Hello.\"", false),
+            ],
+            mark: false,
+        });
+        let kept = story
+            .streams
+            .get(crate::lookout_line::STREAM)
+            .map(|kept| kept.lines.clone())
+            .unwrap_or_default();
+        assert_eq!(kept.len(), 3);
+        assert!(
+            presets_of(&story, "A hooded figure asks, \"Are you there?\"")
+                .iter()
+                .all(Option::is_none),
+            "not marked unless asked"
+        );
+        assert!(
+            presets_of(&story, "AS: +450 vs DS: +12000")
+                .iter()
+                .all(|preset| preset.as_deref() == Some(crate::lookout_line::PRESET)),
+            "an absurd stat is marked always"
+        );
+        // Still the game's line in the story: copied, not moved.
+        assert!(
+            story
+                .lines
+                .iter()
+                .any(|(_, shown)| matches!(shown, Shown::Game(_)))
+        );
+
+        let mut asked = Story::default();
+        heard(
+            &mut asked,
+            "A hooded figure asks, \"Are you there?\"\n<prompt time=\"1\">&gt;</prompt>\n",
+        );
+        asked.hear(&Event::Lookout {
+            lines: vec![noticed(
+                "main",
+                "A hooded figure asks, \"Are you there?\"",
+                false,
+            )],
+            mark: true,
+        });
+        assert!(
+            presets_of(&asked, "A hooded figure asks, \"Are you there?\"")
+                .iter()
+                .all(|preset| preset.as_deref() == Some(crate::lookout_line::PRESET)),
+            "marked when asked"
+        );
+    }
+
+    /// A highlight of a stream looks at a line only as it reaches that
+    /// stream: the lookout's line raises its banner; the same words in the
+    /// story alone do not.
+    #[test]
+    fn a_highlight_of_a_stream_acts_on_the_lines_put_there() {
+        use crate::highlight::{HighlightFile, Matcher};
+        let file = HighlightFile::parse(concat!(
+            "[highlight.Lookout]\n",
+            "stream = \"lookout\"\n",
+            "alert = true\n",
+        ))
+        .unwrap();
+        let (matcher, problems) = Matcher::new(&file, "GS3:Ashryn");
+        assert!(problems.is_empty(), "{problems:?}");
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(matcher)));
+        heard(
+            &mut story,
+            "A hooded figure asks, \"Are you there?\"\nYou see a rock.\n<prompt time=\"1\">&gt;</prompt>\n",
+        );
+        assert!(
+            story.alerts_at(Instant::now()).is_empty(),
+            "the story alone"
+        );
+        story.hear(&Event::Lookout {
+            lines: vec![noticed(
+                "main",
+                "A hooded figure asks, \"Are you there?\"",
+                false,
+            )],
+            mark: false,
+        });
+        let alerts: Vec<String> = story
+            .alerts_at(Instant::now())
+            .into_iter()
+            .map(|(_, text)| text.to_owned())
+            .collect();
+        assert_eq!(alerts, ["A hooded figure asks, \"Are you there?\""]);
     }
 
     /// A highlight's timer is taken once in its cooldown, its seconds from

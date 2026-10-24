@@ -193,6 +193,8 @@ pub(crate) struct App {
     highlighter: crate::highlight_editor::Editor,
     /// The stream rules' editor, on the Streams page.
     stream_editor: crate::stream_editor::Editor,
+    /// The Editors window's Lookout page.
+    lookout_editor: crate::lookout_editor::LookoutEditor,
     /// The hotbar editor (`.hotbars`).
     hotbar_editor: crate::hotbar_editor::Editor,
     /// The macro editor, on the Macros page.
@@ -289,6 +291,7 @@ impl App {
             folding: hydra_board::stream_rules::Folding::default(),
             highlighter: crate::highlight_editor::Editor::default(),
             stream_editor: crate::stream_editor::Editor::default(),
+            lookout_editor: crate::lookout_editor::LookoutEditor::default(),
             explorer: crate::explorer::Explorer::default(),
             reports: crate::reports::Reports::default(),
             surveyor: crate::surveyor::Surveyor::default(),
@@ -775,9 +778,9 @@ impl App {
                 (seat.id, outfit)
             })
             .collect();
-        // The streams the stream rules make, offered for a window beside the
-        // game's.
-        let streams = self.sessions.stream_rules().current().streams();
+        // The streams the stream rules make and the lookout's, offered for a
+        // window beside the game's.
+        let streams = self.sessions.own_streams();
         let tags: BTreeMap<u32, hydra_model::targetid::Style> = self
             .characters
             .values()
@@ -1133,9 +1136,7 @@ impl App {
         // other window's drawing were it held for the frame.
         // The streams of the player's own, offered on the Chat card and
         // merged while it shows them.
-        self.hub
-            .chat
-            .offer_streams(&self.sessions.stream_rules().current().streams());
+        self.hub.chat.offer_streams(&self.sessions.own_streams());
         let asked = {
             let merged = self.sessions.merged();
             let mut merged = merged

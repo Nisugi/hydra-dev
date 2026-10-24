@@ -164,6 +164,8 @@ struct Built {
     alone: bool,
     /// How long a condition alone must not hold before it acts again.
     rearm: Duration,
+    /// The stream whose lines alone it looks at, in lower case.
+    stream: Option<String>,
 }
 
 /// A built highlight's timer: its name, its default duration, the group
@@ -506,6 +508,39 @@ impl Matcher {
         runs: &[StyledRun],
         world: Option<&crate::condition::World<'_>>,
     ) -> Response {
+        self.respond_where(runs, world, None)
+    }
+
+    /// Whether any of its highlights looks at the lines of `stream` alone,
+    /// as they reach it.
+    #[must_use]
+    pub fn has_stream(&self, stream: &str) -> bool {
+        let stream = stream.to_lowercase();
+        self.built()
+            .any(|built| built.stream.as_deref() == Some(stream.as_str()))
+    }
+
+    /// What the highlights that look at `stream` alone make of the line
+    /// `runs` as it reaches it, the character as `world` has it.
+    #[must_use]
+    pub fn respond_streamed(
+        &self,
+        stream: &str,
+        runs: &[StyledRun],
+        world: Option<&crate::condition::World<'_>>,
+    ) -> Response {
+        let stream = stream.to_lowercase();
+        self.respond_where(runs, world, Some(&stream))
+    }
+
+    /// What the highlights of `stream` make of `runs`: those of no stream
+    /// when it is `None`.
+    fn respond_where(
+        &self,
+        runs: &[StyledRun],
+        world: Option<&crate::condition::World<'_>>,
+        stream: Option<&str>,
+    ) -> Response {
         let text: String = runs.iter().map(|run| run.text.as_str()).collect();
         let mut color: Vec<Option<&str>> = vec![None; text.len()];
         let mut background: Vec<Option<&str>> = vec![None; text.len()];
@@ -516,6 +551,10 @@ impl Matcher {
         let hits = self.compiled.hits(&text);
         for &index in &self.mine {
             let built = &self.compiled.built[index].0;
+            // One of a stream's looks at a line as it reaches the stream.
+            if built.stream.as_deref() != stream {
+                continue;
+            }
             // A timer's down message ends it: its own call, apart from what
             // the up message calls for.
             if let Some(down) = built.down_fired(&text) {
@@ -942,6 +981,8 @@ fn finding(rule: &Rule, pool: bool) -> Result<Find, String> {
             .join("|"),
         (None, Some(pattern)) if !pattern.is_empty() => pattern.clone(),
         (Some(_), Some(_)) => return Err("says both text and regex: say one".to_owned()),
+        // No words, in a stream: every line there.
+        _ if stream_of(rule).is_some() => r"(?s).+".to_owned(),
         // No words: a condition alone, whose pattern finds nothing.
         _ if rule.when.is_some() => r"[^\s\S]".to_owned(),
         _ => return Err("says no text to look for, and no condition".to_owned()),
@@ -1000,7 +1041,8 @@ fn build(name: &str, rule: &Rule, pool: bool) -> Result<Built, String> {
         .text
         .as_deref()
         .is_none_or(|text| text.trim().is_empty())
-        && rule.regex.as_deref().is_none_or(str::is_empty);
+        && rule.regex.as_deref().is_none_or(str::is_empty)
+        && stream_of(rule).is_none();
     if alone {
         alone_does(rule)?;
     }
@@ -1070,7 +1112,15 @@ fn build(name: &str, rule: &Rule, pool: bool) -> Result<Built, String> {
         when: rule.when.clone(),
         alone,
         rearm,
+        stream: stream_of(rule),
     })
+}
+
+/// The stream `rule` looks at alone, in lower case; none for one that says
+/// none, or the main window's, whose lines every highlight looks at.
+fn stream_of(rule: &Rule) -> Option<String> {
+    let stream = rule.stream.as_deref()?.trim().to_lowercase();
+    (!stream.is_empty() && stream != "main").then_some(stream)
 }
 
 /// `rule`'s timer, against its pattern's `groups`: a name and a default

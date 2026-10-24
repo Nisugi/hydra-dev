@@ -83,6 +83,8 @@ fn stop_everything(runtime: &tokio::runtime::Runtime, table: &Table) {
     // windows flush theirs as they close, but the page and the table save
     // through the same batch, which a Hydra without windows would lose.
     hydra_board::store::flush();
+    // What the lookout has learned since it was last written.
+    hydra_lookout::save_all();
     if !hydra_net::behind::settle_all(FILES_SETTLE) {
         eprintln!("[hydra] some logs were still being written as Hydra stopped");
     }

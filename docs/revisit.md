@@ -647,6 +647,25 @@ what the review said, to be confirmed first:
   it. A line a highlight hid or rewrote is not found by the rules' word and
   stays where it was. A trigger made a stream rule loses its characters and
   its condition: the rules are every character's.
+- **The lookout** (`hydra-lookout`, `hydra-session`'s feed and
+  `lookout_seed`, the story's `lookout` copy, `hydra-board/src/lookout.rs`,
+  the Editors window's Lookout page, `.lookout`, `hydra lookout seed`): every
+  line not yet learned copied to the `lookout` stream, the Lookout trigger
+  and its chime added once, the settings page, forget and always from a
+  line's right-click. Seeded from the Prime and Test player logs to
+  2026-10-22; replaying those logs, it would have shown about one main line
+  in a hundred on the busiest days (Oct 19: 5,815 of 633,104). Tested, not
+  yet on a screen. To see live: the stream's window through a hunt and in
+  Lich's view; how noisy the trigger's sound is in the first days; whether
+  a room's description, which the game styles `roomDesc`, is always caught
+  (the seeding takes the line after a room's title instead); new loot and
+  strangers coming and going, which show as new things by design; and a
+  real script check, the line it exists for, which no log here holds.
+- **Triggers of a stream** (`Rule::stream`, `Matcher::respond_streamed`,
+  the story's `put_in_stream`): a trigger naming a stream acts only on the
+  lines as they reach it -- the game's, a stream rule's, the lookout's --
+  and with no words takes every line there. Tested on the lookout's stream
+  only.
 
 ## The swims of Sailor's Grief
 

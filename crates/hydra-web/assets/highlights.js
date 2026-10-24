@@ -317,6 +317,7 @@ export class HighlightEditor {
     $("hl-speak").value = form.speak ?? "";
     $("hl-speak").disabled = form.speak == null;
     $("hl-characters").value = form.characters ?? "";
+    $("hl-stream").value = form.stream ?? "";
     $("hl-problem").textContent = rule?.problem ? `Not used: ${rule.problem}` : "";
     $("hl-problem").hidden = !rule?.problem;
     this.#drawChoices(form.sound);
@@ -410,6 +411,7 @@ export class HighlightEditor {
       volume: number("hl-volume"),
       speak: given("hl-speak-on", "hl-speak"),
       characters: $("hl-characters").value.trim(),
+      stream: $("hl-stream").value.trim(),
       off: !$("hl-on").checked,
     };
     this.send({

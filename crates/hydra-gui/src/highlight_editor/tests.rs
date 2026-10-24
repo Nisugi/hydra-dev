@@ -172,7 +172,7 @@ fn the_sentence_says_what_a_trigger_does() {
 fn shown(editor: &mut Editor, file: &HighlightFile, then: &[&str]) -> Vec<Asked> {
     let asked = RefCell::new(Vec::new());
     let mut harness = Harness::builder()
-        .with_size((1000.0, 760.0))
+        .with_size((1000.0, 820.0))
         .build_ui(|ui| asked.borrow_mut().extend(editor.show(ui, file)));
     harness.run();
     for label in then {

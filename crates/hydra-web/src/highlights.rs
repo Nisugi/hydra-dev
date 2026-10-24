@@ -86,6 +86,9 @@ pub struct Form {
     pub speak: Option<String>,
     /// Whose it is, names apart by commas; empty, everyone's.
     pub characters: String,
+    /// The stream whose lines alone it looks at, as they reach it; empty,
+    /// every line as it is shown.
+    pub stream: String,
     /// Switched off.
     pub off: bool,
 }
@@ -178,6 +181,7 @@ impl Form {
             volume: rule.volume,
             speak: said(rule.speak.as_ref()),
             characters: rule.characters.join(", "),
+            stream: rule.stream.clone().unwrap_or_default(),
             off: rule.off,
         }
     }
@@ -246,6 +250,7 @@ impl Form {
             .filter(|name| !name.is_empty())
             .map(str::to_owned)
             .collect();
+        rule.stream = given(&self.stream);
         rule.off = self.off;
         rule
     }

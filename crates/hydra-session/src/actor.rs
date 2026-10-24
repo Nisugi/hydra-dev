@@ -344,9 +344,11 @@ impl<S: ByteSource> SessionActor<S> {
             }
             self.feed.frame(&frame);
             let terminator = self.state.apply(&frame);
-            // The game has named the character: there is a file to read.
+            // The game has named the character: there is a file to read,
+            // and a lookout to show its lines to.
             if matches!(frame, Frame::AppInfo { .. }) {
                 self.read_stored();
+                self.watch();
             }
             let taught = self.state.character.take_taught();
             self.persistence.mark(taught);
@@ -394,6 +396,12 @@ impl<S: ByteSource> SessionActor<S> {
                 let sorted = self.feed.take_sorted();
                 if !sorted.is_empty() {
                     let _ = self.events.send(Event::Sorted(sorted));
+                }
+                // What the lookout found new, after the stream rules' word:
+                // a line they moved is found where they put it.
+                let (lines, mark) = self.feed.take_noticed();
+                if !lines.is_empty() {
+                    let _ = self.events.send(Event::Lookout { lines, mark });
                 }
             }
             // The burst is over at `<endSetup/>`, or at the first prompt if
@@ -749,6 +757,24 @@ impl<S: ByteSource> SessionActor<S> {
         }
     }
 
+    /// Show the connection's lines to the lookout of the character's game,
+    /// kept in the data folder, now the game has said who the character is:
+    /// once a connection, and only for a session that keeps a data folder.
+    fn watch(&mut self) {
+        if self.feed.watched() {
+            return;
+        }
+        let (Some(dir), Some(name), Some(instance)) = (
+            self.persistence.dir.as_deref(),
+            self.state.character.name.as_deref(),
+            self.state.character.instance.as_deref(),
+        ) else {
+            return;
+        };
+        let lookout = hydra_lookout::open(dir, instance);
+        self.feed.watch(lookout, name);
+    }
+
     /// What one push taught, merged into the file, off the task. Only the
     /// push: the rest of the session's dictionary was read from the file
     /// when it started, and another session may have kept a newer row since.
@@ -828,6 +854,9 @@ impl<S: ByteSource> SessionActor<S> {
     }
 
     fn transition(&mut self, next: State) {
+        if next == State::Ready {
+            self.feed.ready(std::time::Instant::now());
+        }
         self.lifecycle = next;
         self.log(&format!("lifecycle {next:?}"));
         let _ = self.events.send(Event::StateChanged(next));

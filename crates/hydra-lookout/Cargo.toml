@@ -1,0 +1,18 @@
+[package]
+name = "hydra-lookout"
+description = "The lookout: every line the game says that Hydra has not learned yet, so a script check stands out"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Patterns built with their classes ASCII, as the model builds its own.
+hydra-model = { path = "../hydra-model" }
+# The ignore list, the stat fields, and the characters' names.
+regex = "1"
+# `lookout.toml`.
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[lints]
+workspace = true

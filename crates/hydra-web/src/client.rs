@@ -919,7 +919,7 @@ impl Page {
             id,
             name: seat.name.clone(),
             game: seat.game.clone(),
-            streams: wire::streams(&self.server.sessions.stream_rules().current().streams()),
+            streams: wire::streams(&self.server.sessions.own_streams()),
             story_lines: scrollback.story(),
             stream_lines: scrollback.streams(),
         });

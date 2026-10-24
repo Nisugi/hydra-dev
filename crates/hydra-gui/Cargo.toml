@@ -10,6 +10,9 @@ hydra-mem = { path = "../hydra-mem" }
 # The games a login may name, and the instance each calls itself.
 hydra-net = { path = "../hydra-net" }
 hydra-model = { path = "../hydra-model" }
+# The lookout's ignore list, the Editors window's Lookout page.
+hydra-lookout = { path = "../hydra-lookout" }
+regex = "1"
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-session = { path = "../hydra-session" }
 hydra-ui = { path = "../hydra-ui" }

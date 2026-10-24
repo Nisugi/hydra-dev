@@ -207,6 +207,12 @@ pub struct Rule {
     /// Whose it is, by name or `GAME:Name`; none, everyone's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub characters: Vec<String>,
+    /// Only the lines in this stream, as they reach it: those the game
+    /// sends there, those a stream rule puts there, and the lookout's
+    /// (`lookout`); never the main window's. With no words to look for, it
+    /// takes every line there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     /// Where it came from, when an import brought it: importing that file
     /// again replaces what it brought.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -252,6 +258,7 @@ impl Default for Rule {
             down: None,
             list: None,
             characters: Vec::new(),
+            stream: None,
             origin: None,
             off: false,
         }

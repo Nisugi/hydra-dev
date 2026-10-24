@@ -79,6 +79,9 @@ enum Act {
     /// A rule sending the lines like the one it was opened on to this
     /// stream; one of the player's own to name, for none.
     SendLike(String),
+    /// The lookout's line it was opened on forgotten (`forget`) or shown
+    /// always (`always`): `.lookout`'s word.
+    Lookout(&'static str),
 }
 
 impl Play {
@@ -249,8 +252,8 @@ impl Play {
         let holder = menu.holder;
         let line = menu.line.take();
         self.menu = None;
-        if let (Act::SendLike(to), Some(line)) = (&act, line) {
-            self.out = Some(Asked::StreamRule(Box::new(line.brought(to))));
+        if let Some(asked) = asked_of(&act, line.as_ref(), holder) {
+            self.out = Some(asked);
             return false;
         }
         let Some(layout) = self.layout.as_mut() else {
@@ -260,18 +263,6 @@ impl Play {
             if let Some(Holds::Custom(custom)) = layout.holder(holder).map(|found| &found.holds) {
                 self.out = Some(Asked::SavePreset(Preset::of(name, custom)));
             }
-            return false;
-        }
-        if let Act::Settings(placed) = act {
-            self.out = Some(super::Asked::Settings(Some(super::options::page_id(
-                placed,
-            ))));
-            return false;
-        }
-        if let Act::WindowSettings = act {
-            self.out = Some(super::Asked::Settings(Some(
-                super::options::window_page_id(holder),
-            )));
             return false;
         }
         if let Act::Calibrate(placed, picture) = act {
@@ -297,7 +288,8 @@ impl Play {
             | Act::Settings(_)
             | Act::WindowSettings
             | Act::Calibrate(..)
-            | Act::SendLike(_) => {}
+            | Act::SendLike(_)
+            | Act::Lookout(_) => {}
         }
         true
     }
@@ -555,11 +547,47 @@ fn items(
     act
 }
 
+/// What `act`, chosen on the menu of `holder`'s window opened on `line`
+/// when it was opened on one, asks of the window: a settings page, a stream
+/// rule made from the line, or the lookout's word on it; `None` for an act
+/// of the layout's.
+fn asked_of(act: &Act, line: Option<&crate::widget::lines::Pointed>, holder: u32) -> Option<Asked> {
+    match (act, line) {
+        (Act::Settings(placed), _) => Some(Asked::Settings(Some(super::options::page_id(*placed)))),
+        (Act::WindowSettings, _) => Some(Asked::Settings(Some(super::options::window_page_id(
+            holder,
+        )))),
+        (Act::SendLike(to), Some(line)) => Some(Asked::StreamRule(Box::new(line.brought(to)))),
+        (Act::Lookout(word), Some(line)) => {
+            let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
+            Some(Asked::Command(format!("lookout {word} {}", text.trim())))
+        }
+        _ => None,
+    }
+}
+
 /// The items for the line of the game's the menu was opened on, if it was:
 /// *Send lines like this to*, then the streams, `own` among them.
 fn line_items(ui: &mut egui::Ui, menu: &mut Menu, own: &[String]) -> Option<Act> {
     let line = menu.line.as_ref()?;
     let mut act = None;
+    if line.shown == hydra_ui::lookout_line::STREAM {
+        if ui
+            .button("Forget this line")
+            .on_hover_text("Learned now: the lookout does not show it again")
+            .clicked()
+        {
+            act = Some(Act::Lookout("forget"));
+        }
+        if ui
+            .button("Always show this line")
+            .on_hover_text("Shown in the lookout stream however often it comes")
+            .clicked()
+        {
+            act = Some(Act::Lookout("always"));
+        }
+        ui.separator();
+    }
     if menu.sending {
         ui.label("Send lines like this to:");
         act = crate::stream_editor::send_to(ui, Some(&line.shown), own).map(Act::SendLike);

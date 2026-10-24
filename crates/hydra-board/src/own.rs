@@ -371,7 +371,12 @@ impl Own {
     /// `theme_problem` why the one chosen cannot be worn.
     #[must_use]
     pub fn pages(&self, themes: &[String], theme_problem: Option<&str>) -> Vec<Page> {
-        vec![self.general_page(), self.hub_page(themes, theme_problem)]
+        let mut pages = vec![self.general_page(), self.hub_page(themes, theme_problem)];
+        // The lookout's, kept in a file of its own beside this one.
+        if let Some(data) = &self.data {
+            pages.push(crate::lookout::page(data, &hydra_lookout::counts_all()));
+        }
+        pages
     }
 
     /// The *General* page.
@@ -856,6 +861,12 @@ impl Own {
     ///
     /// Why nothing was changed.
     pub fn change(&mut self, key: &str, to: Option<&str>) -> Result<String, String> {
+        if let Some(lookout) = key.strip_prefix(crate::lookout::KEY) {
+            let data = self.data.as_deref().ok_or_else(|| {
+                "There is no data folder to keep the lookout's choices in.".to_owned()
+            })?;
+            return crate::lookout::change(data, lookout, to);
+        }
         let named = to.map(str::trim).filter(|name| !name.is_empty());
         if let Some(done) = self.drawn_change(key, named) {
             return done;

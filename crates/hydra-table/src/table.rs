@@ -137,6 +137,10 @@ impl Table {
         if let Some(why) = hydra_board::highlights::load(&dir, &sessions.highlights()) {
             eprintln!("{why}");
         }
+        // The lookout's trigger, once, so its stream sounds from the first.
+        if let Some(said) = hydra_board::lookout::add_trigger(&dir, &sessions.highlights()) {
+            eprintln!("[hydra] {said}");
+        }
         if let Some(said) = hydra_board::stream_rules::fold_redirects(
             &dir,
             &sessions.highlights(),

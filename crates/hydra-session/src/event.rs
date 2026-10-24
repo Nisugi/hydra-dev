@@ -50,6 +50,14 @@ pub enum Event {
     /// The lines of the chunk the last prompt closed that the stream rules
     /// sorted, each with where it goes (`crate::stream_rules`).
     Sorted(Vec<crate::stream_rules::SortedLine>),
+    /// The lines of the chunk the last prompt closed that the lookout found
+    /// new (`hydra_lookout`): for the lookout's stream.
+    Lookout {
+        /// The lines, in order.
+        lines: Vec<crate::player_log::feed::Noticed>,
+        /// The story marks them where they came, as well.
+        mark: bool,
+    },
     /// What the combat reader made of the chunk the last prompt closed:
     /// its attacks and the facts beside them, for a recorder.
     Combat(Facts),

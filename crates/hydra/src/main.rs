@@ -50,7 +50,8 @@ const USAGE: &str = "usage:
   hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>] [--web <port>]
                                                                     resting, no window
   hydra replay <file.bytes|file.xml> [--summary | --text]
-  hydra import <file.bytes|folder>...                               recordings into the ledger: hunts and experience";
+  hydra import <file.bytes|folder>...                               recordings into the ledger: hunts and experience
+  hydra lookout seed                                                the player logs taught to the lookout, Hydra stopped";
 
 fn main() -> ExitCode {
     // Where this program is, found before an update can rename it aside.
@@ -99,6 +100,7 @@ fn main() -> ExitCode {
             })
             .await
         }),
+        Some("lookout") if args.get(1).map(String::as_str) == Some("seed") => lookout_seed(),
         Some("replay") => match args.get(1) {
             Some(file) => {
                 replay::replay(std::path::Path::new(file), replay::Show::from_args(&args))
@@ -119,6 +121,47 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `hydra lookout seed`: every day of the player logs not yet taught to the
+/// lookout, taught, with Hydra stopped -- a Hydra running holds the lookout
+/// it learned and would write it over what the seeding learned.
+fn lookout_seed() -> Result<(), String> {
+    let data = account::data_dir();
+    let _held = match instance::claim(&data)? {
+        instance::Claim::First(held, _) => held,
+        instance::Claim::Running => {
+            return Err(
+                "Hydra is running on this data folder: shut it down, then seed the lookout."
+                    .to_owned(),
+            );
+        }
+    };
+    let seeded = hydra_session::lookout_seed::seed(
+        &hydra_net::log_dir(),
+        &data,
+        &hydra_net::date_dir(),
+        &mut |line| println!("{line}"),
+    )?;
+    if seeded.is_empty() {
+        println!("No player logs to teach the lookout from.");
+    }
+    for game in seeded {
+        let days = game.days.map_or_else(
+            || "no new days".to_owned(),
+            |(first, last)| format!("{first} to {last}"),
+        );
+        println!(
+            "{}: {} lines of {} ({days}); {} learned, {} still learning, {} bytes.",
+            game.game,
+            game.lines,
+            game.characters.join(", "),
+            game.counts.learned,
+            game.counts.learning,
+            game.counts.bytes
+        );
+    }
+    Ok(())
 }
 
 /// `hydra serve`: from the directory `--in` says, resting here, or started

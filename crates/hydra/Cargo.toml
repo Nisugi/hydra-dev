@@ -10,6 +10,8 @@ hydra-net = { path = "../hydra-net" }
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-model = { path = "../hydra-model" }
 hydra-session = { path = "../hydra-session" }
+# The lookout, written as Hydra stops.
+hydra-lookout = { path = "../hydra-lookout" }
 hydra-gui = { path = "../hydra-gui" }
 # The table and the commands; Lich behind each character (its default).
 hydra-table = { path = "../hydra-table" }

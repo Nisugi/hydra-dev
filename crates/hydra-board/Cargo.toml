@@ -12,6 +12,8 @@ hydra-mem = { path = "../hydra-mem" }
 # skill trainer's website.
 hydra-net = { path = "../hydra-net" }
 hydra-model = { path = "../hydra-model" }
+# The lookout's choices, and what it has learned, for its settings page.
+hydra-lookout = { path = "../hydra-lookout" }
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-session = { path = "../hydra-session" }
 hydra-ui = { path = "../hydra-ui" }

@@ -421,3 +421,51 @@ fn lichs_copy_takes_the_stream_rules_word_that_came_before_it() {
 const FLARE: &str = "** Your bow flares with acid! **";
 const STUN: &str = "You are stunned for 5 rounds!";
 const FALLS: &str = "The kobold falls to the ground and dies.";
+
+/// In Lich's view the lookout's word comes before Lich's copy of the chunk:
+/// each line waits, and is copied into the lookout's stream, and marked
+/// when asked, as Lich shows it; a line both a stream rule and the lookout
+/// spoke of is put in both streams.
+#[test]
+fn lichs_copy_takes_the_lookouts_word_that_came_before_it() {
+    use hydra_session::player_log::feed::Noticed;
+    use hydra_session::stream_rules::SortedLine;
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    game(
+        &mut story,
+        &format!("A hooded figure waves.\nThe room.\n{PROMPT}"),
+    );
+    story.hear(&Event::Sorted(vec![SortedLine {
+        stream: "main".to_owned(),
+        text: "A hooded figure waves.".to_owned(),
+        to: "ambients".to_owned(),
+        copy: true,
+    }]));
+    story.hear(&Event::Lookout {
+        lines: vec![Noticed {
+            stream: "main".to_owned(),
+            text: "A hooded figure waves.".to_owned(),
+            stat: false,
+        }],
+        mark: true,
+    });
+    assert!(story.streams.get("lookout").is_none(), "not shown yet");
+    lich(
+        &mut story,
+        &format!("A hooded figure waves.\nThe room.\n{PROMPT}"),
+        Mark::Game,
+    );
+    let count = |stream: &str| story.streams.get(stream).map_or(0, |kept| kept.lines.len());
+    assert_eq!((count("lookout"), count("ambients")), (1, 1));
+    let marked = story.lines.iter().any(|(_, shown)| match shown {
+        Shown::Game(runs) => {
+            runs.iter().map(|run| run.text.as_str()).collect::<String>() == "A hooded figure waves."
+                && runs
+                    .iter()
+                    .all(|run| run.preset.as_deref() == Some(crate::lookout_line::PRESET))
+        }
+        _ => false,
+    });
+    assert!(marked, "marked in the story, as asked");
+}

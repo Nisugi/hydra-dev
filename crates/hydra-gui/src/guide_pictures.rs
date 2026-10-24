@@ -598,3 +598,40 @@ fn triggers_new() {
     harness.run();
     guide_picture(&mut harness, "triggers_new");
 }
+
+/// The Lookout page of the settings menu: its choices as they come, and how
+/// much a game's lookout has learned from three weeks of a group's logs.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn lookout_page() {
+    let dir = std::env::temp_dir().join(format!("hydra-guide-lookout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let learned = hydra_lookout::Counts {
+        learned: 7_489,
+        learning: 11_374,
+        bytes: 207_790,
+    };
+    let page = hydra_board::lookout::page(&dir, &[("Prime".to_owned(), learned)]);
+    let fonts = crate::fonts::Names::default();
+    let icons = crate::hotbar_editor::icon::Folder::default();
+    let mut harness = Harness::builder().with_size((720.0, 430.0)).build_ui_state(
+        move |ui, menu: &mut crate::menu::Menu| {
+            egui::Frame::NONE.inner_margin(8.0).show(ui, |ui| {
+                let pickers = crate::menu::Pickers {
+                    fonts: &fonts,
+                    icons: &icons,
+                    live: crate::highlight_editor::when::Live {
+                        world: None,
+                        names: &[],
+                    },
+                };
+                let _ = menu.page(ui, &page, pickers);
+            });
+        },
+        crate::menu::Menu::default(),
+    );
+    harness.run();
+    guide_picture(&mut harness, "lookout_page");
+    let _ = std::fs::remove_dir_all(&dir);
+}

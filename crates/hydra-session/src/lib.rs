@@ -12,6 +12,7 @@ pub mod command;
 pub mod event;
 pub mod lich;
 pub mod lifecycle;
+pub mod lookout_seed;
 pub mod menu_store;
 pub mod notes;
 pub mod notice;

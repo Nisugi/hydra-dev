@@ -162,6 +162,7 @@ pub fn preset_token(name: &str) -> Option<Token> {
         crate::combat_line::FLARE => Token::Flare,
         crate::combat_line::STATUS_YOU => Token::StatusYou,
         crate::combat_line::FATAL => Token::FatalCrit,
+        crate::lookout_line::PRESET => Token::Lookout,
         TIMESTAMP => Token::Timestamp,
         _ => return crate::channel_line::token(name),
     })

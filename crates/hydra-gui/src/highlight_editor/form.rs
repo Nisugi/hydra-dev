@@ -207,6 +207,9 @@ pub(crate) struct Draft {
     speak: (Says, String),
     cooldown: f64,
     characters: String,
+    /// The stream whose lines alone it looks at, as they reach it; empty,
+    /// every line as it is shown.
+    stream: String,
     /// The timer it starts: its name, none when it starts none.
     timer: String,
     /// Its default duration, in seconds.
@@ -281,6 +284,7 @@ impl Draft {
             speak: Says::of(rule.speak.as_ref()),
             cooldown: rule.cooldown.unwrap_or(COOLDOWN),
             characters: rule.characters.join(", "),
+            stream: rule.stream.clone().unwrap_or_default(),
             timer: rule.timer.clone().unwrap_or_default(),
             seconds: rule.seconds.unwrap_or(0),
             caught: rule.caught.clone().unwrap_or_default(),
@@ -345,6 +349,7 @@ impl Draft {
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
                 .collect(),
+            stream: written(&self.stream),
             timer: written(&self.timer),
             seconds: (self.seconds > 0).then_some(self.seconds),
             caught: written(&self.caught),
@@ -524,6 +529,8 @@ impl Draft {
                 );
                 let characters = self.characters.trim();
                 put(!characters.is_empty(), format!("for {characters}"));
+                let stream = self.stream.trim();
+                put(!stream.is_empty(), format!("in the {stream} stream"));
             }
             Section::Show => {
                 let coloured = self.color.is_some() || self.background.is_some();
@@ -645,6 +652,17 @@ impl Draft {
         ui.add(
             egui::TextEdit::singleline(&mut self.characters)
                 .hint_text("everyone's; or names, with commas"),
+        );
+        ui.end_row();
+        ui.label("Stream");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.stream)
+                .hint_text("every line shown; or a stream's alone: lookout, combat"),
+        )
+        .on_hover_text(
+            "Only the lines that reach this stream, as they reach it: those the game \
+             sends there, those a stream rule puts there, and the lookout's new lines \
+             (lookout). With no words to look for, every line there.",
         );
         ui.end_row();
     }
@@ -885,6 +903,8 @@ impl Draft {
         }
         let mut rule = self.rule();
         rule.characters.clear();
+        // Tried on the line as if it reached its stream.
+        rule.stream = None;
         rule.off = false;
         if let Err(why) = Matcher::check_rule("this", &rule) {
             ui.colored_label(ui.visuals().warn_fg_color, why);

@@ -359,3 +359,38 @@ async fn a_lines_links_are_logged_where_they_sit_and_a_one_time_one_is_not() {
         .unwrap();
     assert!(goals.links.is_empty());
 }
+
+/// The windows are told what the lookout found new at each prompt: a line
+/// it has not learned, and never a room's description; and a session with
+/// a data folder keeps the lookout's choices there.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_windows_are_told_what_the_lookout_found_new() {
+    use hydra_session::Event;
+    let dir = std::env::temp_dir().join(format!("hydra-lookout-wiring-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // No quiet minute after the login: the test's lines come at once.
+    std::fs::write(dir.join("lookout.toml"), "quiet_secs = 0\n").unwrap();
+    let wire = "<app char=\"Tester\" game=\"wiring\"/>
+<prompt time=\"1\">&gt;</prompt>
+<style id=\"roomDesc\"/>A quiet glade, ringed with oaks.<style id=\"\"/>
+A hooded figure asks, \"Are you there, Tester?\"
+Obvious paths: north
+<prompt time=\"2\">&gt;</prompt>
+";
+    let session = Session::new(ReplaySource::from_bytes(wire.as_bytes())).with_store(dir.clone());
+    let mut events = session.handle().subscribe();
+    let _ = Box::pin(session.run()).await;
+    let mut noticed = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let Event::Lookout { lines, mark } = event {
+            assert!(!mark);
+            noticed.extend(lines.into_iter().map(|line| line.text));
+        }
+    }
+    assert_eq!(
+        noticed,
+        ["A hooded figure asks, \"Are you there, Tester?\""]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

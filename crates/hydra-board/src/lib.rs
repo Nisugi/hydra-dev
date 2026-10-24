@@ -17,6 +17,7 @@ pub mod disk;
 pub mod highlights;
 pub mod hotbars;
 pub mod kept;
+pub mod lookout;
 pub mod macros;
 pub mod merchants;
 pub mod own;

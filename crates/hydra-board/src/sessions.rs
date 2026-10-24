@@ -206,6 +206,17 @@ impl Sessions {
         self.stream_rules.clone()
     }
 
+    /// The streams of Hydra's own, offered beside the game's wherever a
+    /// stream is picked: those the stream rules make, and the lookout's.
+    #[must_use]
+    pub fn own_streams(&self) -> Vec<String> {
+        let mut streams = self.stream_rules.current().streams();
+        if !streams.iter().any(|stream| stream == hydra_lookout::STREAM) {
+            streams.push(hydra_lookout::STREAM.to_owned());
+        }
+        streams
+    }
+
     /// The window to wake, for a seat's feed.
     #[must_use]
     pub fn wake(&self) -> Wake {

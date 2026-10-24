@@ -10,6 +10,8 @@ hydra-mem = { path = "../hydra-mem" }
 hydra-net = { path = "../hydra-net" }
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-model = { path = "../hydra-model" }
+# The lookout every line of the game's is shown to (`player_log::feed`).
+hydra-lookout = { path = "../hydra-lookout" }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 # CancellationToken: one token stops a session and the connection under it.
 tokio-util = "0.7"

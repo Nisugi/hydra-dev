@@ -2460,6 +2460,7 @@ dependencies = [
  "hydra-host",
  "hydra-import",
  "hydra-lich",
+ "hydra-lookout",
  "hydra-map",
  "hydra-mem",
  "hydra-model",
@@ -2491,6 +2492,7 @@ dependencies = [
 name = "hydra-board"
 version = "0.1.0-beta.5"
 dependencies = [
+ "hydra-lookout",
  "hydra-mem",
  "hydra-model",
  "hydra-net",
@@ -2560,6 +2562,7 @@ dependencies = [
  "hydra-combat-log",
  "hydra-exp",
  "hydra-ledger",
+ "hydra-lookout",
  "hydra-map",
  "hydra-mem",
  "hydra-model",
@@ -2575,6 +2578,7 @@ dependencies = [
  "notify-rust",
  "pollster",
  "qrcode",
+ "regex",
  "reqwest",
  "rodio",
  "serde",
@@ -2646,6 +2650,16 @@ dependencies = [
  "hydra-session",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "hydra-lookout"
+version = "0.1.0-beta.5"
+dependencies = [
+ "hydra-model",
+ "regex",
+ "serde",
+ "toml 1.1.6+spec-1.1.0",
 ]
 
 [[package]]
@@ -2723,6 +2737,7 @@ name = "hydra-session"
 version = "0.1.0-beta.5"
 dependencies = [
  "flate2",
+ "hydra-lookout",
  "hydra-mem",
  "hydra-model",
  "hydra-net",
@@ -2761,6 +2776,7 @@ dependencies = [
  "hydra-host",
  "hydra-ledger",
  "hydra-lich",
+ "hydra-lookout",
  "hydra-map",
  "hydra-mem",
  "hydra-model",
