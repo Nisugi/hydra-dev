@@ -61,6 +61,11 @@ pub enum Event {
     /// What the combat reader made of the chunk the last prompt closed:
     /// its attacks and the facts beside them, for a recorder.
     Combat(Facts),
+    /// From here (`true`) until the prompt that ends its answer
+    /// (`false`), the story is answering a question Hydra asked quietly
+    /// (`SessionHandle::write_quietly`): the main window's lines, the line
+    /// written and the prompt are kept out of the story.
+    Quiet(bool),
     /// A line was written to the game.
     Sent {
         /// The line, without its newline.

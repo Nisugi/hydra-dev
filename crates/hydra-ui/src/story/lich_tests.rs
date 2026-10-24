@@ -469,3 +469,26 @@ fn lichs_copy_takes_the_lookouts_word_that_came_before_it() {
     });
     assert!(marked, "marked in the story, as asked");
 }
+
+/// In Lich's view a quiet answer's lines come again as Lich's copy, after
+/// the answer is over: left out as they come, and Lich's other lines shown.
+#[test]
+fn lichs_copy_of_a_quiet_answer_is_left_out() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::Quiet(true));
+    game(&mut story, &format!("You own a sloop.\n{PROMPT}"));
+    story.hear(&Event::Quiet(false));
+    game(&mut story, &format!("A gull cries.\n{PROMPT}"));
+    lich(
+        &mut story,
+        &format!("You own a sloop.\n{PROMPT}A gull cries.\n{PROMPT}"),
+        Mark::Game,
+    );
+    let shown = shown(&story);
+    assert!(shown.contains(&"A gull cries.".to_owned()), "{shown:?}");
+    assert!(
+        !shown.iter().any(|line| line.contains("sloop")),
+        "{shown:?}"
+    );
+}

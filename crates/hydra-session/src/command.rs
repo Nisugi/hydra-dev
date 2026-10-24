@@ -121,6 +121,9 @@ pub(crate) enum Inbox {
     Now {
         line: String,
         origin: Origin,
+        /// Its answer is kept out of the story: a question Hydra asks for
+        /// itself.
+        quiet: bool,
         generation: Generation,
         reply: oneshot::Sender<Written>,
     },
@@ -728,10 +731,16 @@ impl SessionHandle {
     /// Write `line` to the game at once, past the queue, as `origin` sent
     /// it: whether it was.
     pub(crate) async fn write_now(&self, line: &str, origin: Origin) -> Written {
+        self.write_now_as(line, origin, false).await
+    }
+
+    /// [`Self::write_now`], its answer kept out of the story when `quiet`.
+    async fn write_now_as(&self, line: &str, origin: Origin, quiet: bool) -> Written {
         let (reply, written) = oneshot::channel();
         let now = Inbox::Now {
             line: line.to_owned(),
             origin,
+            quiet,
             generation: self.generation(),
             reply,
         };
@@ -747,6 +756,14 @@ impl SessionHandle {
     /// written.
     pub async fn write(&self, line: &str, origin: Origin) -> bool {
         self.write_now(line, origin).await == Written::Yes
+    }
+
+    /// [`Self::write`], quietly: the line and the game's answer to it, up to
+    /// the prompt that ends it, are kept out of the story
+    /// ([`Event::Quiet`]), though the game state reads them and the player
+    /// log keeps them. For a question Hydra asks the game for itself.
+    pub async fn write_quietly(&self, line: &str, origin: Origin) -> bool {
+        self.write_now_as(line, origin, true).await == Written::Yes
     }
 
     /// What the session holds, and every event from just after it: a late

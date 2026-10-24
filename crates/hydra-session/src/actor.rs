@@ -135,7 +135,21 @@ pub struct SessionActor<S: ByteSource> {
     /// The player's Lich, the session's and not this connection's
     /// (`crate::lich`).
     lich: crate::lich::Shared,
+    /// A question asked quietly, while its answer is kept out of the story.
+    quiet: Option<Hushed>,
 }
+
+/// A question asked quietly, its answer under way.
+#[derive(Debug)]
+struct Hushed {
+    /// When it was asked.
+    since: std::time::Instant,
+    /// The main window has had a line of its answer.
+    heard: bool,
+}
+
+/// How long a quiet question's answer may take before any prompt ends it.
+const QUIET_MOST: Duration = Duration::from_secs(3);
 
 impl<S: ByteSource> SessionActor<S> {
     /// An actor over `source`, carrying a supervisor's durable parts.
@@ -177,6 +191,7 @@ impl<S: ByteSource> SessionActor<S> {
             persistence: Box::default(),
             saves: Saves::default(),
             lich: crate::lich::Shared::default(),
+            quiet: None,
         }
     }
 
@@ -363,9 +378,27 @@ impl<S: ByteSource> SessionActor<S> {
                 Frame::Prompt { text, .. } => Some(text.clone()),
                 _ => None,
             };
+            let main_text = matches!(&frame, Frame::Text(text)
+                if text.stream.is_empty() && !text.content.trim().is_empty());
             let _ = self.events.send(Event::Frame(Box::new(frame)));
+            if let Some(hushed) = self.quiet.as_mut()
+                && main_text
+            {
+                hushed.heard = true;
+            }
             if let Some(prompt) = prompt {
                 let _ = self.events.send(Event::Prompt(prompt));
+                // The prompt after the quiet question's answer ends it; one
+                // already on its way when the question went, before any
+                // answer, does not, unless the answer is long overdue.
+                if self
+                    .quiet
+                    .as_ref()
+                    .is_some_and(|hushed| hushed.heard || hushed.since.elapsed() >= QUIET_MOST)
+                {
+                    self.quiet = None;
+                    let _ = self.events.send(Event::Quiet(false));
+                }
             }
             if terminator {
                 self.queue.close_window();
@@ -443,9 +476,10 @@ impl<S: ByteSource> SessionActor<S> {
             Inbox::Now {
                 line,
                 origin,
+                quiet,
                 generation,
                 reply,
-            } => return self.write_now(line, origin, generation, reply).await,
+            } => return self.write_now(line, origin, quiet, generation, reply).await,
             Inbox::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
@@ -506,6 +540,7 @@ impl<S: ByteSource> SessionActor<S> {
         &mut self,
         line: String,
         origin: Origin,
+        quiet: bool,
         generation: Generation,
         reply: oneshot::Sender<Written>,
     ) -> Option<EndReason> {
@@ -531,6 +566,13 @@ impl<S: ByteSource> SessionActor<S> {
             self.attended = true;
         }
         let _ = self.events.send(Event::Clock(std::time::Instant::now()));
+        if quiet {
+            self.quiet = Some(Hushed {
+                since: std::time::Instant::now(),
+                heard: false,
+            });
+            let _ = self.events.send(Event::Quiet(true));
+        }
         let _ = self.events.send(Event::Sent { line, origin });
         let _ = reply.send(Written::Yes);
         None

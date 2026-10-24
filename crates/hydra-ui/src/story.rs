@@ -250,6 +250,13 @@ pub struct Story {
     /// shown yet, each with whether the story marks it, as
     /// [`Self::awaited`] are. Oldest first, at most [`AWAITED`].
     awaited_lookout: VecDeque<(Noticed, bool)>,
+    /// Answering a question Hydra asked quietly (`Event::Quiet`): the
+    /// main window's lines, the line written and the prompt are left out.
+    hushed: bool,
+    /// In Lich's view, the main lines of a quiet answer, by their text,
+    /// whose copies Lich has yet to show: left out as they come. Oldest
+    /// first, at most [`AWAITED`].
+    hushed_lines: VecDeque<String>,
     /// How container looks are sorted (`crate::sorter`); `None`, not.
     sorting: Option<crate::sorter::Sorted>,
     /// What the `<inv>` lines said around each item's name, for the look
@@ -672,10 +679,11 @@ impl Story {
             Event::Prompt(text) => {
                 self.closed_lines = std::mem::take(&mut self.chunk_lines);
                 self.closed_streamed = std::mem::take(&mut self.chunk_streamed);
-                if !self.lichs_view() {
+                if !self.lichs_view() && !self.hushed {
                     self.prompted(text);
                 }
             }
+            Event::Quiet(on) => self.hushed = *on,
             Event::Marked(marks) => self.marked(marks),
             Event::Sorted(lines) => self.sorted(lines),
             Event::Lookout { lines, mark } => self.lookout(lines, *mark),
@@ -714,7 +722,7 @@ impl Story {
             } => {}
             // The client's own protocol commands (`_menu`, `_drag`) are not
             // the player's words, and Wrayth does not echo them.
-            Event::Sent { line, origin, .. } if !line.starts_with('_') => {
+            Event::Sent { line, origin, .. } if !line.starts_with('_') && !self.hushed => {
                 // The typing timed is the player's: a trigger's or a walk's
                 // line was never typed, and would take a typed line's turn.
                 if *origin == Origin::Player
@@ -734,6 +742,10 @@ impl Story {
             Event::Notice(notice) => self.said(notice),
             Event::Sent { .. } | Event::StateChanged(_) => {
                 if let Event::StateChanged(state) = event {
+                    // A connection begun or lost ends a quiet answer under
+                    // way.
+                    self.hushed = false;
+                    self.hushed_lines.clear();
                     self.changed(*state);
                 }
             }
@@ -757,6 +769,7 @@ impl Story {
         self.awaited.clear();
         self.awaited_sorts.clear();
         self.awaited_lookout.clear();
+        self.hushed_lines.clear();
     }
 
     /// A frame of what the player's Lich shows, and whose line it was.
@@ -913,6 +926,9 @@ impl Story {
             }
         }
         let mut lines = split_lines(styled);
+        if is_main(stream) && self.hush(&mut lines, role) {
+            return;
+        }
         // When the bytes of what is shown arrived: the game's own, or, for
         // Lich's copy of a game line, the game's that it copies.
         let mut arrived = role.games().then_some(self.clock).flatten();
@@ -998,6 +1014,39 @@ impl Story {
         }
         self.place(stream, lines, arrived);
         self.place_pictures();
+    }
+
+    /// `lines` of the main window, left out when they answer a question
+    /// Hydra asked quietly: the game's while the answer comes, kept in
+    /// Lich's view to know Lich's copies of them, and those copies as they
+    /// come. Whether none is left.
+    fn hush(&mut self, lines: &mut Vec<Vec<StyledRun>>, role: Role) -> bool {
+        if role.games() && self.hushed {
+            if self.lich.is_some() {
+                for line in lines.iter() {
+                    if self.hushed_lines.len() == AWAITED {
+                        self.hushed_lines.pop_front();
+                    }
+                    self.hushed_lines.push_back(plain(line).trim().to_owned());
+                }
+            }
+            return true;
+        }
+        if matches!(role, Role::Look | Role::Guess) && !self.hushed_lines.is_empty() {
+            lines.retain(|line| {
+                let text = plain(line);
+                let text = text.trim();
+                match self.hushed_lines.iter().position(|hushed| hushed == text) {
+                    Some(at) => {
+                        self.hushed_lines.remove(at);
+                        false
+                    }
+                    None => true,
+                }
+            });
+            return lines.is_empty();
+        }
+        false
     }
 
     /// The pictures the highlights placed since, each after the lines it
@@ -1726,6 +1775,53 @@ mod tests {
             merged,
             ["ambients", "combat", "guild"],
             "offered to the merge"
+        );
+    }
+
+    /// A question Hydra asked quietly: the line written, the main window's
+    /// lines of its answer and its prompt are left out; what came beside
+    /// it on a stream of its own, and what comes after, are shown.
+    #[test]
+    fn a_quiet_answer_is_left_out_of_the_story() {
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            "You are in a harbour.\n<prompt time=\"1\">&gt;</prompt>\n",
+        );
+        story.hear(&Event::Quiet(true));
+        story.hear(&Event::Sent {
+            line: "ship info".to_owned(),
+            origin: Origin::Travel,
+        });
+        heard(
+            &mut story,
+            concat!(
+                "You own a sloop.\n",
+                "<pushStream id=\"thoughts\"/>[General] Someone: hi\n<popStream/>",
+                "<prompt time=\"2\">&gt;</prompt>\n",
+            ),
+        );
+        story.hear(&Event::Quiet(false));
+        heard(
+            &mut story,
+            "A gull cries.\n<prompt time=\"3\">&gt;</prompt>\n",
+        );
+        let lines: Vec<String> = story.lines.iter().map(|(_, shown)| text(shown)).collect();
+        assert!(lines.contains(&"A gull cries.".to_owned()), "{lines:?}");
+        assert!(
+            lines.contains(&"You are in a harbour.".to_owned()),
+            "{lines:?}"
+        );
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("sloop") || line.contains("ship info")),
+            "{lines:?}"
+        );
+        assert_eq!(
+            story.streams.get("thoughts").map(|kept| kept.lines.len()),
+            Some(1),
+            "a stream of its own is not quiet"
         );
     }
 

@@ -95,7 +95,7 @@ async fn at_sea(
             .snapshot()
             .await
             .is_some_and(|snapshot| snapshot.state.ship.owned.is_empty())
-        && handle.write("ship info", Origin::Travel).await
+        && handle.write_quietly("ship info", Origin::Travel).await
     {
         let _ = until(
             handle,
@@ -995,7 +995,7 @@ async fn ship_known(
     if let Some(info) = told(&state_of(handle).await?) {
         return Ok(info);
     }
-    send(handle, stop, &format!("ship info {hull}")).await?;
+    send_quietly(handle, stop, &format!("ship info {hull}")).await?;
     until(handle, stop, Duration::from_secs(3), |state| {
         told(state).is_some()
     })
@@ -1018,7 +1018,7 @@ async fn hull_owned(handle: &SessionHandle, stop: &CancellationToken) -> Result<
     if let Some(hull) = owned(&state_of(handle).await?) {
         return Ok(hull);
     }
-    send(handle, stop, "ship info").await?;
+    send_quietly(handle, stop, "ship info").await?;
     until(handle, stop, Duration::from_secs(3), |state| {
         !state.ship.owned.is_empty()
     })
@@ -1096,6 +1096,25 @@ async fn send(handle: &SessionHandle, stop: &CancellationToken, line: &str) -> R
         return Err(Halt::Because("stopped.".to_owned()));
     }
     if handle.write(line, Origin::Travel).await {
+        Ok(())
+    } else {
+        Err(Halt::Because(
+            "stopped, because the connection went away.".to_owned(),
+        ))
+    }
+}
+
+/// Ask the game `line` quietly, its answer kept out of the story: a
+/// question travel asks for itself.
+async fn send_quietly(
+    handle: &SessionHandle,
+    stop: &CancellationToken,
+    line: &str,
+) -> Result<(), Halt> {
+    if stop.is_cancelled() {
+        return Err(Halt::Because("stopped.".to_owned()));
+    }
+    if handle.write_quietly(line, Origin::Travel).await {
         Ok(())
     } else {
         Err(Halt::Because(
