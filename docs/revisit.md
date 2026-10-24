@@ -702,7 +702,7 @@ An item that teleports between the places is not used.
   the builder stays for the next.
 
 - **Login rewards and the store** (`hydra-rewards`, `hydra_net::store`): recorded, reported by
-  `.rewards`, listed in the Reports window, set on the Login rewards page of Settings, and
+  `.rewards`, listed in the Reports window, set on the Rewards page of Settings (the login reward and the store are separate switches), and
   claimed on a schedule (`hydra-table` `reward_claim`, `store_claim`). None of it is run
   live, and no test reaches the game or the store, so the login in `reward_claim::claim_one`
   and the visit in `hydra_net::store::visit` are the parts only a live run proves. The

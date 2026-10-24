@@ -1,7 +1,7 @@
 //! The login reward claimed for the characters that have not had it: a
 //! login made for the reward alone, at the time the player set.
 //!
-//! The rules are `hydra_rewards::schedule`'s: no file, no claim; the set
+//! The rules are `hydra_rewards::schedule`'s: no set time, no claim; the set
 //! time passed; Hydra up when it came, or idle ten minutes since; an account
 //! with a character connected through Hydra left alone; a day's reward
 //! claimed once. This task looks every half minute, and logs in for one
@@ -73,7 +73,11 @@ pub async fn run(sessions: Sessions, data: PathBuf) {
             }
         };
         let idle = idle_since.map_or(Duration::ZERO, |at| at.elapsed());
-        if !schedule::may_claim(settings.today_now(), eastern::now(), started, idle) {
+        // No set time: the login reward is off (the store may still be on).
+        let Some(set_at) = settings.today_now() else {
+            continue;
+        };
+        if !schedule::may_claim(set_at, eastern::now(), started, idle) {
             continue;
         }
         claim_all(&data, &settings, &sessions, &mut settled, &mut waiting).await;

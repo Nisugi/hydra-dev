@@ -155,10 +155,7 @@ pub(crate) fn run(
     crate::started::stage("the web page is served");
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
-    runtime.spawn(hydra_table::reward_claim::run(
-        sessions.clone(),
-        data.clone(),
-    ));
+    claim_rewards(runtime, &sessions, &data);
     crate::update::start(runtime, &sessions, &data);
     // Another launch, the tray, a character started or shown again, or a
     // team started with its play windows asks for the windows: open ones
@@ -260,6 +257,16 @@ pub(crate) fn run(
 ///
 /// # Errors
 ///
+/// Claim the login reward and the store's Simucoins as `rewards.toml` says:
+/// two loops that look at it every few minutes and do nothing without it.
+fn claim_rewards(runtime: &tokio::runtime::Runtime, sessions: &Sessions, data: &Path) {
+    runtime.spawn(hydra_table::reward_claim::run(
+        sessions.clone(),
+        data.to_path_buf(),
+    ));
+    runtime.spawn(hydra_table::store_claim::run(data.to_path_buf()));
+}
+
 /// The data folder could not be claimed, or Hydra already runs there and
 /// this process was started to rest.
 fn claim(

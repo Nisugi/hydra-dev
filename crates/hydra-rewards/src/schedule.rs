@@ -2,14 +2,15 @@
 //! it, pure.
 //!
 //! ```toml
-//! time = "19:05"                       # the local time of day to claim at
+//! time = "19:05"                       # the local time to log in for the login reward at
 //! skip = ["GS3:Dicate", "Nerten"]      # characters never logged in for it
-//! store = true                         # the month's store Simucoins too (the default)
+//! store = true                         # the month's store Simucoins
 //! ```
 //!
-//! With no file, nothing is claimed. With one, every character on the
-//! roster whose account has a kept password is claimed for, but for those
-//! skipped.
+//! The login reward and the store are two switches. The login reward is on
+//! when `time` is set; the store, when `store` is true (off when absent). With
+//! no file, neither is claimed. With a time, every character on the roster
+//! whose account has a kept password is logged in for, but for those skipped.
 //!
 //! The rules, in the order they are asked:
 //!
@@ -37,26 +38,24 @@ pub const IDLE: Duration = Duration::from_mins(10);
 /// What `rewards.toml` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
-    /// The set time, in minutes past local midnight.
-    pub minute: u32,
+    /// The login reward's set time, in minutes past local midnight; none
+    /// when the login reward is off.
+    pub minute: Option<u32>,
     /// Characters never claimed for: `Name` or `GAME:Name`.
     pub skip: Vec<String>,
-    /// Whether the month's store Simucoins are claimed too.
+    /// Whether the month's store Simucoins are claimed.
     pub store: bool,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
-    time: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    time: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skip: Vec<String>,
-    #[serde(default = "yes")]
+    #[serde(default)]
     store: bool,
-}
-
-const fn yes() -> bool {
-    true
 }
 
 impl Settings {
@@ -67,8 +66,13 @@ impl Settings {
     /// The text is not TOML of this shape, or its time is not `HH:MM`.
     pub fn parse(text: &str) -> Result<Self, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
-        let minute = time_of_day(&raw.time)
-            .ok_or_else(|| format!("`{}` is not a time of day: say it as 19:05.", raw.time))?;
+        let minute = raw
+            .time
+            .map(|time| {
+                time_of_day(&time)
+                    .ok_or_else(|| format!("`{time}` is not a time of day: say it as 19:05."))
+            })
+            .transpose()?;
         Ok(Self {
             minute,
             skip: raw.skip,
@@ -80,7 +84,9 @@ impl Settings {
     #[must_use]
     pub fn to_toml(&self) -> String {
         let raw = Raw {
-            time: format!("{:02}:{:02}", self.minute / 60, self.minute % 60),
+            time: self
+                .minute
+                .map(|minute| format!("{:02}:{:02}", minute / 60, minute % 60)),
             skip: self.skip.clone(),
             store: self.store,
         };
@@ -88,7 +94,7 @@ impl Settings {
     }
 
     /// The file in `dir`, written; with `None`, taken away, so nothing is
-    /// claimed.
+    /// claimed. A file that holds neither switch is taken away too.
     ///
     /// # Errors
     ///
@@ -96,10 +102,10 @@ impl Settings {
     pub fn write(dir: &Path, settings: Option<&Self>) -> Result<(), String> {
         let path = dir.join(FILE);
         let done = match settings {
-            Some(settings) => {
+            Some(settings) if settings.minute.is_some() || settings.store => {
                 hydra_session::store::save_bytes(dir, &path, settings.to_toml().as_bytes())
             }
-            None => match std::fs::remove_file(&path) {
+            _ => match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
             },
@@ -123,26 +129,29 @@ impl Settings {
         }
     }
 
-    /// Unix time of the set time today by the player's own clock.
+    /// Unix time of the set time today by the player's own clock; none when
+    /// the login reward is off.
     #[must_use]
-    pub fn today_now(&self) -> i64 {
+    pub fn today_now(&self) -> Option<i64> {
         self.today(&jiff::Zoned::now())
     }
 
-    /// Unix time of the set time today by `now`'s own clock.
+    /// Unix time of the set time today by `now`'s own clock; none when the
+    /// login reward is off.
     #[must_use]
-    pub fn today(&self, now: &jiff::Zoned) -> i64 {
-        let (hour, minute) = (self.minute / 60, self.minute % 60);
+    pub fn today(&self, now: &jiff::Zoned) -> Option<i64> {
+        let minute = self.minute?;
+        let (hour, minute) = (minute / 60, minute % 60);
         let at = now.date().at(
             i8::try_from(hour).unwrap_or(0),
             i8::try_from(minute).unwrap_or(0),
             0,
             0,
         );
-        at.to_zoned(now.time_zone().clone()).map_or_else(
+        Some(at.to_zoned(now.time_zone().clone()).map_or_else(
             |_| now.timestamp().as_second(),
             |z| z.timestamp().as_second(),
-        )
+        ))
     }
 }
 
@@ -214,13 +223,17 @@ mod tests {
     #[test]
     fn the_file_is_a_time_and_a_skip_list() {
         let s = Settings::parse("time = \"19:05\"\nskip = [\"GS3:Dicate\"]\n").unwrap();
-        assert_eq!(s.minute, 19 * 60 + 5);
+        assert_eq!(s.minute, Some(19 * 60 + 5));
         assert_eq!(s.skip, ["GS3:Dicate"]);
         assert_eq!(Settings::parse("time = \"07:00\"").unwrap().skip.len(), 0);
+        // The two switches are separate: a file may hold only the store.
+        let only_store = Settings::parse("store = true").unwrap();
+        assert_eq!((only_store.minute, only_store.store), (None, true));
+        assert_eq!(only_store.today_now(), None);
+        assert!(!Settings::parse("time = \"07:00\"").unwrap().store);
         for bad in [
             "time = \"25:00\"",
             "time = \"7\"",
-            "skip = []",
             "time = \"07:00\"\nwhen = 1",
         ] {
             assert!(Settings::parse(bad).is_err(), "{bad}");
@@ -253,7 +266,7 @@ mod tests {
             character("GS3", "Monstr", "two"),
         ];
         let settings = Settings {
-            minute: 0,
+            minute: Some(0),
             skip: vec![],
             store: true,
         };
@@ -271,7 +284,7 @@ mod tests {
             character("GS3", "Dicate", "one"),
         ];
         let settings = Settings {
-            minute: 0,
+            minute: Some(0),
             skip: vec!["gs3:nerten".to_owned()],
             store: true,
         };
@@ -280,7 +293,7 @@ mod tests {
             "Dicate"
         );
         let settings = Settings {
-            minute: 0,
+            minute: Some(0),
             skip: vec!["Dicate".to_owned(), "Nerten".to_owned()],
             store: true,
         };
@@ -296,7 +309,7 @@ mod tests {
         let at: jiff::Zoned = "2026-10-20T19:05:00-05:00[America/Chicago]"
             .parse()
             .unwrap();
-        assert_eq!(s.today(&now), at.timestamp().as_second());
+        assert_eq!(s.today(&now), Some(at.timestamp().as_second()));
     }
 }
 
@@ -310,7 +323,7 @@ mod file_tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Settings::read(&dir).unwrap(), None);
         let settings = Settings {
-            minute: 7 * 60 + 5,
+            minute: Some(7 * 60 + 5),
             skip: vec!["GS3:Dicate".to_owned()],
             store: false,
         };
@@ -320,8 +333,21 @@ mod file_tests {
         assert_eq!(Settings::read(&dir).unwrap(), None);
         // Taking away what is not there is no error.
         Settings::write(&dir, None).unwrap();
+        // Only the store: the file keeps it. Neither switch: no file.
+        let store_only = Settings {
+            minute: None,
+            skip: vec![],
+            store: true,
+        };
+        Settings::write(&dir, Some(&store_only)).unwrap();
+        assert_eq!(Settings::read(&dir).unwrap(), Some(store_only));
+        let neither = Settings {
+            minute: None,
+            skip: vec![],
+            store: false,
+        };
+        Settings::write(&dir, Some(&neither)).unwrap();
+        assert_eq!(Settings::read(&dir).unwrap(), None);
         let _ = std::fs::remove_dir_all(&dir);
-        // The store is claimed unless the file says not.
-        assert!(Settings::parse("time = \"07:05\"").unwrap().store);
     }
 }

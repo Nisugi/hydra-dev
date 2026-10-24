@@ -31,7 +31,7 @@ not hear it.
 
 ## Claiming it for you
 
-Turn on **Claim the login reward** in **Settings → Login rewards**, and
+Turn on **Claim the login reward** in **Settings → Rewards**, and
 pick the time. Hydra then logs in for the reward alone, for every
 character on the roster whose account has a kept password, and no more than
 that: it connects, hears the reward and disconnects. Nothing is played.
@@ -56,17 +56,21 @@ A login the game refuses, a wrong password, is not tried again for hours, so
 a bad password cannot lock the account.
 
 The setting is the file `rewards.toml` in the data folder, which the page
-writes. Without the file nothing is claimed.
+writes. The login reward and the store are separate switches: the login
+reward is on when `time` is set, the store when `store = true`, and either
+works without the other. With neither there is no file and nothing is
+claimed.
 
 ```toml
 time = "19:07"                     # your local time of day
 skip = ["GS3:Dicate", "Nerten"]    # never log in for these
-store = true                       # the month's store Simucoins too
+store = true                       # the month's store Simucoins (its own switch)
 ```
 
 ## The store's monthly Simucoins
 
-With `store = true` (the page's second toggle, on by default) Hydra also
+With `store = true` (**Claim the store's Simucoins** on the Rewards page,
+off until you turn it on, and independent of the login reward) Hydra
 signs in to the store at `store.play.net` and claims the month's Simucoins
 for each account. Signing in to the store does not disturb a character
 playing, so it does not wait for anyone to be idle.

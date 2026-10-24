@@ -4,8 +4,8 @@
 //! in the ledger (`hydra_rewards::store`), so an account is visited when its
 //! date arrives, never daily. Signing in to the store takes nothing from the
 //! game, so this does not wait for an account to be idle: a character playing
-//! is not disturbed. It is on whenever `rewards.toml` is, unless it says
-//! `store = false`.
+//! is not disturbed. It is on when `rewards.toml` says `store = true`, whether
+//! or not the login reward is on.
 //!
 //! A refused sign-in (a wrong password) is not tried again for hours, since
 //! trying again could lock the account; any other failure, in half an hour.
