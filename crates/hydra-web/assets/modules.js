@@ -231,18 +231,39 @@ export class LineLog {
   }
 
   /**
-   * A prompt with nothing shown since the one before it folded away: the
-   * lines between went to streams shown elsewhere, and their prompts alone
-   * would fill the story. Drawn again whenever what is shown changes.
+   * The story's prompts folded as every front end folds them (Hydra's
+   * `hydra_ui::story::Prompts`): one with nothing to read since the last
+   * drawn is folded away, unless its words changed. A game line read, or
+   * Hydra's own words, earn the next; what was typed, a gap and a picture
+   * do not. Here, not in Hydra, because the browser decides which streams'
+   * lines it keeps out of the story. Drawn again whenever that changes.
    */
   foldPrompts() {
-    let since = true;
+    let since = false;
+    let last = null;
     for (const { line, el } of this.drawn) {
-      if (line.kind === "prompt") {
-        el.classList.toggle("folded", !since);
-        since = false;
-      } else if (shown(el)) {
-        since = true;
+      const text = (line.runs ?? []).map((run) => run.text).join("");
+      switch (line.kind) {
+        case "prompt": {
+          const changed = last === null || last.trim() !== text.trim();
+          const draws = since || changed;
+          if (draws) last = text;
+          since = false;
+          el.classList.toggle("folded", !draws);
+          break;
+        }
+        case "game":
+          if (text.trim() !== "" && shown(el)) since = true;
+          break;
+        case "hydra":
+          if (shown(el)) since = true;
+          break;
+        case "said":
+        case "help":
+          since = true;
+          break;
+        default:
+          break;
       }
     }
   }

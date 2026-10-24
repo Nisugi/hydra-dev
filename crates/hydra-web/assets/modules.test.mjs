@@ -113,13 +113,15 @@ test("a picture comes from an https address or a data URI of the four kinds", as
   }
 });
 
-test("a prompt with nothing shown since the last is folded", () => {
+test("prompts fold as every front end folds them", () => {
+  // The same walk as `a_prompt_needs_a_line_read_since_or_a_change` in
+  // Hydra's story: the rule is one, kept in two places.
   const el = { addEventListener() {} };
   const log = new LineLog(el, () => {});
-  const drawn = (kind, visible) => {
+  const drawn = (kind, text, visible = true) => {
     const classes = new Set();
     return {
-      line: { kind },
+      line: { kind, runs: [{ text }] },
       el: {
         checkVisibility: () => visible,
         classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
@@ -127,21 +129,22 @@ test("a prompt with nothing shown since the last is folded", () => {
       },
     };
   };
-  // A thought kept out of the story, its prompt, a line shown, its prompt,
-  // then two more hidden lines and their prompts.
   log.drawn = [
-    drawn("game", false),
-    drawn("prompt", true),
-    drawn("game", true),
-    drawn("prompt", true),
-    drawn("game", false),
-    drawn("prompt", true),
-    drawn("game", false),
-    drawn("prompt", true),
+    drawn("prompt", ">"),
+    drawn("game", "[General] hello", false),
+    drawn("game", "   "),
+    drawn("prompt", ">"),
+    drawn("game", "You swing."),
+    drawn("prompt", ">"),
+    drawn("prompt", "R>"),
+    drawn("prompt", ">"),
+    drawn("prompt", ">"),
+    drawn("said", "Done."),
+    drawn("prompt", ">"),
   ];
   log.foldPrompts();
-  const folded = log.drawn
+  const drawnPrompts = log.drawn
     .filter(({ line }) => line.kind === "prompt")
-    .map(({ el }) => el.classes.has("folded"));
-  assert.deepEqual(folded, [false, false, true, true]);
+    .map(({ el }) => !el.classes.has("folded"));
+  assert.deepEqual(drawnPrompts, [true, false, true, true, true, false, true]);
 });

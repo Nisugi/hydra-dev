@@ -1481,6 +1481,44 @@ pub fn is_main(stream: &str) -> bool {
     stream.is_empty() || stream == MAIN
 }
 
+/// Which of the story's prompts are drawn, walking it in order: one with
+/// nothing to read since the last drawn is not, unless it changed -- the
+/// lines between went to streams shown elsewhere, and their prompts alone
+/// would fill the story. Every front end walks its story with it; the web
+/// page, which decides in the browser what it hides, follows the same rule
+/// in its script (`foldPrompts`).
+#[derive(Default)]
+pub struct Prompts<'a> {
+    /// A line was drawn since the last prompt drawn.
+    since: bool,
+    /// The last prompt drawn; none yet.
+    last: Option<&'a str>,
+}
+
+impl<'a> Prompts<'a> {
+    /// A line was drawn: it earns the next prompt if it has something to
+    /// read ([`visible`]).
+    pub fn line(&mut self, runs: &[StyledRun]) {
+        self.since |= visible(runs);
+    }
+
+    /// Hydra said something: that earns the next prompt as a line does.
+    pub fn said(&mut self) {
+        self.since = true;
+    }
+
+    /// Whether `prompt`, next, is drawn: after a line drawn, or changed.
+    pub fn draws(&mut self, prompt: &'a str) -> bool {
+        let changed = self.last.is_none_or(|last| last.trim() != prompt.trim());
+        let draws = self.since || changed;
+        if draws {
+            self.last = Some(prompt);
+        }
+        self.since = false;
+        draws
+    }
+}
+
 /// Whether a line has anything to read: a blank one earns no prompt.
 #[must_use]
 pub fn visible(runs: &[StyledRun]) -> bool {
@@ -1517,6 +1555,26 @@ mod tests {
     use hydra_session::Origin;
 
     use super::*;
+
+    /// A prompt with nothing to read since the last drawn is not drawn:
+    /// a line kept out of the story, or a blank one, earns none. One after a
+    /// line read is, and so is one whose words changed.
+    #[test]
+    fn a_prompt_needs_a_line_read_since_or_a_change() {
+        let line = |text: &str| vec![StyledRun::plain(text)];
+        let mut prompts = Prompts::default();
+        assert!(prompts.draws(">"), "the first");
+        // Lines kept out of the story are not offered; a blank one is.
+        prompts.line(&line("   "));
+        assert!(!prompts.draws(">"), "nothing read since");
+        prompts.line(&line("You swing."));
+        assert!(prompts.draws(">"), "a line read since");
+        assert!(prompts.draws("R>"), "changed: roundtime begins");
+        assert!(prompts.draws(">"), "changed: it ends");
+        assert!(!prompts.draws(">"));
+        prompts.said();
+        assert!(prompts.draws(">"), "Hydra said something");
+    }
 
     /// The story after the session published `wire` as frames and prompts.
     fn heard(story: &mut Story, wire: &str) {

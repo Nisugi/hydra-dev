@@ -267,7 +267,7 @@ pub(super) fn story(
     let right_click = right_clicked(ui.ctx());
     super::split::scrolled(ui, id.with("story"), first, scroll, |ui, tops| {
         tops.look(&options);
-        let mut prompts = Prompts::default();
+        let mut prompts = hydra_ui::story::Prompts::default();
         if let Some(finder) = &mut finder {
             finder.start();
         }
@@ -576,39 +576,6 @@ fn plain(runs: &[StyledRun]) -> Cow<'_, str> {
     match runs {
         [one] => Cow::Borrowed(one.text.as_str()),
         _ => Cow::Owned(runs.iter().map(|run| run.text.as_str()).collect()),
-    }
-}
-
-/// Which of the story's prompts are drawn, walking it in order.
-#[derive(Default)]
-struct Prompts<'a> {
-    /// A line was drawn since the last prompt drawn.
-    since: bool,
-    /// The last prompt drawn; none yet.
-    last: Option<&'a str>,
-}
-
-impl<'a> Prompts<'a> {
-    /// A line was drawn: it earns the next prompt if it has something to
-    /// read (`hydra_ui::story::visible`).
-    fn line(&mut self, runs: &[StyledRun]) {
-        self.since |= hydra_ui::story::visible(runs);
-    }
-
-    /// Hydra said something: that earns the next prompt as a line does.
-    fn said(&mut self) {
-        self.since = true;
-    }
-
-    /// Whether `prompt`, next, is drawn: after a line drawn, or changed.
-    fn draws(&mut self, prompt: &'a str) -> bool {
-        let changed = self.last.is_none_or(|last| last.trim() != prompt.trim());
-        let draws = self.since || changed;
-        if draws {
-            self.last = Some(prompt);
-        }
-        self.since = false;
-        draws
     }
 }
 
