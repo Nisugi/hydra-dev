@@ -77,6 +77,9 @@ pub struct PlayerLog {
     flushes: tokio::sync::mpsc::Sender<tokio::sync::oneshot::Sender<()>>,
     dropped: Arc<AtomicU64>,
     redactions: Shared,
+    /// Its session is over: the writer writes what is queued and ends,
+    /// whoever still holds a clone ([`Self::close`]).
+    closed: tokio_util::sync::CancellationToken,
 }
 
 /// The secrets the writer strips, shared by the log and its writer: a
@@ -93,6 +96,7 @@ pub struct LogSink {
     flushes: tokio::sync::mpsc::Receiver<tokio::sync::oneshot::Sender<()>>,
     dropped: Arc<AtomicU64>,
     redactions: Shared,
+    closed: tokio_util::sync::CancellationToken,
 }
 
 /// What reaches the writer: a line, or a reader asking for everything so far
@@ -124,18 +128,21 @@ impl PlayerLog {
         let (flush_tx, flush_rx) = tokio::sync::mpsc::channel(FLUSHES_WAITING);
         let dropped = Arc::new(AtomicU64::new(0));
         let redactions = Shared::default();
+        let closed = tokio_util::sync::CancellationToken::new();
         (
             Self {
                 tx,
                 flushes: flush_tx,
                 dropped: Arc::clone(&dropped),
                 redactions: Arc::clone(&redactions),
+                closed: closed.clone(),
             },
             LogSink {
                 rx,
                 flushes: flush_rx,
                 dropped,
                 redactions,
+                closed,
             },
         )
     }
@@ -230,6 +237,15 @@ impl PlayerLog {
     pub fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
     }
+
+    /// The session is over: the writer writes what is already queued,
+    /// flushes, and ends, though a window, a page or a task still holds a
+    /// clone of this. Hydra waits for every writer before it exits, so one
+    /// held open by a clone would hold Hydra up. What is recorded after is
+    /// not written.
+    pub fn close(&self) {
+        self.closed.cancel();
+    }
 }
 
 impl LogSink {
@@ -239,11 +255,14 @@ impl LogSink {
     }
 
     /// The next line or flush request, or `None` once every [`PlayerLog`] is
-    /// gone. What the writer waits on.
+    /// gone, or once one is closed ([`PlayerLog::close`]) and every line
+    /// already queued has been taken. What the writer waits on.
     pub async fn next(&mut self) -> Option<Arrival> {
         tokio::select! {
+            biased;
             line = self.rx.recv() => line.map(Arrival::Line),
             Some(ack) = self.flushes.recv() => Some(Arrival::Flush(ack)),
+            () = self.closed.cancelled() => self.rx.try_recv().ok().map(Arrival::Line),
         }
     }
 

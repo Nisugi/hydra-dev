@@ -477,6 +477,9 @@ impl<C: Connector> SupervisedSession<C> {
         self.log(&format!("session stopped: {stopped_because:?}"));
         if let Some((log, _)) = &self.player_log {
             log.notice("The session has ended.");
+            // Its writer ends now, not when the last clone held somewhere
+            // goes: Hydra waits for it before it exits.
+            log.close();
         }
         // The recording finished on a thread of its own: a stalled disk holds
         // it, not the threads the other characters play on. Counted until it

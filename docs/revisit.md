@@ -447,6 +447,14 @@ heading held in it, not over rooms alone. Open with it:
 
 ## Smaller findings not yet taken up
 
+- **A session's handle held after it ends.** Something keeps a clone of a
+  character's `SessionHandle` once its session is over -- the board's seat,
+  a window, the page, or a task such as `.every` or a walk -- and with it
+  the session's player log and the rest the handle holds. The log's writer
+  no longer waits for it (`PlayerLog::close` as the session ends), so Hydra
+  exits at once; what holds the handle, a little memory each ended session,
+  is not yet found.
+
 - **`<crtrStatus>` flags the model keeps but does not read**
   (`hydra-model/src/state/creature/status.rs`, `CreatureStatus::unknown`):
   the game's traffic carries `challenging` and `sympathetic`, which land
