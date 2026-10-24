@@ -371,7 +371,7 @@ fn stop(handle: SessionHandle, roster_name: String) -> Handler {
                 ""
             };
             let every = if repeating {
-                " The line sent again and again is stopped."
+                " The lines sent again and again (every) are stopped."
             } else {
                 ""
             };
