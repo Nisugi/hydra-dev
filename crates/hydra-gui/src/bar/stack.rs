@@ -4,8 +4,8 @@
 //! words inside, so the rings read at a glance; the words are said to a
 //! screen reader.
 //!
-//! Everything is measured in the orb's own units, its liquid [`LIQUID`]
-//! across: each ring's band [`BAND`] wide, with [`GAP`] between the orb's
+//! Everything is measured in the orb's own units, its liquid `LIQUID`
+//! across: each ring's band `BAND` wide, with `GAP` between the orb's
 //! square and the first ring and between one ring and the next.
 
 use egui::{Color32, Rect, Vec2};

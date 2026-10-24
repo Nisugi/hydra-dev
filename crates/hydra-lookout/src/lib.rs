@@ -29,14 +29,14 @@
 //! # One set for a game's characters
 //!
 //! Every character of one game shares one set ([`open`]), kept in the data
-//! folder in a file of its own, `lookout_<game>.bin` ([`file`]): a hash of
+//! folder in a file of its own, `lookout_<game>.bin` ([`mod@file`]): a hash of
 //! each learned key, and of each still learning its count and the day it
 //! last came. One still learning that has not come in
 //! [`Settings::forget_days`] days is dropped, which keeps the file small.
 //!
 //! - [`key`]: a line's sentence and objects as keys, and their hashes.
 //! - [`settings`]: `lookout.toml`, the player's choices.
-//! - [`file`]: the learned set on disk.
+//! - [`mod@file`]: the learned set on disk.
 
 pub mod file;
 pub mod key;

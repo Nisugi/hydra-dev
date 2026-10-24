@@ -407,7 +407,7 @@ pub fn write(
 ///
 /// # Errors
 ///
-/// As [`write`].
+/// As [`write()`].
 pub fn add(
     dir: &Path,
     (instance, character): (&str, &str),
@@ -441,7 +441,7 @@ pub fn add(
 ///
 /// # Errors
 ///
-/// As [`write`].
+/// As [`write()`].
 pub fn add_lines(
     dir: &Path,
     (instance, character): (&str, &str),
@@ -487,7 +487,7 @@ pub fn add_lines(
 ///
 /// # Errors
 ///
-/// As [`write`].
+/// As [`write()`].
 pub fn rewrite(
     dir: &Path,
     who: &str,
@@ -523,7 +523,7 @@ pub fn rewrite(
 ///
 /// # Errors
 ///
-/// As [`write`].
+/// As [`write()`].
 pub fn remove(dir: &Path, who: &str, name: &str) -> io::Result<Option<Note>> {
     change(dir, |file| {
         let Some(named) = file.characters.get_mut(who) else {
@@ -542,7 +542,7 @@ pub fn remove(dir: &Path, who: &str, name: &str) -> io::Result<Option<Note>> {
 ///
 /// # Errors
 ///
-/// As [`write`].
+/// As [`write()`].
 pub fn forget(
     dir: &Path,
     (instance, character): (&str, &str),
