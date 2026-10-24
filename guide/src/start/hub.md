@@ -73,8 +73,9 @@ can an icon for each drawer, lit while it is open: on the character's
 **Window** page in Settings.
 
 Settings chooses how things behave; the Editors window is where things
-are made. Each has its own list down its side. The Editors window's
-**For** picks whose keys, macros, hotbars and controller its pages work
+are made. Settings lists its pages down its side; the Editors window
+has its editors as tabs along its top. Its **For**, at the end of that
+row, picks whose keys, macros, hotbars and controller its pages work
 on: every character's, or one character's own.
 
 ## Shutting down

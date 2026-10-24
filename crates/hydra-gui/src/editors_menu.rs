@@ -214,8 +214,9 @@ impl EditorsMenu {
         self.note = Some(said);
     }
 
-    /// Draw the window over `view`: the editors down the side, and the one
-    /// showing, the Keybinds and Controller pages here and the rest by
+    /// Draw the window over `view`: the editors as tabs along the top,
+    /// whom a character's editor works for at the row's end, and under them
+    /// the one showing, the Keybinds and Controller pages here and the rest by
     /// `outside`. What the Keybinds or Controller page asked, when either
     /// did.
     pub(crate) fn show(
@@ -225,63 +226,62 @@ impl EditorsMenu {
         outside: &mut dyn FnMut(&mut egui::Ui, Editor),
     ) -> Option<MenuAsked> {
         let mut asked = None;
-        ui.horizontal_top(|ui| {
-            self.list(ui);
-            ui.separator();
-            ui.vertical(|ui| {
-                if self.showing.for_a_character() {
-                    self.picker(ui, view.roster);
-                    ui.separator();
-                }
-                if let Some(said) = &self.note {
-                    ui.weak(said);
-                }
-                let character = self.character.clone();
-                match self.showing {
-                    Editor::Keybinds => {
-                        // Over the page, which scrolls in all the height
-                        // there is.
-                        if ui
-                            .button("Read the keybinds again")
-                            .on_hover_text("The keybinds files, changed outside Hydra, read again")
-                            .clicked()
-                        {
-                            asked = Some(MenuAsked::ReloadKeys);
-                        }
-                        let changed = self.keys.show(ui, &view.keys, &mut self.note);
-                        if let Some(change) = changed {
-                            asked = Some(MenuAsked::Key { character, change });
-                        }
-                    }
-                    Editor::Controller => {
-                        asked = self.controller.show(ui, &view.controller).map(|now| {
-                            MenuAsked::Controller {
-                                character,
-                                asked: now,
-                            }
-                        });
-                    }
-                    editor => outside(ui, editor),
-                }
-            });
+        // The editors along the top, so a page's own list and form below
+        // have the window's whole width.
+        // One row that wraps when the window is too narrow for it.
+        ui.horizontal_wrapped(|ui| {
+            self.tabs(ui);
+            if self.showing.for_a_character() {
+                ui.add_space(24.0);
+                self.picker(ui, view.roster);
+            }
         });
+        ui.separator();
+        if let Some(said) = &self.note {
+            ui.weak(said);
+        }
+        let character = self.character.clone();
+        match self.showing {
+            Editor::Keybinds => {
+                // Over the page, which scrolls in all the height
+                // there is.
+                if ui
+                    .button("Read the keybinds again")
+                    .on_hover_text("The keybinds files, changed outside Hydra, read again")
+                    .clicked()
+                {
+                    asked = Some(MenuAsked::ReloadKeys);
+                }
+                let changed = self.keys.show(ui, &view.keys, &mut self.note);
+                if let Some(change) = changed {
+                    asked = Some(MenuAsked::Key { character, change });
+                }
+            }
+            Editor::Controller => {
+                asked =
+                    self.controller
+                        .show(ui, &view.controller)
+                        .map(|now| MenuAsked::Controller {
+                            character,
+                            asked: now,
+                        });
+            }
+            editor => outside(ui, editor),
+        }
         asked
     }
 
-    /// The editors down the side, the one showing marked.
-    fn list(&mut self, ui: &mut egui::Ui) {
-        ui.vertical(|ui| {
-            ui.set_width(150.0);
-            for editor in Editor::ALL {
-                if ui
-                    .selectable_label(self.showing == editor, editor.title())
-                    .on_hover_text(editor.hover())
-                    .clicked()
-                {
-                    self.showing = editor;
-                }
+    /// The editors as tabs in a row, the one showing marked.
+    fn tabs(&mut self, ui: &mut egui::Ui) {
+        for editor in Editor::ALL {
+            if ui
+                .selectable_label(self.showing == editor, editor.title())
+                .on_hover_text(editor.hover())
+                .clicked()
+            {
+                self.showing = editor;
             }
-        });
+        }
     }
 
     /// Whom an editor kept for a character works for: every character, or

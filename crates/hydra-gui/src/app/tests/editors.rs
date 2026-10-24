@@ -11,7 +11,7 @@ use crate::main_menu::Choice;
 
 /// The hub's Menu opens an editor in the Editors window, drawn in it; the
 /// theme editor's draft is worn only while its page shows; every editor is
-/// down the window's side, and Settings lists none.
+/// along the window's top, and Settings lists none.
 #[test]
 fn an_editor_is_a_page_of_the_editors_window() {
     let data = data("editors-pages");
