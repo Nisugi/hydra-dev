@@ -724,6 +724,9 @@ function restream() {
   $("stream-style").textContent = out
     .map((id) => `#play #story [data-stream="${CSS.escape(id)}"] { display: none; }`)
     .join("\n");
+  // What the story shows changed: its prompts folded again to match.
+  phone.story.foldPrompts();
+  desktopStory.foldPrompts();
   if (!play) return;
   for (const { id } of chips) {
     if (!play.streams.has(id)) play.streams.set(id, new Lines(play.streamLines));

@@ -112,3 +112,36 @@ test("a picture comes from an https address or a data URI of the four kinds", as
     assert.equal(PICTURE_SOURCE.test(src), false, src);
   }
 });
+
+test("a prompt with nothing shown since the last is folded", () => {
+  const el = { addEventListener() {} };
+  const log = new LineLog(el, () => {});
+  const drawn = (kind, visible) => {
+    const classes = new Set();
+    return {
+      line: { kind },
+      el: {
+        checkVisibility: () => visible,
+        classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+        classes,
+      },
+    };
+  };
+  // A thought kept out of the story, its prompt, a line shown, its prompt,
+  // then two more hidden lines and their prompts.
+  log.drawn = [
+    drawn("game", false),
+    drawn("prompt", true),
+    drawn("game", true),
+    drawn("prompt", true),
+    drawn("game", false),
+    drawn("prompt", true),
+    drawn("game", false),
+    drawn("prompt", true),
+  ];
+  log.foldPrompts();
+  const folded = log.drawn
+    .filter(({ line }) => line.kind === "prompt")
+    .map(({ el }) => el.classes.has("folded"));
+  assert.deepEqual(folded, [false, false, true, true]);
+});

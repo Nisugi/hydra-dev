@@ -226,8 +226,32 @@ export class LineLog {
       fragment.append(el);
     }
     this.el.append(fragment);
+    this.foldPrompts();
     if (follow) this.toBottom();
   }
+
+  /**
+   * A prompt with nothing shown since the one before it folded away: the
+   * lines between went to streams shown elsewhere, and their prompts alone
+   * would fill the story. Drawn again whenever what is shown changes.
+   */
+  foldPrompts() {
+    let since = true;
+    for (const { line, el } of this.drawn) {
+      if (line.kind === "prompt") {
+        el.classList.toggle("folded", !since);
+        since = false;
+      } else if (shown(el)) {
+        since = true;
+      }
+    }
+  }
+}
+
+/** Whether `el` is drawn: not kept out of the story by a stream's rule. */
+function shown(el) {
+  if (typeof el.checkVisibility === "function") return el.checkVisibility();
+  return el.offsetParent !== null;
 }
 
 /** An empty module's words. */
