@@ -294,6 +294,29 @@ fn stop_one(roster_name: &str, which: &str) -> Option<String> {
 /// `roster_name`'s, named `name`: in place of the one already sending that
 /// line or called that name, else under the lowest free number. What it is
 /// called, or why it is not started.
+/// Which one running `line` named `name` takes the place of, if one: by
+/// its name when named, else by its line. A named one whose line another
+/// of a different name already sends is refused, so two never share a
+/// name and none is renamed or stopped unasked.
+fn replaced(all: &[Running], name: Option<&str>, line: &str) -> Result<Option<usize>, String> {
+    let Some(name) = name else {
+        return Ok(all.iter().position(|running| running.line == line));
+    };
+    if let Some(other) = all
+        .iter()
+        .find(|running| running.line == line && running.name.as_deref() != Some(name))
+    {
+        let called = other.called();
+        return Err(format!(
+            "Every: {called} already sends {line}; every off {} first.",
+            called.trim_start_matches('#')
+        ));
+    }
+    Ok(all
+        .iter()
+        .position(|running| running.name.as_deref() == Some(name)))
+}
+
 fn start(
     handle: &SessionHandle,
     roster_name: &str,
@@ -309,9 +332,7 @@ fn start(
             .lock()
             .map_err(|_| "Every: its list could not be read.".to_owned())?;
         let all = running.entry(key.clone()).or_default();
-        let same = all
-            .iter()
-            .position(|running| running.line == line || (name.is_some() && running.name == name));
+        let same = replaced(all, name.as_deref(), &line)?;
         let (number, name) = match same {
             Some(at) => {
                 let was = all.remove(at);
@@ -428,6 +449,45 @@ mod tests {
         assert_eq!(said(30), "30s");
         assert_eq!(said(300), "5m");
         assert_eq!(said(90), "1m30s");
+    }
+
+    fn running(number: u32, name: Option<&str>, line: &str) -> Running {
+        Running {
+            id: u64::from(number),
+            number,
+            name: name.map(str::to_owned),
+            stop: CancellationToken::new(),
+            line: line.to_owned(),
+            seconds: 30,
+            started: Instant::now(),
+        }
+    }
+
+    /// A named one replaces only the one of its name; one whose line another
+    /// name already sends is refused; an unnamed one replaces by its line.
+    #[test]
+    fn a_name_and_a_line_never_take_two_places() {
+        let all = [
+            running(1, Some("a"), "look"),
+            running(2, Some("b"), "health"),
+        ];
+        assert_eq!(replaced(&all, Some("b"), "health"), Ok(Some(1)));
+        assert_eq!(
+            replaced(&all, Some("b"), "inventory"),
+            Ok(Some(1)),
+            "b's own line changed"
+        );
+        assert_eq!(
+            replaced(&all, Some("b"), "look"),
+            Err("Every: a already sends look; every off a first.".to_owned())
+        );
+        assert_eq!(replaced(&all, Some("c"), "wave"), Ok(None));
+        assert_eq!(replaced(&all, None, "look"), Ok(Some(0)));
+        let numbered = [running(3, None, "look")];
+        assert_eq!(
+            replaced(&numbered, Some("a"), "look"),
+            Err("Every: #3 already sends look; every off 3 first.".to_owned())
+        );
     }
 
     /// Several at once, each on its own clock: one stopped by number leaves
