@@ -192,6 +192,25 @@ pub enum In {
         /// `buttons`, `wheel` or `ui`.
         kind: String,
     },
+    /// The app pairs this phone for push to phone: its device token from
+    /// Apple, whether it is a build run from Xcode, its name, and a sealing
+    /// key it made (32 bytes, base64). Answered with [`Out::PushPaired`].
+    PushPair {
+        /// The device token, hex.
+        device: String,
+        /// Apple's sandbox.
+        #[serde(default)]
+        sandbox: bool,
+        /// What the phone calls itself.
+        name: String,
+        /// The sealing key.
+        key: String,
+    },
+    /// The app no longer wants pushes on this phone.
+    PushForget {
+        /// The device token, hex.
+        device: String,
+    },
     /// The phone's `kind` copied to this computer, as the page keeps it.
     PhonePut {
         /// `buttons`, `wheel` or `ui`.
@@ -446,6 +465,12 @@ pub enum Out {
         text: Option<String>,
         /// When it last changed, seconds since the epoch; none, with none kept.
         changed: Option<u64>,
+    },
+    /// The phone is paired for push: the id this desktop is known by,
+    /// which each alert names for the tap to open.
+    PushPaired {
+        /// This desktop's id.
+        desktop: String,
     },
     /// What a change the page asked of the highlights did.
     Highlighted {
@@ -1503,6 +1528,24 @@ mod tests {
                 command: "hide".to_owned()
             }
         );
+        let said: In = serde_json::from_str(
+            r#"{"t":"push_pair","device":"ab12","name":"iPhone","key":"a2V5"}"#,
+        )
+        .expect("reads");
+        assert_eq!(
+            said,
+            In::PushPair {
+                device: "ab12".to_owned(),
+                sandbox: false,
+                name: "iPhone".to_owned(),
+                key: "a2V5".to_owned(),
+            }
+        );
+        let told = serde_json::to_string(&Out::PushPaired {
+            desktop: "d1".to_owned(),
+        })
+        .expect("writes");
+        assert_eq!(told, r#"{"t":"push_paired","desktop":"d1"}"#);
         let told = serde_json::to_string(&Out::Said {
             text: "Starting Tester.".to_owned(),
         })

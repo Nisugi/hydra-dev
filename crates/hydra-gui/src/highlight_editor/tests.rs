@@ -124,6 +124,18 @@ fn the_sentence_says_what_a_trigger_does() {
          writes \"[$1 attacks]\" in place of what it found, sets the flag fighting for 30 s \
          and sends \"target $1\" and \"attack $1\". Its commands come at most once every 3 s."
     );
+    let whisper = Rule {
+        text: Some("whispers to you".to_owned()),
+        push: Some(Say::Line(true)),
+        ..Rule::default()
+    };
+    assert!(
+        Draft::of("whisper", &whisper)
+            .sentence()
+            .ends_with("pushes the line to your phone. Its push comes at most once every 3 s."),
+        "{}",
+        Draft::of("whisper", &whisper).sentence()
+    );
     let stun = Rule {
         regex: Some(r"stunned(?: for (\d+) rounds)?".to_owned()),
         timer: Some("stun".to_owned()),

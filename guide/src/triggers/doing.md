@@ -33,6 +33,10 @@ How the trigger gets your attention.
   seconds: *The line*, or *These words* of your own.
 - **Notification**: a notification from your computer, as other programs
   send: the line, or your own words.
+- **Push to phone**: a banner on each phone paired with Hydra in the
+  HydraFE app, even with the app closed: the line, or your own words.
+  Tapping it opens HydraFE on that character. `.push` lists the phones,
+  `.push test` sends one to try it, and `.push forget <name>` stops one.
 - **Speech**: your computer's voice reads the line, or your own words.
 - **Rumble**: the game controller rumbles: `short`, `long`, `double`, or
   a pattern of your own from the controller's file.
@@ -97,7 +101,7 @@ reads it as it reads the game's own. Set and clear it as you would a flag.
 ## Cooldown
 
 Under the sections, when the trigger has something to hold back:
-**Cooldown** is how long before its sound, banner, notification, speech,
+**Cooldown** is how long before its sound, banner, notification, push, speech,
 rumble, picture, timer and commands come again. 3 seconds unless you
 change it. A line the trigger finds while it cools down is still
 coloured, hidden, rewritten and moved, and its flag and status are still

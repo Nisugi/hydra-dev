@@ -192,6 +192,7 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
                 sound: Some("ding.wav".to_owned()),
                 alert: Some(Say::Line(true)),
                 notify: Some(Say::Words("look!".to_owned())),
+                push: Some(Say::Line(true)),
                 ..rule("erratically")
             },
         ),
@@ -225,6 +226,7 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
             volume: None,
             alert: Some("The kobold is moving too erratically for that.".to_owned()),
             notify: Some("look!".to_owned()),
+            push: Some("The kobold is moving too erratically for that.".to_owned()),
             speak: None,
             rumble: None,
             picture: None,

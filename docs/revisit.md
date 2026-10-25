@@ -447,6 +447,11 @@ heading held in it, not over rooms alone. Open with it:
 
 ## Smaller findings not yet taken up
 
+- **`hydra-web`'s socket tests time out now and then**: a different test each
+  run (`a_paired_page_plays_the_character_from_the_hub`,
+  `the_phones_own_are_kept_on_the_computer_and_read_back`), about one run in
+  four, on the committed code too. A 10 s wait ran out while the machine was
+  busy building. Not yet looked into.
 - **A session's handle held after it ends.** Something keeps a clone of a
   character's `SessionHandle` once its session is over -- the board's seat,
   a window, the page, or a task such as `.every` or a walk -- and with it
@@ -501,8 +506,12 @@ what the review said, to be confirmed first:
 - **The push relay** (`hydra-push`): tested against an Apple double, never
   against Apple. It's not on the VPS yet, since it needs the APNs key and
   HydraFE's push entitlement first ([push-relay.md](push-relay.md)). Nothing
-  sends to it until the app's side, pairing and the trigger action are
-  built (N2-N4 of the push plan).
+  sends to it until the app's side is built (N2 of the push plan).
+- **Push to phone, the desktop's side** (`hydra-board::push`, the page's
+  `push_pair` / `push_forget`, a trigger's *Push to phone*, `.push`):
+  sealing, pairing and the trigger row are tested. Sending is not tested
+  against a relay, and nothing pairs until HydraFE asks (N2). The tap that
+  opens a character is N5.
 - **Hydra updating itself** (`hydra-update`, `hydra/src/update.rs`, the
   hub's update line, the tray's entry, `Table::resume`): tested against a
   recorded listing, a test key and a running program, but not yet against

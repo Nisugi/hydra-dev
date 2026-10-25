@@ -22,6 +22,7 @@ pub mod macros;
 pub mod merchants;
 pub mod own;
 pub mod pad;
+pub mod push;
 pub mod seat;
 pub mod sessions;
 pub mod store;

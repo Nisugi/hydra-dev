@@ -30,6 +30,7 @@ mod lookout_command;
 mod macro_command;
 mod note_command;
 pub mod pages;
+mod push_command;
 mod quick_command;
 pub mod relay;
 pub mod reward_claim;

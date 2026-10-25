@@ -115,6 +115,13 @@ impl Draft {
             "sends the line as a notification",
             |words| format!("sends the notification \"{words}\""),
         ));
+        let (says, words) = &self.push;
+        does.extend(said(
+            *says,
+            words,
+            "pushes the line to your phone",
+            |words| format!("pushes \"{words}\" to your phone"),
+        ));
         let (says, words) = &self.speak;
         does.extend(said(*says, words, "reads the line aloud", |words| {
             format!("says \"{words}\" aloud")
@@ -190,6 +197,7 @@ impl Draft {
             (!self.sound.trim().is_empty(), "sound"),
             (self.alert.0 != Says::Nothing, "banner"),
             (self.notify.0 != Says::Nothing, "notification"),
+            (self.push.0 != Says::Nothing, "push"),
             (self.speak.0 != Says::Nothing, "speech"),
             (!self.rumble.trim().is_empty(), "rumble"),
             (!self.picture.trim().is_empty(), "picture"),

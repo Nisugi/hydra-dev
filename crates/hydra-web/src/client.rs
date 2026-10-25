@@ -851,6 +851,7 @@ impl Page {
             In::HighlightsMerge { text } => self.highlights_merge(text),
             In::PhoneGet { kind } => self.phone(&kind),
             In::PhonePut { kind, text } => self.phone_put(&kind, &text),
+            asked @ (In::PushPair { .. } | In::PushForget { .. }) => self.push_asked(asked),
             asked @ (In::Inventory { .. }
             | In::Tasks { .. }
             | In::Notes { .. }
@@ -1077,6 +1078,50 @@ impl Page {
         };
         self.out.push(Out::Said { text: said });
         self.phone(kind);
+    }
+
+    /// The app pairing this phone for push to phone, or forgetting it.
+    fn push_asked(&mut self, asked: In) {
+        let text = match asked {
+            In::PushPair {
+                device,
+                sandbox,
+                name,
+                key,
+            } => {
+                self.push_pair(hydra_board::push::Phone {
+                    name,
+                    device,
+                    sandbox,
+                    key,
+                    added: 0,
+                });
+                return;
+            }
+            In::PushForget { device } => {
+                match hydra_board::push::forget(&self.server.data, &device) {
+                    Ok(true) => "Push: this phone gets no more pushes.".to_owned(),
+                    Ok(false) => "Push: this phone was not paired for push.".to_owned(),
+                    Err(why) => why,
+                }
+            }
+            _ => return,
+        };
+        self.out.push(Out::Said { text });
+    }
+
+    /// `phone` paired for push to phone; the app told this desktop's id.
+    fn push_pair(&mut self, phone: hydra_board::push::Phone) {
+        let name = phone.name.clone();
+        match hydra_board::push::pair(&self.server.data, phone) {
+            Ok(desktop) => {
+                self.out.push(Out::PushPaired { desktop });
+                self.out.push(Out::Said {
+                    text: format!("Push: {name} is paired; a trigger set to push reaches it."),
+                });
+            }
+            Err(text) => self.out.push(Out::Said { text }),
+        }
     }
 
     /// The highlights file as this computer keeps it, said.

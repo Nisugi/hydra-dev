@@ -51,6 +51,9 @@ pub struct Form {
     pub alert: Option<String>,
     /// A notification, as `alert`.
     pub notify: Option<String>,
+    /// A banner on each phone paired for push, as `alert`.
+    #[serde(default)]
+    pub push: Option<String>,
     /// Game commands sent, lines apart by `\r`; empty, none.
     pub send: String,
     /// What must hold of the character for it to act; none, nothing.
@@ -164,6 +167,7 @@ impl Form {
             sound: rule.sound.clone().unwrap_or_default(),
             alert: said(rule.alert.as_ref()),
             notify: said(rule.notify.as_ref()),
+            push: said(rule.push.as_ref()),
             send: rule.send.clone().unwrap_or_default(),
             when: rule.when.clone(),
             rearm: rule.rearm,
@@ -218,6 +222,7 @@ impl Form {
         rule.sound = given(&self.sound);
         rule.alert = say(self.alert.as_deref());
         rule.notify = say(self.notify.as_deref());
+        rule.push = say(self.push.as_deref());
         // A send written here is the one approved: the player wrote it.
         let send = (!self.send.trim().is_empty()).then(|| self.send.clone());
         if send != rule.send {

@@ -61,6 +61,7 @@ pub(crate) fn heard(seat: &Seat, said: &EbonGateMerchant, highlights: &Highlight
                 sound: None,
                 volume: None,
                 notify: Some(words.clone()),
+                push: None,
                 speak: None,
                 rumble: None,
             },

@@ -203,6 +203,8 @@ pub(crate) struct Draft {
     picture: String,
     alert: (Says, String),
     notify: (Says, String),
+    /// The banner on each phone paired for push.
+    push: (Says, String),
     /// What is spoken aloud.
     speak: (Says, String),
     cooldown: f64,
@@ -281,6 +283,7 @@ impl Draft {
             picture: rule.picture.clone().unwrap_or_default(),
             alert: Says::of(rule.alert.as_ref()),
             notify: Says::of(rule.notify.as_ref()),
+            push: Says::of(rule.push.as_ref()),
             speak: Says::of(rule.speak.as_ref()),
             cooldown: rule.cooldown.unwrap_or(COOLDOWN),
             characters: rule.characters.join(", "),
@@ -340,6 +343,7 @@ impl Draft {
             picture: written(&self.picture),
             alert: self.alert.0.say(&self.alert.1),
             notify: self.notify.0.say(&self.notify.1),
+            push: self.push.0.say(&self.push.1),
             speak: self.speak.0.say(&self.speak.1),
             cooldown: ((self.cooldown - COOLDOWN).abs() > f64::EPSILON).then_some(self.cooldown),
             characters: self
@@ -556,6 +560,7 @@ impl Draft {
                 put(!sound.is_empty(), format!("{sound}{volume}"));
                 put(self.alert.0 != Says::Nothing, "banner".to_owned());
                 put(self.notify.0 != Says::Nothing, "notification".to_owned());
+                put(self.push.0 != Says::Nothing, "push to phone".to_owned());
                 put(self.speak.0 != Says::Nothing, "speech".to_owned());
                 let rumble = self.rumble.trim();
                 put(!rumble.is_empty(), format!("rumble {rumble}"));
@@ -758,6 +763,7 @@ impl Draft {
         for (label, id, (says, words)) in [
             ("Banner", "highlight-alert", &mut self.alert),
             ("Notification", "highlight-notify", &mut self.notify),
+            ("Push to phone", "highlight-push", &mut self.push),
             ("Speech", "highlight-speak", &mut self.speak),
         ] {
             ui.label(label);
@@ -977,6 +983,9 @@ fn done(response: &hydra_ui::highlight::Response) -> Vec<String> {
         }
         if let Some(notify) = &fired.notify {
             said.push(format!("Notification: {notify}"));
+        }
+        if let Some(push) = &fired.push {
+            said.push(format!("Push to phone: {push}"));
         }
         if let Some(speak) = &fired.speak {
             said.push(format!("Speech: {speak}"));

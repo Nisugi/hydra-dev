@@ -156,6 +156,9 @@ pub struct Rule {
     /// A notification from the computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<Say>,
+    /// A banner on each phone paired for push (HydraFE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<Say>,
     /// Words spoken aloud by the computer's voice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speak: Option<Say>,
@@ -245,6 +248,7 @@ impl Default for Rule {
             volume: None,
             alert: None,
             notify: None,
+            push: None,
             speak: None,
             rumble: None,
             picture: None,
@@ -404,6 +408,7 @@ fn does_more(rule: &Rule) -> bool {
         || rule.sound.is_some()
         || rule.alert.is_some()
         || rule.notify.is_some()
+        || rule.push.is_some()
         || rule.speak.is_some()
         || rule.rumble.is_some()
         || rule.picture.is_some()

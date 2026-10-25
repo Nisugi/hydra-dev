@@ -145,6 +145,7 @@ struct Built {
     volume: Option<u8>,
     alert: Option<super::Say>,
     notify: Option<super::Say>,
+    push: Option<super::Say>,
     speak: Option<super::Say>,
     rumble: Option<String>,
     /// The picture it places after the line it found.
@@ -204,6 +205,8 @@ pub struct Fired {
     pub alert: Option<String>,
     /// The notification it shows.
     pub notify: Option<String>,
+    /// The banner it puts on each phone paired for push.
+    pub push: Option<String>,
     /// The words it speaks aloud.
     pub speak: Option<String>,
     /// The controller's rumble it plays, by its pattern's name.
@@ -488,6 +491,7 @@ impl Matcher {
             volume: built.volume,
             alert: built.alert.as_ref().and_then(|say| say.of(&built.name)),
             notify: built.notify.as_ref().and_then(|say| say.of(&built.name)),
+            push: built.push.as_ref().and_then(|say| say.of(&built.name)),
             speak: built.speak.as_ref().and_then(|say| say.of(&built.name)),
             rumble: built.rumble.clone(),
             picture: built.picture.clone(),
@@ -588,6 +592,7 @@ impl Matcher {
                 volume: built.volume,
                 alert: built.alert.as_ref().and_then(|say| say.of(&text)),
                 notify: built.notify.as_ref().and_then(|say| say.of(&text)),
+                push: built.push.as_ref().and_then(|say| say.of(&text)),
                 speak: built.speak.as_ref().and_then(|say| say.of(&text)),
                 rumble: built.rumble.clone(),
                 picture: built.picture.clone(),
@@ -600,6 +605,7 @@ impl Matcher {
             if calls.sound.is_some()
                 || calls.alert.is_some()
                 || calls.notify.is_some()
+                || calls.push.is_some()
                 || calls.speak.is_some()
                 || calls.rumble.is_some()
                 || calls.picture.is_some()
@@ -661,6 +667,7 @@ impl Built {
             volume: None,
             alert: None,
             notify: None,
+            push: None,
             speak: None,
             rumble: None,
             picture: None,
@@ -767,6 +774,7 @@ fn alone_does(rule: &Rule) -> Result<(), String> {
         || rule.speak.is_some()
         || rule.alert.is_some()
         || rule.notify.is_some()
+        || rule.push.is_some()
         || rule.rumble.is_some()
         || rule.picture.is_some()
         || rule.timer.is_some()
@@ -1090,6 +1098,7 @@ fn build(name: &str, rule: &Rule, pool: bool) -> Result<Built, String> {
         volume: rule.volume,
         alert: rule.alert.clone(),
         notify: rule.notify.clone(),
+        push: rule.push.clone(),
         speak: rule.speak.clone(),
         rumble: rule
             .rumble

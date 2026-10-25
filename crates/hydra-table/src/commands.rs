@@ -130,6 +130,11 @@ pub const HELP: &[(&str, &[Entry])] = &[
                 "lines never seen before: a script check",
             ),
             (
+                "push help",
+                Some("push help"),
+                "triggers as banners on your phone",
+            ),
+            (
                 "sync help",
                 Some("sync help"),
                 "teach Hydra your character again",
@@ -256,6 +261,7 @@ pub fn install(
         crate::sync::family(handle.clone(), crate::account::data_dir()),
         crate::cstats_command::family(handle.clone(), roster_name.clone()),
         crate::lookout_command::family(handle.clone(), roster_name.clone()),
+        crate::push_command::family(handle.clone(), roster_name.clone()),
         stop(handle.clone(), roster_name.clone()),
     ];
     if SURVEY {

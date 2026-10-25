@@ -56,6 +56,9 @@ struct Shared {
     /// The calls made once for every character: each one's key, and until
     /// when another by it is let go of.
     once: Mutex<Vec<(Instant, String)>>,
+    /// The data folder, whose `push.json` says the phones a highlight's
+    /// push goes to: set as the highlights are first read.
+    data: OnceLock<PathBuf>,
 }
 
 impl Default for Shared {
@@ -70,6 +73,7 @@ impl Default for Shared {
             merchant_banners: AtomicBool::new(true),
             merchant_notices: AtomicBool::new(true),
             once: Mutex::default(),
+            data: OnceLock::new(),
         }
     }
 }
@@ -83,6 +87,13 @@ impl std::fmt::Debug for Highlights {
 }
 
 impl Highlights {
+    /// The data folder, for a highlight's push to phone; none before the
+    /// highlights are first read.
+    #[must_use]
+    pub fn data(&self) -> Option<&Path> {
+        self.0.data.get().map(PathBuf::as_path)
+    }
+
     /// Every character's feed builds its own from `file` at its next line.
     pub fn set(&self, file: HighlightFile) {
         *self.0.file.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(file);
@@ -282,6 +293,7 @@ impl Watched {
 /// ([`Watched::read_again`]). What to tell the player, as a read says it.
 #[must_use]
 pub fn load(dir: &Path, highlights: &Highlights) -> Option<String> {
+    let _ = highlights.0.data.set(dir.to_owned());
     set_read(HighlightFile::load(dir), highlights)
 }
 
@@ -397,6 +409,7 @@ mod tests {
             sound: None,
             volume: None,
             notify: Some("Open!".to_owned()),
+            push: None,
             speak: None,
             rumble: None,
         };

@@ -23,6 +23,7 @@ const NEW = {
   sound: "",
   alert: null,
   notify: null,
+  push: null,
   off: false,
 };
 
@@ -107,6 +108,7 @@ export class HighlightEditor {
     for (const [box, input] of [
       ["hl-alert-on", "hl-alert"],
       ["hl-notify-on", "hl-notify"],
+      ["hl-push-on", "hl-push"],
     ]) {
       $(box).addEventListener("change", () => {
         $(input).disabled = !$(box).checked;
@@ -282,6 +284,7 @@ export class HighlightEditor {
     for (const [key, box, input] of [
       ["alert", "hl-alert-on", "hl-alert"],
       ["notify", "hl-notify-on", "hl-notify"],
+      ["push", "hl-push-on", "hl-push"],
     ]) {
       $(box).checked = form[key] !== null;
       $(input).value = form[key] ?? "";
@@ -394,6 +397,7 @@ export class HighlightEditor {
       sound: $("hl-sound").value,
       alert: given("hl-alert-on", "hl-alert"),
       notify: given("hl-notify-on", "hl-notify"),
+      push: given("hl-push-on", "hl-push"),
       send: $("hl-send").value.replace(/\r?\n/g, "\r").replace(/\r+$/, ""),
       when: this.when.get(),
       rearm: number("hl-rearm"),

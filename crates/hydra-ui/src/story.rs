@@ -151,6 +151,8 @@ pub struct Call {
     pub volume: Option<u8>,
     /// What the notification says.
     pub notify: Option<String>,
+    /// What the banner on each phone paired for push says.
+    pub push: Option<String>,
     /// The words spoken aloud.
     pub speak: Option<String>,
     /// The controller's rumble, by its pattern's name.
@@ -580,6 +582,7 @@ impl Story {
             }
             if fired.sound.is_some()
                 || fired.notify.is_some()
+                || fired.push.is_some()
                 || fired.speak.is_some()
                 || fired.rumble.is_some()
             {
@@ -588,6 +591,7 @@ impl Story {
                     sound: fired.sound,
                     volume: fired.volume,
                     notify: fired.notify,
+                    push: fired.push,
                     speak: fired.speak,
                     rumble: fired.rumble,
                 });

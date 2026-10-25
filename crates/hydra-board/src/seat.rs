@@ -564,6 +564,24 @@ async fn triggered(handle: &SessionHandle, commands: Vec<String>) {
     }
 }
 
+/// A highlight's push to phone: `body`, sent to each phone paired in
+/// `data`, from a task of its own, never waited on.
+fn pushed(seat: &Seat, body: &str, data: &std::path::Path) {
+    let alert = crate::push::Alert {
+        title: seat.name.clone(),
+        body: body.to_owned(),
+        character: seat.name.clone(),
+        game: seat.game.clone(),
+        desktop: String::new(),
+    };
+    let data = data.to_owned();
+    tokio::spawn(async move {
+        for why in crate::push::send(&data, alert).await {
+            eprintln!("[hydra] push: {why}");
+        }
+    });
+}
+
 /// What `seat`'s story has called for since last asked, handed on: its
 /// commands to the game, its sounds and notices to the highlights' desk, its
 /// rumbles to the pad, and its timers to the character. While the
@@ -581,6 +599,9 @@ async fn delivered(seat: &Seat, handle: &SessionHandle, highlights: &Highlights,
     for call in calls.into_iter().filter(|_| !hushed) {
         if let Some(rumble) = &call.rumble {
             seat.rumble(rumble, wake);
+        }
+        if let (Some(body), Some(data)) = (&call.push, highlights.data()) {
+            pushed(seat, body, data);
         }
         highlights.call(&seat.name, call);
     }
