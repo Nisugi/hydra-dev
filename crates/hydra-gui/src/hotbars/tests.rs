@@ -354,6 +354,29 @@ fn a_sheet_is_named_in_the_manifest_and_the_rest_kept() {
     assert!(with_sheet("", "rogue", ("rogue.png", 64)).is_ok());
 }
 
+/// A sheet whose manifest does not read is refused before the image is
+/// copied: an icon of the same name already there is left as it was.
+#[test]
+fn a_refused_sheet_copies_no_image() {
+    let data = folder("icons-refused");
+    let icons = data.join(ICONS);
+    std::fs::create_dir_all(&icons).unwrap();
+    std::fs::write(icons.join(SHEETS), "sheets = [").unwrap();
+    std::fs::write(icons.join("rogue.png"), b"the icon already there").unwrap();
+    let source = data.join("elsewhere");
+    std::fs::create_dir_all(&source).unwrap();
+    let file = source.join("rogue.png");
+    image::RgbaImage::new(64, 32).save(&file).unwrap();
+    let mut hotbars = Hotbars::load(&data.join("layouts"), None, "Ashryn");
+    assert!(hotbars.copy_in(&file, Some(("rogue", 32))).is_err());
+    crate::store::flush();
+    assert_eq!(
+        std::fs::read(icons.join("rogue.png")).unwrap(),
+        b"the icon already there"
+    );
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 #[test]
 fn an_image_is_copied_into_the_icons_folder_and_a_sheet_named() {
     let data = folder("icons");

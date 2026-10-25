@@ -517,12 +517,10 @@ impl Hotbars {
             .map(|name| name.to_string_lossy().into_owned())
             .filter(|name| name.to_ascii_lowercase().ends_with(".png"))
             .ok_or("an icon is a PNG file")?;
-        let dir = self.icons_dir();
-        let into = dir.join(&name);
-        if file != into {
-            crate::store::copy(&dir, &into, file.to_owned());
-        }
-        Ok(match sheet {
+        // The manifest's change made, or refused, before the image is
+        // copied: a refusal copies nothing, so an icon of that name is
+        // never replaced by an import said not to be done.
+        let said = match sheet {
             Some((sheet, cell)) => {
                 let (named, path) = (sheet.to_owned(), name.clone());
                 self.change(Text::Sheets, move |now| {
@@ -531,7 +529,13 @@ impl Hotbars {
                 format!("{name} is the sheet {sheet}, in cells of {cell} px.")
             }
             None => format!("{name} is in the icons folder."),
-        })
+        };
+        let dir = self.icons_dir();
+        let into = dir.join(&name);
+        if file != into {
+            crate::store::copy(&dir, &into, file.to_owned());
+        }
+        Ok(said)
     }
 }
 
