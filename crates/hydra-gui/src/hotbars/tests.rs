@@ -289,7 +289,7 @@ hotkey = "x"
 fn a_bar_saved_replaces_its_own_and_keeps_the_rest_of_the_file() {
     let mut bar = HotbarFile::parse(COMBAT).unwrap().bars.remove(0);
     bar.rows = Some(2);
-    let text = with_bar(COMBAT, &bar, None).unwrap();
+    let text = with_bar(COMBAT, &bar, Some("combat")).unwrap();
     assert!(text.contains("# My bars."));
     let file = HotbarFile::parse(&text).unwrap();
     assert_eq!((file.bars.len(), file.bars[0].rows), (1, Some(2)));
@@ -307,6 +307,11 @@ fn a_bar_saved_replaces_its_own_and_keeps_the_rest_of_the_file() {
     let mut clash = travel.clone();
     clash.name = "combat".to_owned();
     assert!(with_bar(COMBAT, &clash, Some("travel")).is_err());
+    // A new bar named as one already there is refused, its buttons kept.
+    assert_eq!(
+        with_bar(COMBAT, &clash, None),
+        Err("There is a hotbar combat already.".to_owned())
+    );
     // Into an empty file.
     assert_eq!(
         bar_names(&HotbarFile::parse(&with_bar("", &travel, None).unwrap()).unwrap()),
@@ -330,7 +335,14 @@ fn a_bar_made_a_characters_own_leaves_every_characters_file() {
     assert!(hotbars.is_own("combat"));
     let every = std::fs::read_to_string(data.join(FILE)).unwrap();
     assert!(every.contains("# My bars.") && !every.contains("[[bars]]"));
+    // Moved back while every character's file has a bar of its name again:
+    // refused, not put over it.
+    let mut theirs = bar.clone();
+    theirs.rows = Some(3);
+    hotbars.save_bar(&theirs, false, None).unwrap();
+    assert!(hotbars.save_bar(&bar, false, Some(("combat", true))).is_err());
     hotbars.remove_bar("combat", true).unwrap();
+    hotbars.remove_bar("combat", false).unwrap();
     assert!(hotbars.file.bars.is_empty());
     let _ = std::fs::remove_dir_all(&data);
 }

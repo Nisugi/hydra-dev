@@ -610,7 +610,9 @@ pub(crate) fn with_bar(old: &str, bar: &Bar, replacing: Option<&str>) -> Result<
         bars.iter()
             .position(|one| one.get("name").and_then(Item::as_str) == Some(name))
     };
-    let at = named(replacing.unwrap_or(&bar.name));
+    // Only the bar it was takes its place: a new one (`replacing` none)
+    // never takes the place of a bar that has its name.
+    let at = replacing.and_then(named);
     if let Some(other) = named(&bar.name)
         && Some(other) != at
     {
