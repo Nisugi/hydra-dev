@@ -340,7 +340,11 @@ fn a_bar_made_a_characters_own_leaves_every_characters_file() {
     let mut theirs = bar.clone();
     theirs.rows = Some(3);
     hotbars.save_bar(&theirs, false, None).unwrap();
-    assert!(hotbars.save_bar(&bar, false, Some(("combat", true))).is_err());
+    assert!(
+        hotbars
+            .save_bar(&bar, false, Some(("combat", true)))
+            .is_err()
+    );
     hotbars.remove_bar("combat", true).unwrap();
     hotbars.remove_bar("combat", false).unwrap();
     assert!(hotbars.file.bars.is_empty());
