@@ -33,3 +33,45 @@ test("each request names the character it is for", async () => {
     ["GET", "GS3:Bob"],
   ]);
 });
+
+/** A store over a browser that will not keep anything: `why` is thrown on
+ * every write, as a full or forbidden storage does. */
+function refusing(asked, why, token = () => "paired") {
+  return createDesktopWorkspaceStore({
+    localStorage: {
+      getItem: () => null,
+      setItem: () => {
+        throw why;
+      },
+    },
+    fetchImpl: async (_endpoint, init) => {
+      asked.push([init.method, init.character, init.body]);
+      const ok = init.method === "PUT";
+      return { status: ok ? 200 : 404, ok, text: async () => "" };
+    },
+    token,
+  });
+}
+
+for (const [what, why] of [
+  ["unavailable", new DOMException("The operation is insecure.", "SecurityError")],
+  ["full", new DOMException("The quota has been exceeded.", "QuotaExceededError")],
+]) {
+  test(`a browser whose storage is ${what} still saves the workspace with Hydra`, async () => {
+    const asked = [];
+    const workspace = refusing(asked, why);
+    const layout = JSON.stringify({ version: 1, shown: "story" });
+    await workspace.write("GS3:Alice", layout);
+    assert.equal(asked.length, 1, "sent to Hydra");
+    assert.equal(asked[0][0], "PUT");
+    assert.deepEqual(JSON.parse(asked[0][2]).layout, JSON.parse(layout));
+    assert.deepEqual(JSON.parse(workspace.read("GS3:Alice")), JSON.parse(layout), "held in memory");
+  });
+}
+
+test("with neither the browser nor Hydra to keep it, a save is refused", async () => {
+  const asked = [];
+  const workspace = refusing(asked, new Error("full"), () => "");
+  await assert.rejects(workspace.write("GS3:Alice", JSON.stringify({ version: 1 })));
+  assert.equal(asked.length, 0);
+});

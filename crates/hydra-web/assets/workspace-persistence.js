@@ -14,6 +14,12 @@ const KEEPALIVE_MAX_BYTES = 48 * 1024;
  * `fetchImpl`: the page hands one that asks over its socket. Each names the
  * character it is for (`init.character`), so a save still waiting when the
  * page shows another character is kept as the first's.
+ *
+ * A browser that will not keep it -- no storage, storage full, a private
+ * window -- does not stop the save: the envelope is held in this page's
+ * memory instead, read before the browser's, and still sent to Hydra. Only
+ * with nowhere to keep it at all, neither the browser nor Hydra, is a save
+ * refused.
  */
 export function createDesktopWorkspaceStore({
   localStorage = null,
@@ -23,8 +29,11 @@ export function createDesktopWorkspaceStore({
   now = () => Date.now(),
 } = {}) {
   const saveChains = new Map();
+  // Envelopes the browser would not keep, by key: read before its storage.
+  const held = new Map();
 
   function localRead(key) {
+    if (held.has(key)) return held.get(key);
     if (!localStorage || typeof localStorage.getItem !== "function") return null;
     try {
       const value = localStorage.getItem(key);
@@ -105,8 +114,14 @@ export function createDesktopWorkspaceStore({
     return Math.max(timestamp, (storedRecord(character)?.revision || 0) + 1);
   }
 
+  /** Kept in the browser, or held in memory when it will not: whether the
+   * browser kept it. */
   function storeRecord(character, record) {
-    return localWrite(layoutStorageKey(character), record.localBody);
+    const key = layoutStorageKey(character);
+    held.delete(key);
+    if (localWrite(key, record.localBody)) return true;
+    held.set(key, record.localBody);
+    return false;
   }
 
   function authorization() {
@@ -213,12 +228,14 @@ export function createDesktopWorkspaceStore({
 
   function write(character, value) {
     const record = encodeEnvelope(String(value), nextRevision(character));
-    if (!storeRecord(character, record)) {
-      return Promise.reject(new Error("workspace layout could not be persisted"));
+    const kept = storeRecord(character, record);
+    const authorizationHeader = typeof fetchImpl === "function" ? authorization() : null;
+    if (!authorizationHeader) {
+      // Neither the browser nor Hydra keeps it: said, not lost quietly.
+      return kept
+        ? Promise.resolve()
+        : Promise.reject(new Error("workspace layout could not be persisted"));
     }
-    if (typeof fetchImpl !== "function") return Promise.resolve();
-    const authorizationHeader = authorization();
-    if (!authorizationHeader) return Promise.resolve();
 
     const key = layoutStorageKey(character);
     const previous = saveChains.get(key) || Promise.resolve();
