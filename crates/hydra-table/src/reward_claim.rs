@@ -17,7 +17,7 @@
 //!
 //! A refused login (a wrong password) is not tried again for hours, since
 //! trying again could lock the account; any other failure, in minutes, and
-//! a character the game hangs up on before it says is tried [`CLOSED_MOST`]
+//! a character the game hangs up on before it says is tried `CLOSED_MOST`
 //! times a day at most. Each login ends with `quit`, as a player leaves.
 
 use std::collections::HashMap;
