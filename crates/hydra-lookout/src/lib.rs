@@ -168,6 +168,9 @@ pub struct Lookout {
     saved: Instant,
     /// The file's size as last written.
     bytes: u64,
+    /// Its file was there and could not be read: it judges nothing and
+    /// writes nothing, so the set on disk is never lost.
+    unread: bool,
     /// How many snapshots of it have been taken: a write of an older one
     /// never goes over a newer.
     taken: u64,
@@ -263,6 +266,7 @@ impl Lookout {
             dirty: false,
             saved: Instant::now(),
             bytes: 0,
+            unread: false,
             taken: 0,
         };
         lookout.set(settings);
@@ -286,7 +290,13 @@ impl Lookout {
                 lookout.bytes = bytes;
             }
             Ok(None) => {}
-            Err(why) => {
+            Err(file::Unread::Held(why)) => {
+                // What the file holds is not known: the lookout stays quiet
+                // this session, and never writes over it.
+                lookout.unread = true;
+                eprintln!("[hydra] lookout: {why}; the lookout is off until Hydra starts again");
+            }
+            Err(file::Unread::Bad(why)) => {
                 let path = file::path(dir, game);
                 let aside = path.with_extension("bin.bad");
                 let _ = std::fs::rename(&path, &aside);
@@ -370,7 +380,7 @@ impl Lookout {
     /// is. Learned from unless `who` is not read; shown only when `quiet`
     /// is not set, as in the minute after a login.
     pub fn judge(&mut self, who: &str, line: &Line<'_>, now: f64, quiet: bool) -> Verdict {
-        if !self.reads(who) {
+        if self.unread || !self.reads(who) {
             return Verdict::Quiet;
         }
         let text = line.text.trim_end();
@@ -542,7 +552,7 @@ impl Lookout {
     /// Write it, on another thread, when it has changed and was last
     /// written [`SAVE_EVERY`] ago.
     pub fn save_now_and_then(&mut self) {
-        if !self.dirty || self.saved.elapsed() < SAVE_EVERY {
+        if self.unread || !self.dirty || self.saved.elapsed() < SAVE_EVERY {
             return;
         }
         let (path, bytes, taken) = self.snapshot();
@@ -567,6 +577,12 @@ impl Lookout {
     ///
     /// The file could not be written.
     pub fn write(&mut self) -> Result<(), String> {
+        if self.unread {
+            return Err(format!(
+                "{} could not be read, so it is not written over",
+                file::path(&self.dir, &self.game).display()
+            ));
+        }
         let (path, bytes, taken) = self.snapshot();
         write_newest(&path, &bytes, taken)?;
         self.dirty = false;

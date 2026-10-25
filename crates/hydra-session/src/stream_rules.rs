@@ -204,7 +204,11 @@ fn without_article(before: &str) -> &str {
     let Some(head) = before.strip_suffix(' ') else {
         return before;
     };
-    let from = head.rfind(char::is_whitespace).map_or(0, |at| at + 1);
+    let from = head
+        .char_indices()
+        .rev()
+        .find(|(_, c)| c.is_whitespace())
+        .map_or(0, |(at, c)| at + c.len_utf8());
     let word = &head[from..];
     if ["a", "an", "the", "some"]
         .iter()
@@ -805,6 +809,14 @@ copy = true
     /// name, the article before one with it, its numbers any number, its
     /// other words as they are, the whole line; from the line's stream, to
     /// the one asked.
+    /// The article before a name goes, whatever space comes before it: a
+    /// space of more than one byte is no place to cut the line.
+    #[test]
+    fn an_article_after_a_wide_space_goes_whole() {
+        assert_eq!(super::without_article("at\u{a0}a "), "at\u{a0}");
+        assert_eq!(super::without_article("at\u{a0}rest "), "at\u{a0}rest ");
+    }
+
     #[test]
     fn a_rule_made_from_a_line_takes_the_lines_like_it() {
         let text = "A grey warg howls at the 3 moons.";

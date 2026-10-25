@@ -16,7 +16,9 @@
 //! against a ledger that cannot be written.
 //!
 //! A refused login (a wrong password) is not tried again for hours, since
-//! trying again could lock the account; any other failure, in minutes.
+//! trying again could lock the account; any other failure, in minutes, and
+//! a character the game hangs up on before it says is tried [`CLOSED_MOST`]
+//! times a day at most. Each login ends with `quit`, as a player leaves.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -43,6 +45,13 @@ const RETRY_AFTER: Duration = Duration::from_mins(5);
 /// How long before a refused login is tried again.
 const REFUSED_FOR: Duration = Duration::from_hours(6);
 
+/// How many times a day a character the game hangs up on is tried.
+const CLOSED_MOST: u32 = 3;
+
+/// A character the game hung up on, by its key: the day (Eastern), and how
+/// many times that day.
+type Closed = HashMap<String, (String, u32)>;
+
 /// Look at `sessions` for as long as the runtime runs, and claim the login
 /// reward where the rules allow. `data` is the data folder.
 pub async fn run(sessions: Sessions, data: PathBuf) {
@@ -52,6 +61,7 @@ pub async fn run(sessions: Sessions, data: PathBuf) {
     let mut settled: HashMap<String, String> = HashMap::new();
     // A character tried and not yet to be tried again.
     let mut waiting: HashMap<String, Instant> = HashMap::new();
+    let mut closed = Closed::new();
     let mut told = String::new();
     let mut looks = tokio::time::interval(LOOK_EVERY);
     loop {
@@ -80,7 +90,13 @@ pub async fn run(sessions: Sessions, data: PathBuf) {
         if !schedule::may_claim(set_at, eastern::now(), started, idle) {
             continue;
         }
-        claim_all(&data, &settings, &sessions, &mut settled, &mut waiting).await;
+        claim_all(
+            &data,
+            &settings,
+            &sessions,
+            (&mut settled, &mut waiting, &mut closed),
+        )
+        .await;
     }
 }
 
@@ -120,8 +136,11 @@ async fn claim_all(
     data: &Path,
     settings: &Settings,
     sessions: &Sessions,
-    settled: &mut HashMap<String, String>,
-    waiting: &mut HashMap<String, Instant>,
+    (settled, waiting, closed): (
+        &mut HashMap<String, String>,
+        &mut HashMap<String, Instant>,
+        &mut Closed,
+    ),
 ) {
     let Some((ledger, writer)) = crate::ledger::open() else {
         return;
@@ -177,8 +196,22 @@ async fn claim_all(
                 settled.insert(key(&character), day);
             }
             Ok(Outcome::Closed) => {
-                eprintln!("[rewards] {name}: the game closed the connection");
-                waiting.insert(key(&character), Instant::now() + RETRY_AFTER);
+                let tries = closed
+                    .entry(key(&character))
+                    .or_insert_with(|| (day.clone(), 0));
+                if tries.0 != day {
+                    *tries = (day.clone(), 0);
+                }
+                tries.1 += 1;
+                if tries.1 >= CLOSED_MOST {
+                    eprintln!(
+                        "[rewards] {name}: the game closed the connection {CLOSED_MOST} times today;                          not tried again until tomorrow"
+                    );
+                    settled.insert(key(&character), day);
+                } else {
+                    eprintln!("[rewards] {name}: the game closed the connection");
+                    waiting.insert(key(&character), Instant::now() + RETRY_AFTER);
+                }
             }
             Err((why, refused)) => {
                 eprintln!("[rewards] {name}: {why}");
@@ -228,6 +261,9 @@ async fn claim_one(
         .await
         .map_err(|e| (format!("{}: {}", e.stage, e.detail), false))?;
     let outcome = claim::read(&mut game, claim::GRACE, claim::DEADLINE).await;
+    if !matches!(outcome, Ok(Outcome::Closed)) {
+        claim::quit(&mut game, claim::QUIT_WAIT).await;
+    }
     let _ = game.shutdown().await;
     let outcome = outcome.map_err(|e| (e.to_string(), false))?;
     if let Some(instance) = hydra_net::instance(&character.game_code) {

@@ -23,6 +23,35 @@ pub const GRACE: Duration = Duration::from_secs(3);
 /// How long the whole read may take.
 pub const DEADLINE: Duration = Duration::from_mins(1);
 
+/// How long the game has to close the connection after `quit`.
+pub const QUIT_WAIT: Duration = Duration::from_secs(5);
+
+/// Leave the game as a player does: `quit` sent, and the game's lines read
+/// until it closes the connection or `within` passes. A connection only
+/// dropped leaves the character standing in the game for a while, wherever
+/// it last was. Whether the game closed it.
+pub async fn quit<S: ByteSource>(source: &mut S, within: Duration) -> bool {
+    if source
+        .write_all(
+            b"quit
+",
+        )
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 4096];
+    let until = Instant::now() + within;
+    loop {
+        match tokio::time::timeout_at(until, source.read(&mut buf)).await {
+            Ok(Ok(0) | Err(_)) => return true,
+            Ok(Ok(_)) => {}
+            Err(_) => return false,
+        }
+    }
+}
+
 /// What the login yielded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -125,6 +154,49 @@ mod tests {
     const THANKS: &[u8] = b"Thank you for logging into GemStone IV!\n";
     const REWARD: &[u8] = b"You have earned the following reward: 500 fame!\n";
     const PROMPT: &[u8] = b"<prompt time=\"100\">&gt;</prompt>\n";
+
+    /// What was written to a game, for `quit`.
+    struct Quitting {
+        wrote: Vec<u8>,
+        hang_up: bool,
+    }
+
+    impl ByteSource for Quitting {
+        async fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            if self.hang_up && !self.wrote.is_empty() {
+                return Ok(0);
+            }
+            std::future::pending().await
+        }
+
+        async fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+            self.wrote.extend_from_slice(bytes);
+            Ok(())
+        }
+
+        async fn shutdown(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_claim_quits_and_waits_for_the_game_to_close() {
+        let mut game = Quitting {
+            wrote: Vec::new(),
+            hang_up: true,
+        };
+        assert!(quit(&mut game, QUIT_WAIT).await);
+        assert_eq!(
+            game.wrote,
+            b"quit
+"
+        );
+        let mut deaf = Quitting {
+            wrote: Vec::new(),
+            hang_up: false,
+        };
+        assert!(!quit(&mut deaf, QUIT_WAIT).await, "given up on in time");
+    }
 
     #[tokio::test(start_paused = true)]
     async fn the_reward_before_the_prompt_is_claimed() {

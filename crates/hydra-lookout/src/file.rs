@@ -73,18 +73,30 @@ fn length(count: usize) -> u32 {
 /// file's size.
 pub type Read = (HashSet<u64>, HashMap<u64, Learning>, u64);
 
+/// Why [`read`] gave no set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// The file could not be read just now -- held open by another program,
+    /// say. What it holds may be whole, so it is never written over.
+    Held(String),
+    /// The file was read and is not one this writes.
+    Bad(String),
+}
+
 /// The set the file at `path` holds; `None` when there is no file.
 ///
 /// # Errors
 ///
 /// The file could not be read, or is not one this writes.
-pub fn read(path: &Path) -> Result<Option<Read>, String> {
+pub fn read(path: &Path) -> Result<Option<Read>, Unread> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("{}: {e}", path.display())),
+        Err(e) => return Err(Unread::Held(format!("{}: {e}", path.display()))),
     };
-    decode(&bytes).map(|(learned, learning)| Some((learned, learning, bytes.len() as u64)))
+    decode(&bytes)
+        .map(|(learned, learning)| Some((learned, learning, bytes.len() as u64)))
+        .map_err(Unread::Bad)
 }
 
 /// `bytes`, as [`encode`] wrote them.

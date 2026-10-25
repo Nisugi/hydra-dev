@@ -343,16 +343,14 @@ async fn relay(
     let (typed_in, unwritten) = feed(stdin, TYPED_LINES, quit.clone());
     let mut lines = read_lines(reader);
     let (mut lines_open, mut typing_open) = (true, true);
-    // What is typed waits until Lich knows the character, or a while.
-    let mut named = named;
-    let mut knows = *named.borrow();
-    let named_by = tokio::time::Instant::now() + NAMED_DEADLINE;
+    let mut waits = Waits::new(named);
     let ended = loop {
+        waits.hand_held(&typed_in, door);
         tokio::select! {
-            changed = named.changed(), if !knows => {
-                knows = changed.is_err() || *named.borrow();
+            changed = waits.named.changed(), if !waits.knows => {
+                waits.knows = changed.is_err() || *waits.named.borrow();
             }
-            () = tokio::time::sleep_until(named_by), if !knows => knows = true,
+            () = tokio::time::sleep_until(waits.by), if !waits.knows => waits.knows = true,
             chunk = wire.next() => {
                 let Some(chunk) = chunk else {
                     let ended = if wire.fell_behind() { Ended::FellBehind } else { Ended::SessionGone };
@@ -367,8 +365,8 @@ async fn relay(
                 Some(line) => pass_on(door, &line).await,
                 None => lines_open = false,
             },
-            typed = typing.next(), if typing_open && knows => match typed {
-                Some(line) => hand_typed(&typed_in, door, &line),
+            typed = typing.next(), if typing_open => match typed {
+                Some(line) => waits.typed(&typed_in, door, line),
                 None => typing_open = false,
             },
             status = child.wait() => break exited(status, &mut errors).await,
@@ -384,6 +382,51 @@ async fn relay(
         }));
     }
     ended
+}
+
+/// What is typed for Lich waits until Lich knows the character, or
+/// [`NAMED_DEADLINE`]: held, in order, the player told once that it waits.
+struct Waits {
+    named: watch::Receiver<bool>,
+    knows: bool,
+    by: tokio::time::Instant,
+    held: Vec<String>,
+}
+
+impl Waits {
+    fn new(named: watch::Receiver<bool>) -> Self {
+        let knows = *named.borrow();
+        Self {
+            knows,
+            named,
+            by: tokio::time::Instant::now() + NAMED_DEADLINE,
+            held: Vec::new(),
+        }
+    }
+
+    /// `line` typed: handed now if Lich knows the character, else held.
+    fn typed(&mut self, typed_in: &mpsc::Sender<Vec<u8>>, door: &LichDoor, line: String) {
+        if self.knows {
+            hand_typed(typed_in, door, &line);
+            return;
+        }
+        if self.held.is_empty() {
+            door.say(Notice::line(
+                NoticeKind::Info,
+                "Lich is still logging in; what you typed follows once it knows the character.",
+            ));
+        }
+        self.held.push(line);
+    }
+
+    /// What was held, handed once Lich knows the character.
+    fn hand_held(&mut self, typed_in: &mpsc::Sender<Vec<u8>>, door: &LichDoor) {
+        if self.knows {
+            for line in self.held.drain(..) {
+                hand_typed(typed_in, door, &line);
+            }
+        }
+    }
 }
 
 /// Hand `line`, typed for Lich, to its standard input through `typed_in`;
@@ -675,6 +718,10 @@ async fn reap(mut child: Child, within: Duration) {
 #[cfg(test)]
 mod tests {
     use super::{Named, accept_keyed, feed, shared_symbol};
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::mpsc::error::TrySendError;
+    use tokio_util::sync::CancellationToken;
 
     /// Lich's naming line is found whole, and split across two reads.
     #[test]
@@ -686,10 +733,6 @@ mod tests {
         assert!(!split.read(b"Welcome.\n<a"));
         assert!(split.read(b"pp char=\"Nisugi\"/>"));
     }
-    use tokio::io::AsyncWriteExt;
-    use tokio::net::{TcpListener, TcpStream};
-    use tokio::sync::mpsc::error::TrySendError;
-    use tokio_util::sync::CancellationToken;
 
     /// A reader that never reads: the feed's queue fills, so the relay sees
     /// it, and the write it is stuck in ends with `quit`.

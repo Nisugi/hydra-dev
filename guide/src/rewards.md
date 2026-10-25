@@ -47,10 +47,13 @@ It is careful about when:
   in or the game's day turns.
 - Only for a character whose reward for today is not already in.
 
-Hydra cannot see a character played in another program, such as Wrayth,
-when Hydra is not running. A scheduled login can still reach such a
-character. Choose a time you are not playing, or list the character under
-**Never log in for**.
+Hydra cannot see a character played in another program, such as Wrayth.
+A scheduled login on the same account can log that character out. Choose a
+time you are not playing, or list the character under **Never log in for**.
+
+Each login ends with `quit`, as you would leave, so the character is not left
+standing in the game. A character the game hangs up on before it says is
+tried three times a day at most.
 
 A login the game refuses, a wrong password, is not tried again for hours, so
 a bad password cannot lock the account.

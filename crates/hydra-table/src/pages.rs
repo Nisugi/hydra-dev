@@ -181,7 +181,7 @@ fn rewards_page(dir: &Path) -> Page {
         row(
             "claim",
             "Claim the login reward",
-            "Log in for the game's daily login reward for a character that has not had it, at the              time below. Hydra logs in only when it is running: at that time, or, if it was started              after it, once nothing has been connected through it for ten minutes. An account with              a character connected through Hydra is left alone, and tried again until the game's              day (midnight Eastern) turns. Every character on the roster whose account has a kept              password is claimed for.",
+            "Log in for the game's daily login reward for a character that has not had it, at the              time below. Hydra logs in only when it is running: at that time, or, if it was started              after it, once nothing has been connected through it for ten minutes. An account with              a character connected through Hydra is left alone, and tried again until the game's              day (midnight Eastern) turns. Every character on the roster whose account has a kept              password is claimed for. A character played in another program on the same account              is not seen: choose a time you are not playing, or list it below.",
             RowKind::Toggle,
             Value::On(login),
             login,
