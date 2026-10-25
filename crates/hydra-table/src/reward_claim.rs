@@ -90,13 +90,7 @@ pub async fn run(sessions: Sessions, data: PathBuf) {
         if !schedule::may_claim(set_at, eastern::now(), started, idle) {
             continue;
         }
-        claim_all(
-            &data,
-            &settings,
-            &sessions,
-            (&mut settled, &mut waiting, &mut closed),
-        )
-        .await;
+        claim_all(&data, &sessions, (&mut settled, &mut waiting, &mut closed)).await;
     }
 }
 
@@ -130,11 +124,21 @@ fn key(character: &Character) -> String {
     format!("{}:{}", character.game_code, character.name).to_ascii_lowercase()
 }
 
+/// The settings a claim is made by now: `rewards.toml` read again, so the
+/// player turning claiming off, or skipping a character, while a run goes
+/// on is heeded at the next login. `None` when claiming is off, or the file
+/// does not read.
+fn current(data: &Path) -> Option<Settings> {
+    Settings::read(data)
+        .ok()
+        .flatten()
+        .filter(|settings| settings.minute.is_some())
+}
+
 /// Claim for every character the rules allow, one after another, until none
-/// is left to claim for now.
+/// is left to claim for now, or the player turns claiming off.
 async fn claim_all(
     data: &Path,
-    settings: &Settings,
     sessions: &Sessions,
     (settled, waiting, closed): (
         &mut HashMap<String, String>,
@@ -159,12 +163,15 @@ async fn claim_all(
         })
         .collect();
     loop {
+        let Some(settings) = current(data) else {
+            return;
+        };
         let day = eastern::format(eastern::date(eastern::now()));
         let busy = busy_accounts(sessions, &entries);
         let Ok(reader) = ledger.reader() else {
             return;
         };
-        let chosen = schedule::next(&characters, settings, &busy, |c| {
+        let chosen = schedule::next(&characters, &settings, &busy, |c| {
             let Some(instance) = hydra_net::instance(&c.game_code) else {
                 return true;
             };
@@ -278,4 +285,32 @@ async fn claim_one(
         }
     }
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each login reads the settings again: claiming turned off stops the
+    /// run, and a character skipped since it began is skipped.
+    #[test]
+    fn each_login_heeds_the_settings_as_they_are_now() {
+        let data = std::env::temp_dir().join(format!("hydra-claim-current-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).expect("the folder");
+        let file = data.join(hydra_rewards::schedule::FILE);
+        assert!(current(&data).is_none(), "no file, no claim");
+        std::fs::write(&file, "time = \"19:05\"\n").expect("written");
+        assert!(current(&data).is_some_and(|settings| settings.skip.is_empty()));
+        std::fs::write(&file, "time = \"19:05\"\nskip = [\"Nerten\"]\n").expect("written");
+        assert_eq!(
+            current(&data).map(|settings| settings.skip),
+            Some(vec!["Nerten".to_owned()])
+        );
+        std::fs::write(&file, "store = true\n").expect("written");
+        assert!(current(&data).is_none(), "the login reward turned off");
+        std::fs::write(&file, "time = [").expect("written");
+        assert!(current(&data).is_none(), "a file that does not read");
+        let _ = std::fs::remove_dir_all(&data);
+    }
 }

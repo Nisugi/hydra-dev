@@ -374,14 +374,22 @@ async fn relay(
         }
     };
     quit.cancel();
-    if let Ok(left) = unwritten.await {
-        unsent.extend(left.iter().map(|line| {
+    let left = unwritten.await.unwrap_or_default();
+    unsent.extend(never_given(std::mem::take(&mut waits.held), &left));
+    ended
+}
+
+/// What was typed for Lich and never given to it, in the order it was
+/// typed: what waited for Lich to know the character, then what waited to
+/// be written to it.
+fn never_given(held: Vec<String>, unwritten: &[Vec<u8>]) -> Vec<String> {
+    held.into_iter()
+        .chain(unwritten.iter().map(|line| {
             String::from_utf8_lossy(line)
                 .trim_end_matches(['\r', '\n'])
                 .to_owned()
-        }));
-    }
-    ended
+        }))
+        .collect()
 }
 
 /// What is typed for Lich waits until Lich knows the character, or
@@ -717,11 +725,22 @@ async fn reap(mut child: Child, within: Duration) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Named, accept_keyed, feed, shared_symbol};
+    use super::{Named, accept_keyed, feed, never_given, shared_symbol};
     use tokio::io::AsyncWriteExt;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::mpsc::error::TrySendError;
     use tokio_util::sync::CancellationToken;
+
+    /// What waited for Lich to know the character is said as never given,
+    /// before what waited to be written, as it was typed.
+    #[test]
+    fn lines_held_for_lich_are_said_as_never_given() {
+        let said = never_given(
+            vec![";eherbs".to_owned(), ";go2 bank".to_owned()],
+            &[b";later\n".to_vec()],
+        );
+        assert_eq!(said, [";eherbs", ";go2 bank", ";later"]);
+    }
 
     /// Lich's naming line is found whole, and split across two reads.
     #[test]
