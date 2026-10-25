@@ -35,7 +35,8 @@ How the trigger gets your attention.
   send: the line, or your own words.
 - **Push to phone**: a banner on each phone paired with Hydra in the
   HydraFE app, even with the app closed: the line, or your own words.
-  Tapping it opens HydraFE on that character. `.push` lists the phones,
+  Tapping it opens HydraFE on that character ([Push to phone](../push.md)).
+  `.push` lists the phones,
   `.push test` sends one to try it, and `.push forget <name>` stops one.
 - **Speech**: your computer's voice reads the line, or your own words.
 - **Rumble**: the game controller rumbles: `short`, `long`, `double`, or

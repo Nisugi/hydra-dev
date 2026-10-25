@@ -503,15 +503,6 @@ what the review said, to be confirmed first:
 
 ## Built, not yet run live
 
-- **The push relay** (`hydra-push`): tested against an Apple double, never
-  against Apple. It's not on the VPS yet, since it needs the APNs key and
-  HydraFE's push entitlement first ([push-relay.md](push-relay.md)). Nothing
-  sends to it until the app's side is built (N2 of the push plan).
-- **Push to phone, the desktop's side** (`hydra-board::push`, the page's
-  `push_pair` / `push_forget`, a trigger's *Push to phone*, `.push`):
-  sealing, pairing and the trigger row are tested. Sending is not tested
-  against a relay, and nothing pairs until HydraFE asks (N2). The tap that
-  opens a character is N5.
 - **Hydra updating itself** (`hydra-update`, `hydra/src/update.rs`, the
   hub's update line, the tray's entry, `Table::resume`): tested against a
   recorded listing, a test key and a running program, but not yet against
