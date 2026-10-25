@@ -155,14 +155,24 @@ fn key_of(key: &str) -> Option<[u8; 32]> {
     STANDARD.decode(key).ok()?.try_into().ok()
 }
 
+/// A phone's pairing taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Paired {
+    /// This desktop's id, for the phone to keep.
+    pub desktop: String,
+    /// It was not paired just so before: a new phone, a new token, or a
+    /// new name. A page pairs each time it connects, so only this is said.
+    pub fresh: bool,
+}
+
 /// `phone` paired for push in `data`, in place of any with its device token
-/// or name: this desktop's id, for the phone to keep.
+/// or its key -- the same phone, its token changed, or a key made again.
 ///
 /// # Errors
 ///
 /// It is not a phone's pairing, too many are paired, or the file could not
 /// be written.
-pub fn pair(data: &Path, mut phone: Phone) -> Result<String, String> {
+pub fn pair(data: &Path, mut phone: Phone) -> Result<Paired, String> {
     if let Some(why) = refused(&phone) {
         return Err(format!("Push: not paired: {why}."));
     }
@@ -173,13 +183,27 @@ pub fn pair(data: &Path, mut phone: Phone) -> Result<String, String> {
         if kept.desktop.is_empty() {
             kept.desktop = desktop;
         }
+        let same = |kept: &Phone| {
+            kept.device == phone.device && kept.key == phone.key && kept.name == phone.name
+        };
+        if let Some(at) = kept.phones.iter().position(same) {
+            phone.added = kept.phones[at].added;
+            kept.phones[at] = phone;
+            return Ok(Paired {
+                desktop: kept.desktop.clone(),
+                fresh: false,
+            });
+        }
         kept.phones
-            .retain(|kept| kept.device != phone.device && kept.name != phone.name);
+            .retain(|kept| kept.device != phone.device && kept.key != phone.key);
         if kept.phones.len() >= PHONES_MOST {
             return Err(format!("Push: {PHONES_MOST} phones are paired already."));
         }
         kept.phones.push(phone);
-        Ok(kept.desktop.clone())
+        Ok(Paired {
+            desktop: kept.desktop.clone(),
+            fresh: true,
+        })
     })?
 }
 
@@ -410,16 +434,28 @@ mod tests {
         assert_eq!(boxed.len(), 12 + plain.len() + 16, "nonce, text, tag");
     }
 
-    /// A phone pairs once by its device and its name, and is forgotten.
+    /// A phone pairs once by its device token or its key, the same pairing
+    /// again is not fresh, two phones of one name are two, and one is
+    /// forgotten.
     #[test]
     fn a_phone_pairs_in_place_of_itself_and_is_forgotten() {
         let data = dir("pair");
-        let desktop = pair(&data, phone("iPhone", "ab12")).expect("paired");
-        assert_eq!(desktop.len(), 32);
-        assert_eq!(pair(&data, phone("iPhone", "cd34")), Ok(desktop.clone()));
+        let first = pair(&data, phone("iPhone", "ab12")).expect("paired");
+        assert_eq!(first.desktop.len(), 32);
+        assert!(first.fresh);
+        let again = pair(&data, phone("iPhone", "ab12")).expect("paired");
+        assert_eq!(again.desktop, first.desktop);
+        assert!(!again.fresh, "the same pairing, said once");
+        let moved = pair(&data, phone("iPhone", "cd34")).expect("paired");
+        assert!(moved.fresh);
         let kept = read(&data);
         assert_eq!(kept.phones.len(), 1, "the same phone, a new token");
         assert_eq!(kept.phones[0].device, "cd34");
+        let mut other = phone("iPhone", "ee77");
+        other.key = STANDARD.encode([8u8; 32]);
+        pair(&data, other).expect("paired");
+        assert_eq!(read(&data).phones.len(), 2, "two phones, one name");
+        assert_eq!(forget(&data, "ee77"), Ok(true));
         assert!(pair(&data, phone("iPad", "not hex")).is_err());
         let mut short = phone("iPad", "ef56");
         short.key = STANDARD.encode([1u8; 8]);

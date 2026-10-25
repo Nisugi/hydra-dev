@@ -32,6 +32,9 @@ struct WebViewContainer: UIViewRepresentable {
         // The phone's own buttons, wheel and layout, handed to the page
         // and kept as it saves them (`PhoneFiles`).
         PhoneFiles.attach(to: config.userContentController)
+        // Push to phone's pairing, handed to the page, and which desktop
+        // it is, kept (`Push`).
+        Push.attach(to: config.userContentController)
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -55,6 +58,7 @@ struct WebViewContainer: UIViewRepresentable {
         context.coordinator.loaded = url
         context.coordinator.host = host.lowercased()
         context.coordinator.onAppLink = onAppLink
+        context.coordinator.watchPush(webView)
         webView.load(URLRequest(url: url))
         return webView
     }
@@ -101,6 +105,28 @@ struct WebViewContainer: UIViewRepresentable {
         var loaded: URL?
         var host = ""
         var onAppLink: (@MainActor (URL) -> Void)?
+        private var pushWatch: NSObjectProtocol?
+
+        deinit {
+            if let pushWatch {
+                NotificationCenter.default.removeObserver(pushWatch)
+            }
+        }
+
+        /// A push token that comes after the page has: handed to the page
+        /// now, and to every page loaded after.
+        func watchPush(_ webView: WKWebView) {
+            pushWatch = NotificationCenter.default.addObserver(
+                forName: Push.changed, object: nil, queue: .main
+            ) { [weak webView] _ in
+                guard let webView else { return }
+                let controller = webView.configuration.userContentController
+                controller.removeAllUserScripts()
+                controller.addUserScript(PhoneFiles.script())
+                controller.addUserScript(Push.script())
+                webView.evaluateJavaScript("window.hydraPushSet && window.hydraPushSet(\(Push.pairingJSON()));")
+            }
+        }
 
         /// The page never scrolls as a whole (its parts scroll in their own
         /// boxes), so an offset here is WebKit making room for the

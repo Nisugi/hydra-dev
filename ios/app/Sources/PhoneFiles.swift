@@ -84,6 +84,7 @@ enum PhoneFiles {
             PhoneFiles.write(kind, text)
             controller.removeAllUserScripts()
             controller.addUserScript(PhoneFiles.script())
+            controller.addUserScript(Push.script())
         }
     }
 }

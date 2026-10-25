@@ -34,6 +34,17 @@ icon, bundle ID `dev.hydrafe`, on team `37YA6ZBNY2`.
   in**: an account's characters listed, and one logged in with a tap, its
   password kept in the Keychain when asked. A page on another device never
   logs in: a password would cross the home network in the clear.
+- **Push to phone** (`Push.swift`, `shared/PushSeal.swift`, `notify/`): the
+  app asks to show notifications once a connection is opened, and hands
+  each page Apple's device token and the phone's sealing key as
+  `window.hydraPush`. The page pairs them with its desktop
+  (`push_pair`) each time it connects, and posts the desktop's id back to
+  the `hydraPush` handler. The app keeps each id's address. A trigger's
+  push comes sealed; the notification extension (`HydraNotify`) opens it
+  with the key, from the Keychain group the two share, and shows the
+  character and the words. A tap opens that desktop's page with
+  `open=GAME:Name`, and the page attaches that character once the hub
+  lists it.
 
 ## Hydra on the phone
 
@@ -75,9 +86,15 @@ built on Windows as well (the same `cargo build` lines) and copied to
 after any change to Hydra's Rust or its page.
 
 Pick the iPhone as the destination and Run. Signing is automatic on the
-team. After a change to `project.yml`, run `xcodegen generate` again: the
-`.xcodeproj` and `app/Info.plist` are written from it and never edited by
-hand.
+team; the first build registers the notification extension
+(`dev.hydrafe.notify`) and turns on push for both. After a change to
+`project.yml`, run `xcodegen generate` again: the `.xcodeproj`, the
+`Info.plist`s and the `.entitlements` are written from it and never edited
+by hand.
+
+Push to phone needs the simulator's exception in mind: the simulator gets
+no pushes from Apple; try it on the iPhone. A build run from Xcode is
+Apple's sandbox, and says so as it pairs; `.push test` in Hydra sends one.
 
 To try it: on the computer, Hydra's page must be served (the hub's Web page
 setting, or a team started in web mode). The phone on the same Wi-Fi asks

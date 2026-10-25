@@ -1,5 +1,8 @@
 # Written by `xcodegen generate` from project.yml: never edit by hand.
 HydraFE.xcodeproj/
 app/Info.plist
+app/HydraFE.entitlements
+notify/Info.plist
+notify/HydraNotify.entitlements
 # Where xcodebuild is told to build.
 build/

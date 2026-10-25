@@ -31,11 +31,22 @@ enum HydraStore {
         /// The page's address with its pairing and the app's mark, as the
         /// page reads them: `#pairing=…&app=1`.
         var pageURL: URL? {
+            pageURL(opening: nil)
+        }
+
+        /// `pageURL`, naming a character to open once the hub lists it
+        /// (`&open=GS3:Nisugi`): a push to phone tapped.
+        func pageURL(opening: String?) -> URL? {
             // A bare IPv6 address is bracketed so the address parses.
             let at = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
             var url = "http://\(at):\(port)/#app=1"
             if !pairing.isEmpty {
                 url += "&pairing=\(pairing)"
+            }
+            if let opening,
+               let named = opening.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: ":")))
+            {
+                url += "&open=\(named)"
             }
             return URL(string: url)
         }

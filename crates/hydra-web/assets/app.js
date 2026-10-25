@@ -90,15 +90,19 @@ function store(key, value) {
 }
 
 // The pairing: from the address the first time, then from this browser.
-// The address may also name the character to show (`show=4`), and say the
-// HydraFE app holds the page (`app=1`).
+// The address may also name the character to show (`show=4`), say the
+// HydraFE app holds the page (`app=1`), and name a character to open by
+// its game and name (`open=GS3:Nisugi`): a push to phone tapped.
 let pairing = stored(PAIRING_KEY);
 let inApp = visitStored(APP_KEY) === "1";
+let opening = null;
 {
   const match = location.hash.match(/pairing=([0-9a-f]+)/i);
   const show = location.hash.match(/show=(\d+)/);
+  const open = location.hash.match(/open=([^&]+)/);
   const app = /(?:^#|&)app=1(?:&|$)/.test(location.hash);
   if (show) store(SHOWN_KEY, show[1]);
+  if (open) opening = decodeURIComponent(open[1]).toLowerCase();
   if (match) {
     pairing = match[1];
     store(PAIRING_KEY, pairing);
@@ -107,7 +111,7 @@ let inApp = visitStored(APP_KEY) === "1";
     inApp = true;
     visitStore(APP_KEY, "1");
   }
-  if (match || show || app) history.replaceState(null, "", location.pathname);
+  if (match || show || open || app) history.replaceState(null, "", location.pathname);
 }
 
 function visitStored(key) {
@@ -276,7 +280,8 @@ function heard(message) {
       $("login-part").hidden = !message.login;
       send({ t: "theme", name: chosenTheme() });
       highlighter.reopened();
-      if (wanted !== null) send({ t: "attach", id: wanted });
+      pushPair();
+      if (wanted !== null && opening === null) send({ t: "attach", id: wanted });
       else showHub();
       break;
     case "refused":
@@ -300,6 +305,11 @@ function heard(message) {
       break;
     case "hub":
       drawHub(message);
+      openPushed(message);
+      break;
+    case "push_paired":
+      // The app keeps which desktop this is, for the next push tapped.
+      window.webkit?.messageHandlers?.hydraPush?.postMessage({ desktop: message.desktop });
       break;
     case "attached":
       attached(message);
@@ -460,6 +470,37 @@ function button(text, onClick) {
 }
 
 // ---- The hub. ----
+
+// Push to phone: in the HydraFE app, the phone's push token and sealing key
+// (`window.hydraPush`, set by the app) paired with this desktop each time
+// the page connects, so a token Apple changes reaches it. The app sets it
+// again through `hydraPushSet` when a token comes after the page has.
+function pushPair() {
+  const push = window.hydraPush;
+  if (!inApp || !push?.device || !push?.key) return;
+  send({
+    t: "push_pair",
+    device: push.device,
+    sandbox: Boolean(push.sandbox),
+    name: push.name || "Phone",
+    key: push.key,
+  });
+}
+
+window.hydraPushSet = (push) => {
+  window.hydraPush = push;
+  pushPair();
+};
+
+// A push tapped names its character (`open=`): shown once the hub lists it.
+function openPushed(hub) {
+  if (opening === null) return;
+  const card = hub.cards.find(
+    (card) => `${card.game}:${card.name}`.toLowerCase() === opening && !card.closed,
+  );
+  opening = null;
+  if (card) send({ t: "attach", id: card.id });
+}
 
 function showHub() {
   play = null;

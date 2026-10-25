@@ -1114,11 +1114,15 @@ impl Page {
     fn push_pair(&mut self, phone: hydra_board::push::Phone) {
         let name = phone.name.clone();
         match hydra_board::push::pair(&self.server.data, phone) {
-            Ok(desktop) => {
-                self.out.push(Out::PushPaired { desktop });
-                self.out.push(Out::Said {
-                    text: format!("Push: {name} is paired; a trigger set to push reaches it."),
+            Ok(paired) => {
+                self.out.push(Out::PushPaired {
+                    desktop: paired.desktop,
                 });
+                if paired.fresh {
+                    self.out.push(Out::Said {
+                        text: format!("Push: {name} is paired; a trigger set to push reaches it."),
+                    });
+                }
             }
             Err(text) => self.out.push(Out::Said { text }),
         }
