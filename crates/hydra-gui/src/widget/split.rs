@@ -30,6 +30,13 @@
 //! down, and to the newest line closes it, as its button does. A key's
 //! scroll is asked of a widget by its id ([`ask`]) and done as it is next
 //! drawn, by this or by any widget that scrolls ([`asked`]).
+//!
+//! **A selection dragged past its edge scrolls it**, as text does in an
+//! editor: held above the widget, the pane the player scrolls goes back,
+//! splitting as the wheel does; held below, the top comes forward, to the
+//! newest line and one pane again. The farther past the edge, the faster
+//! (`dragged_past`). Lines keep their ids across the split
+//! (`Tops::line_id`), so the selection goes on in the top.
 
 use egui::{CursorIcon, Id, Rect, Sense, Stroke, vec2};
 
@@ -121,7 +128,8 @@ pub(super) fn scrolled(
         ui.spacing_mut().item_spacing.y += crate::theme::line_spacing(ui.ctx());
         // Where the content began: the pane's offset as it was drawn.
         let began = ui.max_rect().top();
-        let mut tops = Tops::at(ui, player);
+        let lines = id.with(if player { "player" } else { "live" });
+        let mut tops = Tops::at(ui, player, lines);
         add(ui, &mut tops);
         (tops.keep(ui), began)
     };
@@ -136,11 +144,14 @@ pub(super) fn scrolled(
         // the player's scroll to egui, and sticking to the newest line
         // takes it straight back.
         let (line, page) = steps(ui, split.height);
+        // A selection held above the pane takes it back, as a key does.
+        let whole = ui.available_rect_before_wrap();
+        let dragged = dragged_past(ui, whole, Rect::NOTHING);
         let back = match scroll {
             Some(Scroll::PageUp) => Some(page),
             Some(Scroll::LineUp) => Some(line),
             Some(Scroll::Top) => Some(split.end),
-            _ => None,
+            _ => (dragged < 0.0).then_some(-dragged),
         };
         let back = back.filter(|_| split.end > 0.0);
         if back.is_some() {
@@ -221,6 +232,13 @@ fn both(
         split.offset = (split.offset - wheel).clamp(0.0, split.end.max(0.0));
         split.place = true;
     }
+    // A selection held above the widget takes the top back; below it, on
+    // toward the newest line. Between, over either pane, it scrolls none.
+    let dragged = dragged_past(ui, whole, bar_rect);
+    if dragged != 0.0 {
+        split.offset = (split.offset + dragged).clamp(0.0, split.end.max(0.0));
+        split.place = true;
+    }
 
     // The top: where the player left it, moved down by the lines dropped.
     let gone = usize::try_from(first.saturating_sub(split.first)).unwrap_or(usize::MAX);
@@ -282,6 +300,54 @@ fn both(
         split.turns += 1;
         split.settling = true;
     }
+}
+
+/// How far a selection being dragged scrolls the pane at `edge` this frame:
+/// back (less than 0) with the pointer above it, forward below it, faster
+/// the farther past; 0 with the pointer within, or with no selection begun
+/// inside it -- not on `besides`, the separator -- being dragged. Asks for
+/// the next frame while it scrolls, so a pointer held still keeps
+/// scrolling.
+fn dragged_past(ui: &egui::Ui, edge: Rect, besides: Rect) -> f32 {
+    /// Points a second at the edge itself, and more for each point past it.
+    const AT_EDGE: f32 = 120.0;
+    const PER_POINT: f32 = 10.0;
+    let (down, origin, at, dt) = ui.input(|input| {
+        (
+            input.pointer.primary_down(),
+            input.pointer.press_origin(),
+            input.pointer.latest_pos(),
+            input.stable_dt.min(0.1),
+        )
+    });
+    let (true, Some(origin), Some(at)) = (down, origin, at) else {
+        return 0.0;
+    };
+    // Begun in the pane, on its text: the text takes the drag, so it is
+    // known by a selection being made, not by nothing else being dragged.
+    if !edge.contains(origin) || besides.contains(origin) {
+        return 0.0;
+    }
+    let selecting = ui
+        .ctx()
+        .with_plugin(
+            |selection: &mut egui::text_selection::LabelSelectionState| selection.has_selection(),
+        )
+        .unwrap_or(false);
+    if !selecting {
+        return 0.0;
+    }
+    let past = if at.y < edge.top() {
+        at.y - edge.top()
+    } else if at.y > edge.bottom() {
+        at.y - edge.bottom()
+    } else {
+        return 0.0;
+    };
+    let most = edge.height().max(AT_EDGE) * 2.0;
+    let speed = (AT_EDGE + past.abs() * PER_POINT).min(most);
+    ui.ctx().request_repaint();
+    past.signum() * speed * dt
 }
 
 /// A pane of lines, as big as it is given.

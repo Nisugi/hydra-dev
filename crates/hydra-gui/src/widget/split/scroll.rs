@@ -93,6 +93,10 @@ pub(crate) struct Tops {
     heights_id: egui::Id,
     /// Lines out of sight may be left undrawn: no text is selected.
     may_skip: bool,
+    /// What each line's id is made under: the same for the one pane and the
+    /// top, so a selection begun in the one goes on in the top as the
+    /// widget splits under a drag.
+    lines: egui::Id,
 }
 
 /// Each line's height by its number, at one width and one size of text: a
@@ -128,7 +132,7 @@ fn look_of(ui: &egui::Ui) -> u64 {
 impl Tops {
     /// Marks from the top of `ui`'s content, in the pane the player
     /// scrolls (`player`) or the other.
-    pub(super) fn at(ui: &egui::Ui, player: bool) -> Self {
+    pub(super) fn at(ui: &egui::Ui, player: bool, lines: egui::Id) -> Self {
         let heights_id = ui.id().with("heights");
         let width = ui.available_width();
         let row = ui.text_style_height(&egui::TextStyle::Body);
@@ -163,7 +167,15 @@ impl Tops {
             heights,
             heights_id,
             may_skip: !selecting,
+            lines,
         }
+    }
+
+    /// The id line `number` is drawn under: the line's own, whichever pane
+    /// the player scrolls draws it, so a selection is kept as the widget
+    /// splits or comes back to one pane.
+    pub(crate) fn line_id(&self, number: u64) -> egui::Id {
+        self.lines.with(number)
     }
 
     /// The widget's own look, `look`: a change to it lays every line out

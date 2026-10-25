@@ -349,12 +349,13 @@ pub(super) fn story(
             // line changes as old ones go, and text coming in must not change
             // which lines are selected.
             let number = story.dropped + u64::try_from(index).unwrap_or(u64::MAX);
-            // Explicit, under the pane's own id: a child by salt still takes
-            // its parent's count of children before it, which is the line's
-            // place again, and `Ui::id` is the same for both panes.
+            // Explicit, by the line's number: a child by salt still takes its
+            // parent's count of children before it, which is the line's place
+            // again. The same in the one pane and the top, so a selection goes
+            // on as the widget splits; another in the bottom (`Tops::line_id`).
+            let own = tops.line_id(number);
             let draw = |ui: &mut egui::Ui| {
-                let own = egui::UiBuilder::new().id(ui.unique_id().with(number));
-                ui.scope_builder(own, line);
+                ui.scope_builder(egui::UiBuilder::new().id(own), line);
             };
             // While Find is open every line is drawn: it scrolls to what
             // it finds, which must be there to scroll to.

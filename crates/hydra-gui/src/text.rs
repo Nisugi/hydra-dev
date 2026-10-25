@@ -159,7 +159,11 @@ fn linked_in(
     let enabled = ui.is_enabled();
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, enabled, galley.text()));
-    if ui.is_rect_visible(response.rect) {
+    // Out of sight, a row still takes part in a selection being made: egui
+    // drops a selection whose either end it did not reach this frame, and
+    // the end the drag began at goes out of sight as the pane scrolls under
+    // it. It paints there, clipped, only while a selection is made.
+    if ui.is_rect_visible(response.rect) || (!carrying && selecting(ui)) {
         let color = ui.visuals().text_color();
         if carrying {
             ui.painter()
@@ -243,6 +247,15 @@ fn linked_in(
     }
     let pointer = response.interact_pointer_pos()?;
     link_at(pointer).map(|link| Acted::Clicked(link, pointer))
+}
+
+/// Whether text is selected, or being selected, anywhere in the window.
+fn selecting(ui: &egui::Ui) -> bool {
+    ui.ctx()
+        .with_plugin(
+            |selection: &mut egui::text_selection::LabelSelectionState| selection.has_selection(),
+        )
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

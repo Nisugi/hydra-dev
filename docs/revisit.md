@@ -397,10 +397,6 @@ heading held in it, not over rooms alone. Open with it:
   the first bar of a session sets the baseline, so a gain between a
   session's end and the next's first bar is not counted; seeding it from
   the character's last pulse on file would count it.
-- **Text selected in the story pane cannot scroll** (`hydra-gui`'s
-  story view, egui's label selection): a drag past the pane's edge does
-  not scroll it. Either a patch over egui's selection, or a selection of
-  Hydra's own anchored to the buffer's lines; not yet chosen.
 - **A paged listing's pages are read off its title** (`hydra-gui`'s
   Reports window, `hydra_combat_log::paged`): the window learns the page
   and the pages from the listing's first line rather than from a value

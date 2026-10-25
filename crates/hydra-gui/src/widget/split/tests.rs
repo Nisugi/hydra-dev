@@ -437,3 +437,89 @@ fn a_selection_holds_its_line_as_old_ones_go() {
         .collect();
     assert_eq!(copied, [chosen]);
 }
+
+/// What a Copy now puts on the clipboard.
+fn copied(harness: &mut Harness<'_, Story>) -> String {
+    harness.event(egui::Event::Copy);
+    harness.step();
+    harness
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A selection dragged above the widget and held scrolls it back, splitting
+/// it as the wheel does, and goes on over the lines that come into sight;
+/// held below, the top comes forward to the newest line and one pane again.
+#[test]
+fn a_selection_dragged_past_the_edge_scrolls() {
+    let mut harness = story_of(200);
+    let rect = harness.get_by_label("line 195").rect();
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let from = rect.right_center();
+    harness.hover_at(from);
+    harness.step();
+    harness.event(button(from, true));
+    harness.step();
+    // Up through the lines above, then past the widget's top, and held.
+    for y in [rect.center().y - 40.0, 60.0, 5.0, -30.0] {
+        harness.hover_at(egui::pos2(from.x, y));
+        harness.step();
+    }
+    for _ in 0..60 {
+        harness.step();
+    }
+    let held = split(&harness);
+    assert!(held.open, "the widget split as it scrolled back");
+    assert!(
+        held.offset < held.end - 100.0,
+        "{} of {}",
+        held.offset,
+        held.end
+    );
+    harness.event(button(egui::pos2(from.x, -30.0), false));
+    harness.step();
+    let text = copied(&mut harness);
+    assert!(text.contains("line 195"), "where it began: {text:?}");
+    assert!(
+        text.lines().count() > 20,
+        "and the lines scrolled into sight: {} lines",
+        text.lines().count()
+    );
+
+    // A new selection held below the widget comes forward, to one pane.
+    let rect = harness
+        .query_all_by_label_contains("line ")
+        .map(|node| node.rect())
+        .find(|rect| rect.top() > 20.0 && rect.bottom() < 100.0)
+        .expect("a line in the top");
+    let from = rect.right_center();
+    harness.hover_at(from);
+    harness.step();
+    harness.event(button(from, true));
+    harness.step();
+    for y in [from.y + 20.0, 290.0, 330.0] {
+        harness.hover_at(egui::pos2(from.x, y));
+        harness.step();
+    }
+    for _ in 0..200 {
+        harness.step();
+        if !split(&harness).open {
+            break;
+        }
+    }
+    assert!(!split(&harness).open, "back at the newest line, one pane");
+    harness.event(button(egui::pos2(from.x, 330.0), false));
+    harness.step();
+}
