@@ -498,7 +498,8 @@ fn a_selection_dragged_past_the_edge_scrolls() {
         text.lines().count()
     );
 
-    // A new selection held below the widget comes forward, to one pane.
+    // A new selection in the top held just past the separator, over the
+    // bottom, comes forward to the newest line and one pane.
     let rect = harness
         .query_all_by_label_contains("line ")
         .map(|node| node.rect())
@@ -509,7 +510,7 @@ fn a_selection_dragged_past_the_edge_scrolls() {
     harness.step();
     harness.event(button(from, true));
     harness.step();
-    for y in [from.y + 20.0, 290.0, 330.0] {
+    for y in [from.y + 20.0, 200.0, 230.0] {
         harness.hover_at(egui::pos2(from.x, y));
         harness.step();
     }
@@ -520,6 +521,12 @@ fn a_selection_dragged_past_the_edge_scrolls() {
         }
     }
     assert!(!split(&harness).open, "back at the newest line, one pane");
-    harness.event(button(egui::pos2(from.x, 330.0), false));
+    harness.event(button(egui::pos2(from.x, 230.0), false));
     harness.step();
+    let text = copied(&mut harness);
+    assert!(
+        text.lines().count() > 20,
+        "from the top's line down to the newest: {} lines",
+        text.lines().count()
+    );
 }

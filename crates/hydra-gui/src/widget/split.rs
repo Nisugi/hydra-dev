@@ -33,10 +33,12 @@
 //!
 //! **A selection dragged past its edge scrolls it**, as text does in an
 //! editor: held above the widget, the pane the player scrolls goes back,
-//! splitting as the wheel does; held below, the top comes forward, to the
-//! newest line and one pane again. The farther past the edge, the faster
-//! (`dragged_past`). Lines keep their ids across the split
-//! (`Tops::line_id`), so the selection goes on in the top.
+//! splitting as the wheel does; held below the top -- over the separator or
+//! the bottom -- the top comes forward, to the newest line and one pane
+//! again. The farther past the edge, the faster (`dragged_past`). Lines keep
+//! their ids across the split (`Tops::line_id`), so the selection goes on
+//! in the top; the bottom's lines take no part in it meanwhile, though the
+//! pointer is over them. A selection begun in the bottom scrolls nothing.
 
 use egui::{CursorIcon, Id, Rect, Sense, Stroke, vec2};
 
@@ -55,6 +57,10 @@ const LEAST: f32 = 0.1;
 
 /// A widget's split, kept from frame to frame.
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four things known of the split, each on its own, not one state"
+)]
 struct Split {
     /// The top pane is open.
     open: bool,
@@ -85,6 +91,9 @@ struct Split {
     /// how tall it is, and its offset at the newest line.
     height: f32,
     end: f32,
+    /// The button held was pressed in the pane the player scrolls: a
+    /// selection dragged from there scrolls it past its edge.
+    from_player: bool,
 }
 
 impl Default for Split {
@@ -100,6 +109,7 @@ impl Default for Split {
             settling: false,
             height: 0.0,
             end: 0.0,
+            from_player: false,
         }
     }
 }
@@ -146,7 +156,8 @@ pub(super) fn scrolled(
         let (line, page) = steps(ui, split.height);
         // A selection held above the pane takes it back, as a key does.
         let whole = ui.available_rect_before_wrap();
-        let dragged = dragged_past(ui, whole, Rect::NOTHING);
+        pressed_in(ui, whole, &mut split.from_player);
+        let dragged = dragged_past(ui, whole, split.from_player);
         let back = match scroll {
             Some(Scroll::PageUp) => Some(page),
             Some(Scroll::LineUp) => Some(line),
@@ -232,9 +243,10 @@ fn both(
         split.offset = (split.offset - wheel).clamp(0.0, split.end.max(0.0));
         split.place = true;
     }
-    // A selection held above the widget takes the top back; below it, on
-    // toward the newest line. Between, over either pane, it scrolls none.
-    let dragged = dragged_past(ui, whole, bar_rect);
+    // A selection from the top held above it takes it back; below it, over
+    // the separator or the bottom, on toward the newest line.
+    pressed_in(ui, top_rect, &mut split.from_player);
+    let dragged = dragged_past(ui, top_rect, split.from_player);
     if dragged != 0.0 {
         split.offset = (split.offset + dragged).clamp(0.0, split.end.max(0.0));
         split.place = true;
@@ -285,7 +297,13 @@ fn both(
 
     // The bottom: always the newest, which neither the wheel nor a bar
     // takes it from.
+    // A selection being dragged from the top: the bottom's lines, the same
+    // words under other ids, take no part in it as the pointer crosses them.
+    let from_top = split.from_player && ui.input(|input| input.pointer.primary_down());
     ui.scope_builder(egui::UiBuilder::new().max_rect(bottom_rect), |ui| {
+        if from_top {
+            ui.style_mut().interaction.selectable_labels = false;
+        }
         let bottom = pane(wrap)
             .id_salt(id.with(("bottom", split.turns)))
             .stick_to_bottom(true)
@@ -302,32 +320,42 @@ fn both(
     }
 }
 
+/// A button pressed this frame: whether it was pressed in `pane`, the one
+/// the player scrolls, kept in `from` until the next press.
+fn pressed_in(ui: &egui::Ui, pane: Rect, from: &mut bool) {
+    let pressed = ui.input(|input| {
+        input
+            .pointer
+            .primary_pressed()
+            .then(|| input.pointer.press_origin())
+            .flatten()
+    });
+    if let Some(at) = pressed {
+        *from = pane.contains(at);
+    }
+}
+
 /// How far a selection being dragged scrolls the pane at `edge` this frame:
 /// back (less than 0) with the pointer above it, forward below it, faster
-/// the farther past; 0 with the pointer within, or with no selection begun
-/// inside it -- not on `besides`, the separator -- being dragged. Asks for
-/// the next frame while it scrolls, so a pointer held still keeps
-/// scrolling.
-fn dragged_past(ui: &egui::Ui, edge: Rect, besides: Rect) -> f32 {
+/// the farther past; 0 with the pointer within, or with no selection being
+/// dragged `from` the pane. Asks for the next frame while it scrolls, so a
+/// pointer held still keeps scrolling.
+fn dragged_past(ui: &egui::Ui, edge: Rect, from: bool) -> f32 {
     /// Points a second at the edge itself, and more for each point past it.
     const AT_EDGE: f32 = 120.0;
     const PER_POINT: f32 = 10.0;
-    let (down, origin, at, dt) = ui.input(|input| {
+    let (down, at, dt) = ui.input(|input| {
         (
             input.pointer.primary_down(),
-            input.pointer.press_origin(),
             input.pointer.latest_pos(),
             input.stable_dt.min(0.1),
         )
     });
-    let (true, Some(origin), Some(at)) = (down, origin, at) else {
-        return 0.0;
-    };
     // Begun in the pane, on its text: the text takes the drag, so it is
     // known by a selection being made, not by nothing else being dragged.
-    if !edge.contains(origin) || besides.contains(origin) {
+    let (true, true, Some(at)) = (from, down, at) else {
         return 0.0;
-    }
+    };
     let selecting = ui
         .ctx()
         .with_plugin(

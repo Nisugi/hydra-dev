@@ -163,12 +163,12 @@ fn linked_in(
     // drops a selection whose either end it did not reach this frame, and
     // the end the drag began at goes out of sight as the pane scrolls under
     // it. It paints there, clipped, only while a selection is made.
-    if ui.is_rect_visible(response.rect) || (!carrying && selecting(ui)) {
+    // A row in a pane kept out of a selection -- `selectable_labels` off --
+    // paints as one carried does, its words not to be selected.
+    let selectable = !carrying && ui.style().interaction.selectable_labels;
+    if ui.is_rect_visible(response.rect) || (selectable && selecting(ui)) {
         let color = ui.visuals().text_color();
-        if carrying {
-            ui.painter()
-                .galley(at, std::sync::Arc::clone(&galley), color);
-        } else {
+        if selectable {
             egui::text_selection::LabelSelectionState::label_text_selection(
                 ui,
                 &row,
@@ -177,6 +177,9 @@ fn linked_in(
                 color,
                 egui::Stroke::NONE,
             );
+        } else {
+            ui.painter()
+                .galley(at, std::sync::Arc::clone(&galley), color);
         }
     }
     let run_at = |pointer: Pos2| {
