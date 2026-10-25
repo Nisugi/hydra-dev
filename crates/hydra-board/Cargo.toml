@@ -39,7 +39,8 @@ inline = []
 
 [dev-dependencies]
 hydra-net = { path = "../hydra-net" }
-tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }
+# A relay of the tests' own, for push to phone.
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 
 [lints]
 workspace = true

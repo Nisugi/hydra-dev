@@ -29,7 +29,8 @@ opens the computer the push came from.
 |---|---|
 | `.push` | the phones paired with this computer |
 | `.push test` | a test banner to each of them |
-| `.push forget <name>` | that phone gets no more pushes |
+| `.push forget <name>` | that phone gets no more pushes, even as it connects again |
+| `.push allow <name>` | a phone forgotten pairs again the next time it connects |
 
 ## What leaves your computer
 

@@ -15,7 +15,13 @@
 //!
 //! **Sending** is a task of its own, never waited on: a relay down or slow
 //! holds no character up. A phone whose token Apple says is gone is
-//! forgotten; a desktop token the relay no longer knows is asked for again.
+//! forgotten; a desktop token the relay no longer knows is asked for again,
+//! once, however many pushes found it so (`desktop_token`). An alert is
+//! cut to fit a push before it is sealed ([`fitted`]).
+//!
+//! **Forgetting.** A page pairs its phone each time it connects, so a phone
+//! forgotten by `.push forget` is remembered by its key, and its pairing
+//! turned away until `.push allow` takes it again.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -55,7 +61,27 @@ pub struct Kept {
     /// The phones paired for push.
     #[serde(default)]
     pub phones: Vec<Phone>,
+    /// The phones forgotten by the player: their pairing turned away.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forgotten: Vec<Forgotten>,
 }
+
+/// A phone the player forgot, by its key: a page on it pairs as it connects,
+/// and is turned away.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Forgotten {
+    /// What the phone called itself.
+    pub name: String,
+    /// Its sealing key.
+    pub key: String,
+}
+
+/// The most a push's title is, in bytes.
+pub const TITLE_MOST: usize = 100;
+
+/// The most a push's text is, in bytes: four lines of a banner, and well
+/// inside Apple's 4096 bytes once sealed.
+pub const BODY_MOST: usize = 1500;
 
 /// One phone paired for push.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +189,8 @@ pub struct Paired {
     /// It was not paired just so before: a new phone, a new token, or a
     /// new name. A page pairs each time it connects, so only this is said.
     pub fresh: bool,
+    /// The player forgot this phone: not paired, and nothing said.
+    pub forgotten: bool,
 }
 
 /// `phone` paired for push in `data`, in place of any with its device token
@@ -183,6 +211,13 @@ pub fn pair(data: &Path, mut phone: Phone) -> Result<Paired, String> {
         if kept.desktop.is_empty() {
             kept.desktop = desktop;
         }
+        if kept.forgotten.iter().any(|gone| gone.key == phone.key) {
+            return Ok(Paired {
+                desktop: kept.desktop.clone(),
+                fresh: false,
+                forgotten: true,
+            });
+        }
         let same = |kept: &Phone| {
             kept.device == phone.device && kept.key == phone.key && kept.name == phone.name
         };
@@ -192,6 +227,7 @@ pub fn pair(data: &Path, mut phone: Phone) -> Result<Paired, String> {
             return Ok(Paired {
                 desktop: kept.desktop.clone(),
                 fresh: false,
+                forgotten: false,
             });
         }
         kept.phones
@@ -203,11 +239,51 @@ pub fn pair(data: &Path, mut phone: Phone) -> Result<Paired, String> {
         Ok(Paired {
             desktop: kept.desktop.clone(),
             fresh: true,
+            forgotten: false,
         })
     })?
 }
 
-/// The phone with device token `device` no longer pushed to; whether it was.
+/// The phone the player calls `name` forgotten: no longer pushed to, and its
+/// pairing turned away until [`allow`]. Its name as kept, if one was.
+///
+/// # Errors
+///
+/// The file could not be written.
+pub fn forget_named(data: &Path, name: &str) -> Result<Option<String>, String> {
+    change(data, |kept| {
+        let at = kept
+            .phones
+            .iter()
+            .position(|phone| phone.name.eq_ignore_ascii_case(name.trim()))?;
+        let phone = kept.phones.remove(at);
+        kept.forgotten.retain(|gone| gone.key != phone.key);
+        kept.forgotten.push(Forgotten {
+            name: phone.name.clone(),
+            key: phone.key,
+        });
+        Some(phone.name)
+    })
+}
+
+/// The phone forgotten as `name` let pair again, as its page next connects.
+/// Its name as kept, if one was forgotten so.
+///
+/// # Errors
+///
+/// The file could not be written.
+pub fn allow(data: &Path, name: &str) -> Result<Option<String>, String> {
+    change(data, |kept| {
+        let at = kept
+            .forgotten
+            .iter()
+            .position(|gone| gone.name.eq_ignore_ascii_case(name.trim()))?;
+        Some(kept.forgotten.remove(at).name)
+    })
+}
+
+/// The phone with device token `device` no longer pushed to, as Apple or the
+/// phone itself said: it may pair again. Whether it was paired.
 ///
 /// # Errors
 ///
@@ -218,6 +294,29 @@ pub fn forget(data: &Path, device: &str) -> Result<bool, String> {
         kept.phones.retain(|phone| phone.device != device);
         kept.phones.len() != before
     })
+}
+
+/// `text` cut to at most `most` bytes at a character's end, an ellipsis
+/// after it when cut.
+fn cut(text: &str, most: usize) -> String {
+    const ELLIPSIS: char = '\u{2026}';
+    if text.len() <= most {
+        return text.to_owned();
+    }
+    let mut end = most.saturating_sub(ELLIPSIS.len_utf8());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{ELLIPSIS}", text[..end].trim_end())
+}
+
+/// `alert` cut to fit a push: its title to [`TITLE_MOST`] and its text to
+/// [`BODY_MOST`]; whose it is, which the tap opens, kept whole.
+#[must_use]
+pub fn fitted(mut alert: Alert) -> Alert {
+    alert.title = cut(&alert.title, TITLE_MOST);
+    alert.body = cut(&alert.body, BODY_MOST);
+    alert
 }
 
 /// `alert` sealed with `key`, as `CryptoKit`'s `ChaChaPoly.SealedBox` lays
@@ -294,6 +393,31 @@ async fn register(client: &reqwest::Client, relay: &str) -> Result<String, Strin
         .ok_or_else(|| "the relay gave no token".to_owned())
 }
 
+/// One desktop token asked of the relay at a time: pushes that find none,
+/// or the same stale one, wait for the first to ask, then take what it
+/// kept.
+static REGISTERING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// This desktop's token from the relay: the one kept in `data`, unless it is
+/// `stale` (the relay said it does not know it), when another is asked for
+/// and kept.
+async fn desktop_token(
+    client: &reqwest::Client,
+    relay: &str,
+    data: &Path,
+    stale: Option<&str>,
+) -> Result<String, String> {
+    let _one_at_a_time = REGISTERING.lock().await;
+    if let Some(kept) = read(data).token
+        && Some(kept.as_str()) != stale
+    {
+        return Ok(kept);
+    }
+    let made = register(client, relay).await?;
+    change(data, |kept| kept.token = Some(made.clone()))?;
+    Ok(made)
+}
+
 async fn send_one(
     client: &reqwest::Client,
     (relay, token): (&str, &str),
@@ -326,19 +450,20 @@ async fn send_one(
 
 /// `alert` (its desktop filled in here) sent to every phone paired in
 /// `data`. What went wrong, if anything, for the log.
-pub async fn send(data: &Path, mut alert: Alert) -> Vec<String> {
+pub async fn send(data: &Path, alert: Alert) -> Vec<String> {
     let kept = read(data);
     if kept.phones.is_empty() {
         return Vec::new();
     }
     let relay = kept.relay.clone().unwrap_or_else(|| RELAY.to_owned());
     let relay = relay.trim_end_matches('/').to_owned();
+    let mut alert = fitted(alert);
     alert.desktop.clone_from(&kept.desktop);
     let client = match client() {
         Ok(client) => client,
         Err(why) => return vec![why],
     };
-    let mut token = kept.token.clone();
+    let mut stale: Option<String> = None;
     let mut said = Vec::new();
     let mut gone = Vec::new();
     for phone in &kept.phones {
@@ -346,19 +471,12 @@ pub async fn send(data: &Path, mut alert: Alert) -> Vec<String> {
             continue;
         };
         for _ in 0..2 {
-            let known = match &token {
-                Some(token) => token.clone(),
-                None => match register(&client, &relay).await {
-                    Ok(made) => {
-                        let _ = change(data, |kept| kept.token = Some(made.clone()));
-                        token = Some(made.clone());
-                        made
-                    }
-                    Err(why) => {
-                        said.push(why);
-                        return said;
-                    }
-                },
+            let known = match desktop_token(&client, &relay, data, stale.as_deref()).await {
+                Ok(known) => known,
+                Err(why) => {
+                    said.push(why);
+                    return said;
+                }
             };
             let sealed = match seal(&key, &alert) {
                 Ok(sealed) => sealed,
@@ -374,7 +492,7 @@ pub async fn send(data: &Path, mut alert: Alert) -> Vec<String> {
                     said.push(format!("{} no longer takes pushes: forgotten", phone.name));
                     break;
                 }
-                Ok(Pushed::Stranger) => token = None,
+                Ok(Pushed::Stranger) => stale = Some(known),
                 Ok(Pushed::Refused(why)) => {
                     said.push(format!("{}: {why}", phone.name));
                     break;
@@ -462,6 +580,119 @@ mod tests {
         assert!(pair(&data, short).is_err());
         assert_eq!(forget(&data, "cd34"), Ok(true));
         assert!(read(&data).phones.is_empty());
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// Forgotten by the player, a phone's pairing is turned away as its page
+    /// connects again, until it is allowed.
+    #[test]
+    fn a_forgotten_phone_stays_forgotten_until_allowed() {
+        let data = dir("forgotten");
+        pair(&data, phone("iPhone", "ab12")).expect("paired");
+        assert_eq!(forget_named(&data, "iphone"), Ok(Some("iPhone".to_owned())));
+        let again = pair(&data, phone("iPhone", "ab12")).expect("answered");
+        assert!(again.forgotten);
+        assert!(read(&data).phones.is_empty(), "turned away");
+        assert_eq!(allow(&data, "IPHONE"), Ok(Some("iPhone".to_owned())));
+        let allowed = pair(&data, phone("iPhone", "ab12")).expect("paired");
+        assert!(allowed.fresh && !allowed.forgotten);
+        assert_eq!(read(&data).phones.len(), 1);
+        assert_eq!(allow(&data, "nobody"), Ok(None));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A long line is cut to fit a push: sealed, it is well inside Apple's
+    /// limit, and whose it is stays whole.
+    #[test]
+    fn a_long_alert_is_cut_to_fit_a_push() {
+        let mut long = alert();
+        long.body = "\u{e9}".repeat(5000);
+        long.title = "N".repeat(500);
+        let fitted = fitted(long);
+        assert!(fitted.body.len() <= BODY_MOST && fitted.body.ends_with('\u{2026}'));
+        assert!(fitted.title.len() <= TITLE_MOST);
+        assert_eq!(fitted.character, "Nisugi");
+        let sealed = seal(&[5u8; 32], &fitted).expect("sealed");
+        // What the relay wraps it in is a little over a hundred bytes.
+        assert!(sealed.len() + 200 < 4096, "{} bytes sealed", sealed.len());
+        assert_eq!(open(&[5u8; 32], &sealed).expect("opened"), fitted);
+        assert_eq!(cut("short", 10), "short");
+    }
+
+    /// A relay as the tests have it, on a port of its own: how many times a
+    /// desktop registered, and every push taken.
+    async fn relay() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::Ordering;
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let at = listener.local_addr().expect("an address");
+        let registered = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = std::sync::Arc::clone(&registered);
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let counted = std::sync::Arc::clone(&counted);
+                tokio::spawn(async move {
+                    let mut asked = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    while let Ok(n @ 1..) = stream.read(&mut buf).await {
+                        asked.extend_from_slice(&buf[..n]);
+                        let text = String::from_utf8_lossy(&asked);
+                        let Some(head) = text.find("\r\n\r\n") else {
+                            continue;
+                        };
+                        let length = text[..head]
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .and_then(|n| n.trim().parse::<usize>().ok())
+                            })
+                            .unwrap_or(0);
+                        if asked.len() >= head + 4 + length {
+                            break;
+                        }
+                    }
+                    let text = String::from_utf8_lossy(&asked);
+                    let answer = if text.starts_with("POST /register") {
+                        // Slow, as a relay far away is: the others wait meanwhile.
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        let n = counted.fetch_add(1, Ordering::SeqCst);
+                        let body = format!("{{\"desktop\":\"token{n}\"}}");
+                        format!(
+                            "HTTP/1.1 201 Created\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                    } else {
+                        "HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                            .to_owned()
+                    };
+                    let _ = stream.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+        (format!("http://{at}"), registered)
+    }
+
+    /// Five pushes at once with no desktop token yet register once: the
+    /// others wait and take the token the first kept.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn pushes_at_once_register_the_desktop_once() {
+        let data = dir("once");
+        let (url, registered) = relay().await;
+        pair(&data, phone("iPhone", "ab12")).expect("paired");
+        change(&data, |kept| kept.relay = Some(url)).expect("pointed at the relay");
+        let mut sends = tokio::task::JoinSet::new();
+        for _ in 0..5 {
+            let data = data.clone();
+            sends.spawn(async move { send(&data, alert()).await });
+        }
+        while let Some(said) = sends.join_next().await {
+            assert_eq!(said.expect("ran"), Vec::<String>::new());
+        }
+        assert_eq!(registered.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(read(&data).token.as_deref(), Some("token0"));
         let _ = std::fs::remove_dir_all(&data);
     }
 

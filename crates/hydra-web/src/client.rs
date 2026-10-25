@@ -1114,6 +1114,8 @@ impl Page {
     fn push_pair(&mut self, phone: hydra_board::push::Phone) {
         let name = phone.name.clone();
         match hydra_board::push::pair(&self.server.data, phone) {
+            // Forgotten by the player: turned away, and nothing said.
+            Ok(paired) if paired.forgotten => {}
             Ok(paired) => {
                 self.out.push(Out::PushPaired {
                     desktop: paired.desktop,
