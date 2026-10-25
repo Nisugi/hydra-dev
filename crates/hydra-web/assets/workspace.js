@@ -2,6 +2,7 @@ import {
   DEFAULT_DESPANA_LAYOUT,
   LAYOUT_ZONES,
   WorkspaceLayout,
+  answerStillFor,
   normalizeLayoutCharacter,
 } from "./layout.js";
 
@@ -226,18 +227,10 @@ export class DesktopWorkspace {
   async #loadSharedWorkspace(generation, localSaved) {
     if (!this.storage || typeof this.storage.load !== "function" || !this.character) return;
     const character = this.character;
-    const normalized = this.normalizedCharacter;
-    const revision = this._layoutRevision;
+    const asked = { generation, character: this.normalizedCharacter, revision: this._layoutRevision };
     try {
       const shared = await this.storage.load(character);
-      if (
-        this.destroyed ||
-        generation !== this._loadGeneration ||
-        normalized !== this.normalizedCharacter ||
-        revision !== this._layoutRevision
-      ) {
-        return;
-      }
+      if (!answerStillFor(asked, this.#shownNow())) return;
       if (!shared) {
         // Migrate only the model's validated, canonical snapshot. The local
         // value may come from an older build or have been partially written.
@@ -980,23 +973,41 @@ export class DesktopWorkspace {
     return Math.max(MIN_TRACK, Math.min(maximum, Math.round(value)));
   }
 
+  /** What is shown now, as `answerStillFor` compares it. */
+  #shownNow() {
+    return {
+      destroyed: this.destroyed,
+      generation: this._loadGeneration,
+      character: this.normalizedCharacter,
+      revision: this._layoutRevision,
+    };
+  }
+
   #persist() {
     if (!this.storage || !this.character) return;
-    const revision = ++this._layoutRevision;
+    const character = this.character;
+    const asked = {
+      generation: this._loadGeneration,
+      character: this.normalizedCharacter,
+      revision: ++this._layoutRevision,
+    };
     try {
-      const pending = this.storage.write(this.character, this.layout.serialize());
+      const pending = this.storage.write(character, this.layout.serialize());
       if (pending && typeof pending.then === "function") {
         pending.then((result) => {
-          if (!result?.superseded || revision !== this._layoutRevision) return;
+          // Another character's, or an older change's: not put over what is
+          // shown now.
+          if (!result?.superseded || !answerStillFor(asked, this.#shownNow())) return;
           this.layout = WorkspaceLayout.restore({
             moduleIds: this.moduleElements.keys(),
             defaults: this.defaults,
             saved: result.layout,
-            character: this.character,
+            character,
           });
           this.#reconcile();
-          this.#setStatus(`${this.character} workspace updated from another session`);
+          this.#setStatus(`${character} workspace updated from another session`);
         }, (error) => {
+          if (this.destroyed || asked.character !== this.normalizedCharacter) return;
           this.#surfaceError(error, "Workspace changed but could not be saved");
         });
       }

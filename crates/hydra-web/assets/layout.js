@@ -126,6 +126,23 @@ export const DEFAULT_DESPANA_LAYOUT = deepFreeze({
   ],
 });
 
+/**
+ * Whether an answer from Hydra about a workspace still belongs to the one
+ * shown: `asked` is what was shown when the request went, `now` what is shown
+ * as it comes back -- each `{ generation, character, revision }`, `now` also
+ * `destroyed`. A character shown since, or loaded again, or changed again,
+ * makes the answer another's: dropped, never put over what is shown. The
+ * revision alone is not enough, since showing a character starts it again.
+ */
+export function answerStillFor(asked, now) {
+  return (
+    !now.destroyed &&
+    asked.generation === now.generation &&
+    asked.character === now.character &&
+    asked.revision === now.revision
+  );
+}
+
 /** Normalize the identity used to isolate one character's persisted layout. */
 export function normalizeLayoutCharacter(character) {
   if (typeof character !== "string") {

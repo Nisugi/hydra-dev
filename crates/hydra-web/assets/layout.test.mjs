@@ -9,6 +9,7 @@ const {
   LAYOUT_ZONES,
   WorkspaceLayout,
   WorkspaceLayoutError,
+  answerStillFor,
   defaultDespanaModuleIds,
   layoutStorageKey,
   normalizeLayoutCharacter,
@@ -384,4 +385,22 @@ test("per-character storage helpers are normalized, versioned, and isolated", ()
   assert.notEqual(layoutStorageKey("Aster"), layoutStorageKey("Briar"));
   assert.equal(layoutStorageKey("A B"), "hydra.workspace.v1:a%20b");
   assert.throws(() => layoutStorageKey("   "), WorkspaceLayoutError);
+});
+
+test("a late answer about one character's workspace is never put over another's", () => {
+  // Alice's change goes; the page then shows Bob, whose first change has the
+  // same revision as Alice's, since showing a character starts it again.
+  const alice = { generation: 1, character: normalizeLayoutCharacter("Alice"), revision: 1 };
+  const bobNow = {
+    destroyed: false,
+    generation: 2,
+    character: normalizeLayoutCharacter("Bob"),
+    revision: 1,
+  };
+  assert.equal(answerStillFor(alice, bobNow), false, "Alice's answer, Bob shown");
+  const aliceNow = { ...bobNow, generation: 1, character: alice.character };
+  assert.equal(answerStillFor(alice, aliceNow), true, "still Alice, nothing since");
+  assert.equal(answerStillFor(alice, { ...aliceNow, revision: 2 }), false, "changed since");
+  assert.equal(answerStillFor(alice, { ...aliceNow, generation: 3 }), false, "loaded again");
+  assert.equal(answerStillFor(alice, { ...aliceNow, destroyed: true }), false, "the page closed");
 });
