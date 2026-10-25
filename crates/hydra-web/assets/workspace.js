@@ -224,6 +224,26 @@ export class DesktopWorkspace {
     return true;
   }
 
+  /**
+   * The character shown, synchronized with Hydra again: after the page's
+   * connection came back, when `setCharacter` is asked for the character
+   * already shown and so does nothing. A save that never reached Hydra is
+   * sent as the load begins, and Hydra's layout taken as at the first load;
+   * answers still on their way from before are another load's, and dropped.
+   */
+  resync() {
+    if (this.destroyed || !this.character) return;
+    let saved = null;
+    if (this.storage) {
+      try {
+        saved = this.storage.read(this.character);
+      } catch (error) {
+        this.#surfaceError(error, "Unable to read the saved workspace");
+      }
+    }
+    this.#loadSharedWorkspace(++this._loadGeneration, saved);
+  }
+
   async #loadSharedWorkspace(generation, localSaved) {
     if (!this.storage || typeof this.storage.load !== "function" || !this.character) return;
     const character = this.character;

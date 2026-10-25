@@ -854,7 +854,9 @@ function attached(message) {
   restream();
   $("name").textContent = message.name;
   $("desktop-name").textContent = `${message.name} · ${message.game}`;
-  workspace.setCharacter(`${message.game}:${message.name}`);
+  // The same character again (the connection came back): its layout is
+  // synchronized with Hydra again, a save that failed meanwhile sent.
+  if (!workspace.setCharacter(`${message.game}:${message.name}`)) workspace.resync();
   inventory.reopened();
   tasks.reopened();
   trainer.reopened();

@@ -75,3 +75,29 @@ test("with neither the browser nor Hydra to keep it, a save is refused", async (
   await assert.rejects(workspace.write("GS3:Alice", JSON.stringify({ version: 1 })));
   assert.equal(asked.length, 0);
 });
+
+test("a save that failed is sent as the layout is loaded again", async () => {
+  const kept = new Map();
+  const asked = [];
+  let up = false;
+  const workspace = createDesktopWorkspaceStore({
+    localStorage: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) },
+    fetchImpl: async (_endpoint, init) => {
+      if (!up) throw new Error("the connection is down");
+      asked.push(init.method);
+      const ok = init.method === "PUT";
+      return { status: ok ? 200 : 404, ok, text: async () => "" };
+    },
+    token: () => "paired",
+  });
+  const layout = { version: 1, shown: "story" };
+  await assert.rejects(workspace.write("GS3:Alice", JSON.stringify(layout)));
+  // The connection comes back, and the page loads the layout again.
+  up = true;
+  const loaded = await workspace.load("GS3:Alice");
+  assert.deepEqual(asked, ["PUT"], "the save that failed, sent");
+  assert.deepEqual(JSON.parse(loaded), layout);
+  // Confirmed now: loaded again, Hydra's copy is asked for.
+  await workspace.load("GS3:Alice");
+  assert.deepEqual(asked, ["PUT", "GET"]);
+});
