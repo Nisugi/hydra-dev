@@ -2,7 +2,7 @@
 
 The server that hands a desktop Hydra's trigger alerts to Apple, for
 HydraFE's banners. It runs on the author's VPS beside blue-tracker, behind
-the nginx that already serves `blue-tracker.elanthia.online`. The crate's
+the nginx that already serves `blue-tracker.gs-game.uk`. The crate's
 docs (`crates/hydra-push/src/lib.rs`) say what it does. This page says how
 to put it there.
 
@@ -81,8 +81,9 @@ journalctl -u hydra-push -f
 
 ## nginx
 
-In the existing `server` block for `blue-tracker.elanthia.online` (the one
-with its `listen 443 ssl`), add:
+In `/etc/nginx/sites-available/discord-viewer`, in the first `server`
+block, the one for `blue-tracker.gs-game.uk` with its `listen 443 ssl`,
+add this after its `location /` block:
 
 ```nginx
 location /hydra-push/ {
@@ -95,7 +96,7 @@ location /hydra-push/ {
 
 ```sh
 sudo nginx -t && sudo systemctl reload nginx
-curl -i https://blue-tracker.elanthia.online/hydra-push/health   # 200
+curl -i https://blue-tracker.gs-game.uk/hydra-push/health   # 200
 ```
 
 ## Endpoints

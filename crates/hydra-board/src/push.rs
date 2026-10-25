@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 pub const FILE: &str = "push.json";
 
 /// The relay used when `push.json` names none.
-pub const RELAY: &str = "https://blue-tracker.elanthia.online/hydra-push";
+pub const RELAY: &str = "https://blue-tracker.gs-game.uk/hydra-push";
 
 /// How long the relay has to answer.
 const TIMEOUT: Duration = Duration::from_secs(15);
