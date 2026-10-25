@@ -78,16 +78,18 @@ pub const CONNECT_DEADLINE: Duration = Duration::from_mins(1);
 /// go. Lich says it as it connects.
 const KEY_DEADLINE: Duration = Duration::from_secs(5);
 
-/// How long what the player types for Lich waits, once Lich has connected,
-/// for Lich to know the character: past it, it is handed all the same.
+/// How long what the player types for Lich has waited for Lich to know the
+/// character before the player is told it still waits.
 ///
 /// Lich learns whose game it is from the game's `<app char=...>` line, and
 /// a script run before then -- a `;` typed as the character logs in --
 /// reads the character's settings under no name at all: Lich then keeps an
 /// empty set for the session, and saves it over the character's own. So
 /// the typing waits until Lich has passed that line on to its frontend,
-/// which it does only once it has read it.
-pub const NAMED_DEADLINE: Duration = Duration::from_secs(10);
+/// which it does only once it has read it, however long that is: handed
+/// sooner, it would do the harm the wait is for. What waits when Lich ends
+/// is listed as never given.
+pub const NAMED_TOLD: Duration = Duration::from_secs(10);
 
 /// What Lich passes on to its frontend once it knows the character: the
 /// game's line naming it.
@@ -350,7 +352,7 @@ async fn relay(
             changed = waits.named.changed(), if !waits.knows => {
                 waits.knows = changed.is_err() || *waits.named.borrow();
             }
-            () = tokio::time::sleep_until(waits.by), if !waits.knows => waits.knows = true,
+            () = tokio::time::sleep_until(waits.by), if !waits.knows && !waits.told => waits.tell(door),
             chunk = wire.next() => {
                 let Some(chunk) = chunk else {
                     let ended = if wire.fell_behind() { Ended::FellBehind } else { Ended::SessionGone };
@@ -392,12 +394,15 @@ fn never_given(held: Vec<String>, unwritten: &[Vec<u8>]) -> Vec<String> {
         .collect()
 }
 
-/// What is typed for Lich waits until Lich knows the character, or
-/// [`NAMED_DEADLINE`]: held, in order, the player told once that it waits.
+/// What is typed for Lich waits until Lich knows the character: held, in
+/// order, the player told as it begins to wait, and again past
+/// [`NAMED_TOLD`].
 struct Waits {
     named: watch::Receiver<bool>,
     knows: bool,
     by: tokio::time::Instant,
+    /// The player has been told it still waits, past `by`.
+    told: bool,
     held: Vec<String>,
 }
 
@@ -407,9 +412,26 @@ impl Waits {
         Self {
             knows,
             named,
-            by: tokio::time::Instant::now() + NAMED_DEADLINE,
+            by: tokio::time::Instant::now() + NAMED_TOLD,
+            told: false,
             held: Vec::new(),
         }
+    }
+
+    /// Past [`NAMED_TOLD`] and Lich still not knowing the character: the
+    /// player told what still waits, once.
+    fn tell(&mut self, door: &LichDoor) {
+        self.told = true;
+        if self.held.is_empty() {
+            return;
+        }
+        door.say(Notice::line(
+            NoticeKind::Warn,
+            format!(
+                "Lich has not said it knows the character yet: {} line(s) wait, and go as soon as it does.",
+                self.held.len()
+            ),
+        ));
     }
 
     /// `line` typed: handed now if Lich knows the character, else held.
@@ -730,6 +752,34 @@ mod tests {
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::mpsc::error::TrySendError;
     use tokio_util::sync::CancellationToken;
+
+    /// What is typed before Lich knows the character waits past the ten
+    /// seconds, the player told so, and goes only once Lich knows it.
+    #[tokio::test(start_paused = true)]
+    async fn typed_lines_wait_until_lich_knows_however_long() {
+        let (source, _game) = hydra_net::AnsweringSource::new(b"");
+        let session = hydra_session::Session::new(source);
+        let door = session.handle().lich_door();
+        let (named, knows) = tokio::sync::watch::channel(false);
+        let (typed_in, mut handed) = tokio::sync::mpsc::channel(8);
+        let mut waits = super::Waits::new(knows);
+        waits.typed(&typed_in, &door, ";eherbs".to_owned());
+        tokio::time::advance(super::NAMED_TOLD).await;
+        waits.tell(&door);
+        waits.hand_held(&typed_in, &door);
+        assert!(handed.try_recv().is_err(), "past ten seconds, still held");
+        let _ = named.send(true);
+        waits.knows = *waits.named.borrow();
+        waits.hand_held(&typed_in, &door);
+        assert_eq!(
+            handed.try_recv().ok(),
+            Some(
+                b";eherbs
+"
+                .to_vec()
+            )
+        );
+    }
 
     /// What waited for Lich to know the character is said as never given,
     /// before what waited to be written, as it was typed.
