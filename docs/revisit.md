@@ -498,6 +498,11 @@ what the review said, to be confirmed first:
 
 ## Built, not yet run live
 
+- **The push relay** (`hydra-push`): tested against an Apple double, never
+  against Apple. It's not on the VPS yet, since it needs the APNs key and
+  HydraFE's push entitlement first ([push-relay.md](push-relay.md)). Nothing
+  sends to it until the app's side, pairing and the trigger action are
+  built (N2-N4 of the push plan).
 - **Hydra updating itself** (`hydra-update`, `hydra/src/update.rs`, the
   hub's update line, the tray's entry, `Table::resume`): tested against a
   recorded listing, a test key and a running program, but not yet against

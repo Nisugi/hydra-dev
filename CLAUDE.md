@@ -42,6 +42,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-combat-log` | combat recorded: every attack, flare, hit and status the reader found, kept as hunts in the ledger, and reported on (`.cstats`) |
 | `hydra-import` | a recording read back into the ledger: every hunt and pulse a `.bytes` file holds, never twice (`hydra import`) |
 | `hydra-lookout` | the lookout: every line not yet learned, put in its own stream, so a script check stands out (`.lookout`) |
+| `hydra-push` | the push relay, on the author's server: a desktop's sealed trigger alerts handed to Apple for HydraFE ([docs/push-relay.md](docs/push-relay.md)); never in a release |
 | `hydra-survey` | the room survey: every reachable room walked, asked and logged on a map of its own (`.survey`) |
 | `hydra-ui` | toolkit-free views |
 | `hydra-board` | what the windows, the page and the table share: every character seated, the highlights, the hotbars and wheel as their files say; no window toolkit |
