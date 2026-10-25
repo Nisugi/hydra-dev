@@ -155,6 +155,45 @@ fn a_tab_stack_shows_one_widget_and_a_click_switches() {
     assert!(harness.query_by_label(crate::fixture::TOLD).is_none());
 }
 
+/// The tab clicked to show is kept with the layout: the character comes
+/// back to it.
+#[test]
+fn the_tab_clicked_is_kept_with_the_layout() {
+    let mut harness = stacked();
+    let dir = std::env::temp_dir().join(format!("hydra-tab-kept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the folder");
+    harness.state_mut().play.layouts = Some(dir.clone());
+    harness
+        .get_by_role_and_label(Role::Button, "Thoughts")
+        .click();
+    harness.run();
+    hydra_board::store::flush();
+    let saved: Vec<String> = walk(&dir)
+        .into_iter()
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .collect();
+    assert!(
+        saved.iter().any(|text| text.contains("\"showing\": 1")),
+        "{saved:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every file under `dir`.
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files.extend(walk(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
+}
+
 /// A tab not showing counts what its widget has said since it last showed,
 /// and showing it reads it all.
 #[test]

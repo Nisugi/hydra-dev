@@ -104,7 +104,8 @@ pub(super) struct Drawing<'a> {
     pub(super) entered: bool,
     /// Where each widget showing was drawn, by placed id.
     pub(super) rects: Vec<(u32, egui::Rect)>,
-    /// A tab was dragged to a new place in its strip: the layout changed.
+    /// A tab was dragged to a new place in its strip, or another tab of a
+    /// stack clicked to show: the layout changed.
     pub(super) reordered: bool,
 }
 
@@ -793,8 +794,10 @@ fn tab_strip(
         }
         .wrap_mode(egui::TextWrapMode::Truncate);
         let response = child.add_sized(rect.size(), button);
-        if response.clicked() {
+        if response.clicked() && cell.showing != index {
             cell.showing = index;
+            // The tab shown is kept with the layout, as a key turning it is.
+            drawing.reordered = true;
         }
         if drawing.arranging {
             continue;
