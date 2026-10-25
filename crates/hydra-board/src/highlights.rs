@@ -59,6 +59,9 @@ struct Shared {
     /// The data folder, whose `push.json` says the phones a highlight's
     /// push goes to: set as the highlights are first read.
     data: OnceLock<PathBuf>,
+    /// Held across one change's read, edit and setting: two changes at once
+    /// each start from what the other left, and neither is lost.
+    changing: Mutex<()>,
 }
 
 impl Default for Shared {
@@ -74,6 +77,7 @@ impl Default for Shared {
             merchant_notices: AtomicBool::new(true),
             once: Mutex::default(),
             data: OnceLock::new(),
+            changing: Mutex::default(),
         }
     }
 }
@@ -111,9 +115,17 @@ impl Highlights {
     where
         F: Fn(&mut HighlightFile) -> Result<String, String> + Send + 'static,
     {
-        let mut file = (*self.file()).clone();
-        let said = change(&mut file)?;
-        self.set(file);
+        let said = {
+            let _one_at_a_time = self
+                .0
+                .changing
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let mut file = (*self.file()).clone();
+            let said = change(&mut file)?;
+            self.set(file);
+            said
+        };
         let path = dir.join(hydra_ui::highlight::FILE);
         crate::store::edit_locked(
             dir,
@@ -326,6 +338,42 @@ fn set_read(read: Result<HighlightFile, String>, highlights: &Highlights) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Changes made at once from two places each keep the other's: the
+    /// highlights every story looks through hold both.
+    #[test]
+    fn changes_at_once_lose_neither() {
+        let dir =
+            std::env::temp_dir().join(format!("hydra-highlights-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the folder");
+        for round in 0..50 {
+            let highlights = Highlights::default();
+            let threads: Vec<_> = ["a", "b"]
+                .into_iter()
+                .map(|name| {
+                    let (highlights, dir) = (highlights.clone(), dir.clone());
+                    std::thread::spawn(move || {
+                        highlights
+                            .change(&dir, move |file| {
+                                // Long enough between the read and the setting
+                                // for the other to come in, unguarded.
+                                std::thread::sleep(std::time::Duration::from_millis(1));
+                                file.rules
+                                    .insert(name.to_owned(), hydra_ui::highlight::Rule::default());
+                                Ok(String::new())
+                            })
+                            .expect("changed");
+                    })
+                })
+                .collect();
+            for thread in threads {
+                thread.join().expect("ran");
+            }
+            assert_eq!(highlights.file().rules.len(), 2, "round {round}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Every character's highlights are of one built set, each character's
     /// its own of it; held only while a character holds it; built again
