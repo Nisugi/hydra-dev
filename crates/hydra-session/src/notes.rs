@@ -58,7 +58,9 @@ impl Note {
         self.text.lines().next().unwrap_or_default()
     }
 
-    /// Its lines, each with its links.
+    /// Its lines, each with its links: a link that does not fall on its
+    /// line's characters -- the file edited by hand, or the line changed
+    /// under it -- left out, so nothing showing a note cuts a character.
     #[must_use]
     pub fn clipped(&self) -> Vec<Clipped> {
         self.text
@@ -66,7 +68,19 @@ impl Note {
             .enumerate()
             .map(|(at, line)| Clipped {
                 text: line.to_owned(),
-                links: self.links.get(&at).cloned().unwrap_or_default(),
+                links: self
+                    .links
+                    .get(&at)
+                    .into_iter()
+                    .flatten()
+                    .filter(|link| {
+                        link.from < link.to
+                            && link.to <= line.len()
+                            && line.is_char_boundary(link.from)
+                            && line.is_char_boundary(link.to)
+                    })
+                    .cloned()
+                    .collect(),
             })
             .collect()
     }
@@ -397,6 +411,9 @@ pub fn write(
             ..Note::default()
         });
         text.clone_into(&mut note.text);
+        // The whole note is new words: links clipped onto the old ones are
+        // not theirs.
+        note.links.clear();
         now.clone_into(&mut note.changed);
         Ok(note.clone())
     })
@@ -591,6 +608,44 @@ mod tests {
 
     const NISUGI: (&str, &str) = ("Prime", "Nisugi");
     const ZOLETA: (&str, &str) = ("Prime", "Zoleta");
+
+    fn command(from: usize, to: usize, command: &str) -> LogLink {
+        LogLink {
+            from,
+            to,
+            does: Does::Command {
+                command: command.to_owned(),
+            },
+        }
+    }
+
+    /// A note written over takes none of the old one's links; a link that
+    /// does not fall on its line's characters is never handed out.
+    #[test]
+    fn a_note_written_over_loses_its_links_and_a_link_never_cuts_a_character() {
+        let dir = dir("relinked");
+        let clip = Clip {
+            lines: vec![Clipped {
+                text: "a sign".to_owned(),
+                links: vec![command(2, 6, "read sign")],
+            }],
+        };
+        let clipped = add_lines(&dir, NISUGI, "town", &clip, "now").expect("clipped");
+        assert_eq!(clipped.clipped()[0].links.len(), 1);
+        let written = write(&dir, NISUGI, "town", "a hello", "later").expect("written");
+        assert!(written.links.is_empty(), "{:?}", written.links);
+        assert!(written.clipped()[0].links.is_empty());
+        // A link left where the words changed under it: not handed out.
+        let note = Note {
+            text: "\u{e9}t\u{e9}".to_owned(),
+            links: BTreeMap::from([(0, vec![command(1, 3, "split"), command(0, 2, "whole")])]),
+            ..Note::default()
+        };
+        let links = &note.clipped()[0].links;
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].from, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A note written is read by everyone, filed under its writer; a name is
     /// the writer's own first; a line added keeps the making time.
