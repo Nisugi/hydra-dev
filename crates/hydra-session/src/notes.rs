@@ -478,15 +478,16 @@ pub fn add_lines(
             made: now.to_owned(),
             ..Note::default()
         });
-        let first = if note.text.is_empty() {
-            0
-        } else {
-            note.text.lines().count()
-        };
-        for (at, line) in (first..).zip(&clip.lines) {
-            if !note.text.is_empty() {
+        // Each line's number is the newlines before it in the text written,
+        // as `Note::clipped` counts them back: a blank line, ending what was
+        // there or beginning the clip, keeps its place.
+        let mut started = !note.text.is_empty();
+        for line in &clip.lines {
+            if started {
                 note.text.push('\n');
             }
+            started = true;
+            let at = note.text.matches('\n').count();
             note.text.push_str(&line.text);
             if !line.links.is_empty() {
                 note.links.insert(at, line.links.clone());
@@ -617,6 +618,51 @@ mod tests {
                 command: command.to_owned(),
             },
         }
+    }
+
+    /// Each clipped line's links come back on that line: after a note
+    /// ending in a blank line, and in a clip beginning with one.
+    #[test]
+    fn clipped_links_stay_on_their_lines_around_blank_ones() {
+        let dir = dir("blank-lines");
+        write(&dir, NISUGI, "town", "heading\n", "now").expect("written");
+        let sign = Clip {
+            lines: vec![Clipped {
+                text: "sign".to_owned(),
+                links: vec![command(0, 4, "read sign")],
+            }],
+        };
+        let note = add_lines(&dir, NISUGI, "town", &sign, "later").expect("clipped");
+        let lines = note.clipped();
+        let signed = lines
+            .iter()
+            .find(|line| line.text == "sign")
+            .expect("the sign's line");
+        assert_eq!(signed.links.len(), 1, "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .filter(|line| line.text.is_empty())
+                .all(|line| line.links.is_empty())
+        );
+        let opening = Clip {
+            lines: vec![
+                Clipped::default(),
+                Clipped {
+                    text: "a door".to_owned(),
+                    links: vec![command(2, 6, "go door")],
+                },
+            ],
+        };
+        let note = add_lines(&dir, NISUGI, "room", &opening, "now").expect("clipped");
+        let lines = note.clipped();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].text.is_empty() && lines[0].links.is_empty());
+        assert_eq!(
+            (lines[1].text.as_str(), lines[1].links.len()),
+            ("a door", 1)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A note written over takes none of the old one's links; a link that
