@@ -1108,6 +1108,7 @@ impl App {
         self.sessions
             .highlights()
             .set_merchants(self.own.merchant_banners(), self.own.merchant_notices());
+        crate::play::set_banner(&context, self.own.banner());
         crate::story_picture::set_rules(
             &context,
             crate::story_picture::Rules {

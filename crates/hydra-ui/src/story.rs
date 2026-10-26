@@ -497,9 +497,16 @@ impl Story {
     /// The banners still shown at `now`, oldest first.
     #[must_use]
     pub fn alerts_at(&self, now: Instant) -> Vec<(Instant, &str)> {
+        self.alerts_within(now, ALERT_FOR)
+    }
+
+    /// The banners still shown at `now` when each lasts `lasting`, oldest
+    /// first.
+    #[must_use]
+    pub fn alerts_within(&self, now: Instant, lasting: Duration) -> Vec<(Instant, &str)> {
         self.alerts
             .iter()
-            .filter(|(at, _)| now.saturating_duration_since(*at) < ALERT_FOR)
+            .filter(|(at, _)| now.saturating_duration_since(*at) < lasting)
             .map(|(at, text)| (*at, text.as_str()))
             .collect()
     }

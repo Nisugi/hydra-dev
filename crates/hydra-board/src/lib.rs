@@ -10,6 +10,7 @@
 //! in while it is open.
 //!
 //!
+pub mod banner;
 pub mod binding;
 pub mod chips;
 pub mod clip;

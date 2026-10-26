@@ -237,31 +237,92 @@ pub(super) enum Top {
 /// The top bar: who, how connected, the keys, and the layout's controls:
 /// its menu, the drawers, Arrange and Lock. What the hands hold and the clocks are
 /// widgets, in the layout with the rest.
-/// The story's banners, a highlight's alerts, each in a strip of the
-/// warning colour under the top bar while it lasts: newest last, gone after
-/// [`ALERT_FOR`](hydra_ui::story::ALERT_FOR). The window is drawn again when
-/// the oldest is due to go.
-pub(super) fn alerts(ui: &mut egui::Ui, session: u32, story: &hydra_ui::Story) {
+/// The story's banners, a highlight's alerts, floating over every window
+/// as the *Banners* page says -- where, how wide, how solid, their colours,
+/// how long -- the newest last; nothing under them moves. A click takes
+/// them away, and they are not shown again (`gone`). The window is drawn
+/// again when the oldest is due to go.
+pub(super) fn alerts(
+    ui: &mut egui::Ui,
+    session: u32,
+    story: &hydra_ui::Story,
+    gone: &mut Option<std::time::Instant>,
+) {
+    use hydra_board::banner::{Across, Down};
     let now = std::time::Instant::now();
-    let alerts = story.alerts_at(now);
+    let look = crate::play::banner(ui.ctx());
+    let lasting = std::time::Duration::from_secs(u64::from(look.seconds));
+    let alerts: Vec<_> = story
+        .alerts_within(now, lasting)
+        .into_iter()
+        .filter(|(at, _)| gone.is_none_or(|gone| *at > gone))
+        .collect();
     let Some(oldest) = alerts.first().map(|(at, _)| *at) else {
         return;
     };
-    egui::Panel::top(egui::Id::new(("play-alerts", session))).show(ui, |ui| {
-        let ground = theme::color(ui.ctx(), T::Warning);
-        for (_, text) in &alerts {
-            egui::Frame::new()
-                .fill(ground)
-                .inner_margin(4.0)
-                .corner_radius(theme::corner(ui.ctx()))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.colored_label(theme::readable_on(ground), *text);
-                });
-        }
-    });
-    let left = hydra_ui::story::ALERT_FOR.saturating_sub(now.saturating_duration_since(oldest));
-    ui.ctx().request_repaint_after(left);
+    let ctx = ui.ctx().clone();
+    let ground = look
+        .ground
+        .map_or_else(|| theme::color(&ctx, T::Warning), theme::rgb);
+    let words = look
+        .text
+        .map_or_else(|| theme::readable_on(ground), theme::rgb);
+    let ground = ground.gamma_multiply(look.opacity);
+    let screen = ctx.content_rect();
+    let width = (screen.width() * look.width).max(120.0);
+    let align = match (look.across, look.down) {
+        (Across::Left, Down::Top) => egui::Align2::LEFT_TOP,
+        (Across::Centre, Down::Top) => egui::Align2::CENTER_TOP,
+        (Across::Right, Down::Top) => egui::Align2::RIGHT_TOP,
+        (Across::Left, Down::Middle) => egui::Align2::LEFT_CENTER,
+        (Across::Centre, Down::Middle) => egui::Align2::CENTER_CENTER,
+        (Across::Right, Down::Middle) => egui::Align2::RIGHT_CENTER,
+        (Across::Left, Down::Bottom) => egui::Align2::LEFT_BOTTOM,
+        (Across::Centre, Down::Bottom) => egui::Align2::CENTER_BOTTOM,
+        (Across::Right, Down::Bottom) => egui::Align2::RIGHT_BOTTOM,
+    };
+    // Clear of the top bar and the command line, and of the window's edge.
+    let offset = match look.down {
+        Down::Top => egui::vec2(0.0, 36.0),
+        Down::Middle => egui::Vec2::ZERO,
+        Down::Bottom => egui::vec2(0.0, -40.0),
+    } + match look.across {
+        Across::Left => egui::vec2(8.0, 0.0),
+        Across::Centre => egui::Vec2::ZERO,
+        Across::Right => egui::vec2(-8.0, 0.0),
+    };
+    let shown = egui::Area::new(egui::Id::new(("play-alerts", session)))
+        .order(egui::Order::Foreground)
+        .anchor(align, offset)
+        .interactable(true)
+        .show(&ctx, |ui| {
+            ui.set_width(width);
+            for (_, text) in &alerts {
+                egui::Frame::new()
+                    .fill(ground)
+                    .inner_margin(6.0)
+                    .corner_radius(theme::corner(&ctx))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 12.0);
+                        ui.colored_label(words, *text);
+                    });
+            }
+        });
+    let clicked = ui
+        .interact(
+            shown.response.rect,
+            egui::Id::new(("play-alerts-click", session)),
+            egui::Sense::click(),
+        )
+        .on_hover_text("Click to take it away")
+        .clicked();
+    if clicked || shown.response.clicked() {
+        *gone = Some(now);
+        ctx.request_repaint();
+        return;
+    }
+    let left = lasting.saturating_sub(now.saturating_duration_since(oldest));
+    ctx.request_repaint_after(left);
 }
 
 pub(super) fn top(

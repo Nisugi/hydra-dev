@@ -121,6 +121,8 @@ struct File {
     pictures_folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     graphics: Option<String>,
+    #[serde(default, skip_serializing_if = "crate::banner::BannerFile::is_empty")]
+    banner: crate::banner::BannerFile,
 }
 
 /// How the windows are drawn on Windows: the graphics API wgpu opens.
@@ -371,12 +373,34 @@ impl Own {
     /// `theme_problem` why the one chosen cannot be worn.
     #[must_use]
     pub fn pages(&self, themes: &[String], theme_problem: Option<&str>) -> Vec<Page> {
-        let mut pages = vec![self.general_page(), self.hub_page(themes, theme_problem)];
+        let mut pages = vec![
+            self.general_page(),
+            self.hub_page(themes, theme_problem),
+            self.file.banner.page(FILE),
+        ];
         // The lookout's, kept in a file of its own beside this one.
         if let Some(data) = &self.data {
             pages.push(crate::lookout::page(data, &hydra_lookout::counts_all()));
         }
         pages
+    }
+
+    /// A change on the *Banners* page, `key` one of its own; `None` for
+    /// another key.
+    fn banner_change(&mut self, key: &str, to: Option<&str>) -> Option<Result<String, String>> {
+        let banner = key.strip_prefix(crate::banner::KEY)?;
+        let mut file = self.file.clone();
+        Some(
+            file.banner
+                .change(banner, to)
+                .and_then(|said| self.keep(file).map(|()| said)),
+        )
+    }
+
+    /// How banners are shown, as the *Banners* page says.
+    #[must_use]
+    pub fn banner(&self) -> crate::banner::Look {
+        self.file.banner.look()
     }
 
     /// The *General* page.
@@ -861,6 +885,9 @@ impl Own {
     ///
     /// Why nothing was changed.
     pub fn change(&mut self, key: &str, to: Option<&str>) -> Result<String, String> {
+        if let Some(done) = self.banner_change(key, to) {
+            return done;
+        }
         if let Some(lookout) = key.strip_prefix(crate::lookout::KEY) {
             let data = self.data.as_deref().ok_or_else(|| {
                 "There is no data folder to keep the lookout's choices in.".to_owned()
@@ -1119,14 +1146,15 @@ mod tests {
         assert!(!row.here);
     }
 
-    /// Hydra's own settings are two pages: *General* -- what it records,
-    /// serves, plays and is -- and *Hub*, the theme it wears, there alone.
+    /// Hydra's own settings are three pages: *General* -- what it records,
+    /// serves, plays and is -- *Hub*, the theme it wears, there alone, and
+    /// *Banners*, how every window shows them.
     #[test]
-    fn hydras_own_settings_are_general_and_hub() {
+    fn hydras_own_settings_are_general_hub_and_banners() {
         let own = Own::default();
         let pages = own.pages(&["Despana".to_owned()], None);
         let ids: Vec<&str> = pages.iter().map(|page| page.id.as_str()).collect();
-        assert_eq!(ids, [PAGE, HUB_PAGE]);
+        assert_eq!(ids, [PAGE, HUB_PAGE, crate::banner::PAGE]);
         let keys = |at: usize| -> Vec<&str> {
             pages[at]
                 .rows

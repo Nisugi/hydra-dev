@@ -149,6 +149,23 @@ pub(crate) struct PlayView<'a> {
     pub(crate) streams: &'a [String],
 }
 
+/// How banners are shown now, as the *Banners* page says: set each frame
+/// for every play window to draw by.
+pub(crate) fn set_banner(context: &egui::Context, look: hydra_board::banner::Look) {
+    context.data_mut(|data| data.insert_temp(banner_id(), look));
+}
+
+/// How banners are shown now; the page's defaults before anything set it.
+pub(crate) fn banner(context: &egui::Context) -> hydra_board::banner::Look {
+    context
+        .data(|data| data.get_temp(banner_id()))
+        .unwrap_or_else(|| hydra_board::banner::BannerFile::default().look())
+}
+
+fn banner_id() -> egui::Id {
+    egui::Id::new("banner-look")
+}
+
 /// A play window's own state, which outlives a frame.
 #[derive(Debug)]
 pub(crate) struct Play {
@@ -220,6 +237,9 @@ pub(crate) struct Play {
     /// `Some(true)` once the layout changed meanwhile, to be written when
     /// it is let go.
     save_held: Option<bool>,
+    /// When the player last clicked the banners away: those before it are
+    /// not shown again.
+    banners_gone: Option<std::time::Instant>,
     /// The line being typed.
     input: String,
     /// What was typed, for up and down.
@@ -322,6 +342,7 @@ impl Play {
             out: None,
             unsaved: None,
             save_held: None,
+            banners_gone: None,
             input: String::new(),
             history,
             walked: false,
@@ -483,7 +504,7 @@ impl Play {
         let session = self.session;
         let (mut changed, top_asked) = self.top_bar(ui, view);
         asked = asked.or(top_asked);
-        draw::alerts(ui, session, view.story);
+        draw::alerts(ui, session, view.story, &mut self.banners_gone);
         // The command line: at the foot of the window, unless a Command line
         // widget is placed, when that widget draws it.
         let placed_input = self.layout.as_ref().is_some_and(Layout::has_input);
