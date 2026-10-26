@@ -39,6 +39,58 @@ impl StyledRun {
             ..Self::default()
         }
     }
+
+    /// The game's prompt, `text`: drawn a character at a time in the
+    /// theme's prompt colours ([`prompt_coloured`]).
+    #[must_use]
+    pub fn prompt(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+            preset: Some(PROMPT.to_owned()),
+            ..Self::default()
+        }
+    }
+
+    /// Whether it is the game's prompt ([`StyledRun::prompt`]).
+    #[must_use]
+    pub fn is_prompt(&self) -> bool {
+        self.preset.as_deref() == Some(PROMPT)
+    }
+}
+
+/// The preset a prompt's run carries.
+pub const PROMPT: &str = "prompt";
+
+/// `runs` as they are drawn: each prompt among them a run a character,
+/// each character in its look from `palette`, one with none faint
+/// (`Token::Muted`). Borrowed when there is no prompt.
+#[must_use]
+pub fn prompt_coloured<'a>(
+    runs: &'a [StyledRun],
+    palette: &crate::theme::Palette,
+) -> std::borrow::Cow<'a, [StyledRun]> {
+    if !runs.iter().any(StyledRun::is_prompt) {
+        return std::borrow::Cow::Borrowed(runs);
+    }
+    let faint = crate::theme::hex(palette.get(crate::theme::Token::Muted));
+    let mut out = Vec::with_capacity(runs.len() + 4);
+    for run in runs {
+        if !run.is_prompt() {
+            out.push(run.clone());
+            continue;
+        }
+        for character in run.text.chars() {
+            let look = palette.prompt(character).unwrap_or_default();
+            out.push(StyledRun {
+                text: character.to_string(),
+                preset: None,
+                color: Some(look.fg.map_or_else(|| faint.clone(), crate::theme::hex)),
+                background: look.bg.map(crate::theme::hex),
+                ..run.clone()
+            });
+        }
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 /// What a click on a run does: the game's `<a>` and `<d>` links as a
@@ -220,6 +272,27 @@ pub fn is_web(href: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A prompt is drawn a character at a time in the theme's prompt
+    /// colours, one the theme gives none faint; other runs as they were.
+    #[test]
+    fn a_prompt_is_coloured_a_character_at_a_time() {
+        let palette = crate::theme::Palette::bare();
+        let runs = [StyledRun::plain("[7:08] "), StyledRun::prompt("R>")];
+        let drawn = prompt_coloured(&runs, &palette);
+        let texts: Vec<&str> = drawn.iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(texts, ["[7:08] ", "R", ">"]);
+        let wrong = crate::theme::hex(palette.get(crate::theme::Token::Wrong));
+        let muted = crate::theme::hex(palette.get(crate::theme::Token::Muted));
+        assert_eq!(drawn[1].color.as_deref(), Some(wrong.as_str()));
+        assert_eq!(drawn[2].color.as_deref(), Some(muted.as_str()));
+        assert!(drawn[0].color.is_none(), "not a prompt: as it was");
+        let plain = [StyledRun::plain("no prompt")];
+        assert!(matches!(
+            prompt_coloured(&plain, &palette),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
 
     fn link(kind: LinkKind, text: &str) -> Link {
         Link {

@@ -109,6 +109,25 @@ impl Lines {
         }
     }
 
+    /// The game's prompt as this draws it, in the theme's prompt colours,
+    /// with what was `typed` at it after it, faint: none for a prompt alone.
+    fn prompt_row(self, ui: &mut egui::Ui, at: Stamp, prompt: &str, typed: &str) {
+        let faint = ui.visuals().weak_text_color();
+        let mut runs = vec![StyledRun::prompt(prompt)];
+        if !typed.is_empty() {
+            runs.push(StyledRun {
+                color: Some(format!(
+                    "#{:02x}{:02x}{:02x}",
+                    faint.r(),
+                    faint.g(),
+                    faint.b()
+                )),
+                ..StyledRun::plain(typed)
+            });
+        }
+        let _ = self.label(ui, at, (None, &runs, Sortable::No));
+    }
+
     /// A line of the game's as this draws it: its runs, with the time `at`
     /// where this puts it; kept when the pass's right-click, `clicked`,
     /// was in it, unless it is `sortable` by no rule; the link clicked in
@@ -119,8 +138,11 @@ impl Lines {
         at: Stamp,
         (clicked, runs, sortable): (Option<egui::Pos2>, &[StyledRun], Sortable<'_>),
     ) -> Option<Clicked> {
-        let all = self.with_stamp(at, runs);
-        let mut job = text::job(&all, ui.style(), &theme::palette(ui.ctx()));
+        let palette = theme::palette(ui.ctx());
+        let stamped = self.with_stamp(at, runs);
+        // A prompt a character at a time, in the theme's prompt colours.
+        let all = hydra_ui::prompt_coloured(&stamped, &palette);
+        let mut job = text::job(&all, ui.style(), &palette);
         // A blank line the game sent is its formatting -- between the
         // paragraphs of `exp`, before WEALTH's last line -- and a line tall
         // in the story's font. Holding no text, its job would hold no font,
@@ -326,12 +348,8 @@ pub(super) fn story(
                             .take()
                             .or(options.label(ui, *at, (right_click, runs, sortable)));
                 }
-                Shown::Typed { prompt, line } => {
-                    weak_row(ui, &options.stamped(*at, &format!("{prompt}{line}")));
-                }
-                Shown::Prompt(prompt) => {
-                    weak_row(ui, &options.stamped(*at, prompt));
-                }
+                Shown::Typed { prompt, line } => options.prompt_row(ui, *at, prompt, line),
+                Shown::Prompt(prompt) => options.prompt_row(ui, *at, prompt, ""),
                 Shown::Gap => {
                     let wrong = theme::color(ui.ctx(), T::Wrong);
                     plain_row(ui, "Some lines were missed here.", wrong, false);

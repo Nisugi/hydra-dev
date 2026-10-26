@@ -824,13 +824,51 @@ impl Token {
     }
 }
 
+/// How one character of the game's prompt is drawn: `R` for roundtime,
+/// `!` bleeding, `S` stunned, `H` hiding. Either left out is the prompt's
+/// own: faint, on the story's ground.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PromptLook {
+    /// Its colour.
+    pub fg: Option<Rgb>,
+    /// Its ground.
+    pub bg: Option<Rgb>,
+}
+
+/// The prompt characters every theme colours unless it says otherwise, each
+/// in the colour of what it means: roundtime and bleeding as an error,
+/// stunned as a warning, hiding as a link. `>` and the rest are faint.
+#[must_use]
+pub fn prompt_defaults(palette: &Palette) -> std::collections::BTreeMap<char, PromptLook> {
+    [
+        ('R', Token::Wrong),
+        ('!', Token::Wrong),
+        ('S', Token::Warning),
+        ('H', Token::Link),
+    ]
+    .into_iter()
+    .map(|(character, token)| {
+        (
+            character,
+            PromptLook {
+                fg: Some(palette.get(token)),
+                bg: None,
+            },
+        )
+    })
+    .collect()
+}
+
 /// A colour for every token, and for each kind of line named one by one
-/// that the theme colours on its own (`flare:acid`).
+/// that the theme colours on its own (`flare:acid`), and each prompt
+/// character's look.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Palette {
     colors: [Rgb; Token::ALL.len()],
     /// A named line's colour by its preset, over its kind's.
     names: std::sync::Arc<std::collections::BTreeMap<String, Rgb>>,
+    /// Each prompt character's look; one not here is faint.
+    prompt: std::sync::Arc<std::collections::BTreeMap<char, PromptLook>>,
 }
 
 impl Palette {
@@ -842,10 +880,30 @@ impl Palette {
         for (slot, token) in colors.iter_mut().zip(Token::ALL) {
             *slot = token.bare();
         }
-        Self {
+        let mut palette = Self {
             colors,
             names: std::sync::Arc::default(),
-        }
+            prompt: std::sync::Arc::default(),
+        };
+        palette.set_prompt(prompt_defaults(&palette));
+        palette
+    }
+
+    /// How the prompt character `character` is drawn; `None`, faint.
+    #[must_use]
+    pub fn prompt(&self, character: char) -> Option<PromptLook> {
+        self.prompt.get(&character).copied()
+    }
+
+    /// Every prompt character's look, by character.
+    #[must_use]
+    pub fn prompts(&self) -> &std::collections::BTreeMap<char, PromptLook> {
+        &self.prompt
+    }
+
+    /// Draw the prompt characters as `looks` say.
+    pub fn set_prompt(&mut self, looks: std::collections::BTreeMap<char, PromptLook>) {
+        self.prompt = std::sync::Arc::new(looks);
     }
 
     /// `token`'s colour.

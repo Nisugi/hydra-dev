@@ -168,6 +168,7 @@ impl Editor {
             pins: self.recipe.pins.clone(),
             plain: self.recipe.plain.clone(),
             names: self.recipe.names.clone(),
+            prompt: self.recipe.prompt.clone(),
             shape: ShapeFile::differing(&self.shape, &base_shape),
             kind: TypeFile::differing(&self.kind, &base_kind),
             frame: self.frame.clone(),

@@ -206,6 +206,9 @@ pub struct Recipe {
     /// their own over their kind's, by their preset; `None`, drawn as the
     /// story's own text.
     pub names: BTreeMap<String, Option<Rgb>>,
+    /// Prompt characters given a look of their own, over the defaults
+    /// ([`super::prompt_defaults`]).
+    pub prompt: BTreeMap<char, super::PromptLook>,
 }
 
 impl Default for Recipe {
@@ -222,6 +225,7 @@ impl Default for Recipe {
             pins: BTreeMap::new(),
             plain: BTreeSet::new(),
             names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
         }
     }
 }
@@ -380,6 +384,9 @@ pub fn generate(recipe: &Recipe) -> Palette {
             .map(|(name, color)| (name.clone(), color.unwrap_or(text)))
             .collect(),
     );
+    let mut prompt = super::prompt_defaults(&palette);
+    prompt.extend(recipe.prompt.iter().map(|(c, look)| (*c, *look)));
+    palette.set_prompt(prompt);
     palette
 }
 

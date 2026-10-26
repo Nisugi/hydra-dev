@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::shape::{Shape, ShapeFile};
 use super::typeface::{Type, TypeFile};
-use super::{Palette, Recipe, Rgb, Scheme, Token, generate, hex, parse_hex};
+use super::{Palette, PromptLook, Recipe, Rgb, Scheme, Token, generate, hex, parse_hex};
 
 /// What a theme resolves to when it is worn: its palette, its shape and
 /// its type.
@@ -78,6 +78,8 @@ pub struct Theme {
     /// their preset (`flare:acid`); `None`, drawn as the story's own text.
     /// A name no table has now is kept as written.
     pub names: BTreeMap<String, Option<Rgb>>,
+    /// Prompt characters given a look of their own (`[prompt]`).
+    pub prompt: BTreeMap<char, PromptLook>,
     /// The parts of the shape it sets.
     pub shape: ShapeFile,
     /// The parts of the type it sets.
@@ -128,6 +130,8 @@ struct File {
     pins: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     names: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    prompt: BTreeMap<String, PromptFile>,
     #[serde(default, skip_serializing_if = "ShapeFile::is_empty")]
     shape: ShapeFile,
     #[serde(default, rename = "type", skip_serializing_if = "TypeFile::is_empty")]
@@ -224,6 +228,7 @@ impl Theme {
             pins,
             plain: BTreeSet::new(),
             names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -245,6 +250,7 @@ impl Theme {
             pins: BTreeMap::new(),
             plain: BTreeSet::new(),
             names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -277,6 +283,7 @@ impl Theme {
             pins.insert(token, rgb);
         }
         let names = names_read(&file.names)?;
+        let prompt = prompt_read(&file.prompt)?;
         file.recipe.over(Recipe::default())?;
         Ok(Self {
             name: file.name.unwrap_or_else(|| stem.to_owned()),
@@ -285,6 +292,7 @@ impl Theme {
             pins,
             plain,
             names,
+            prompt,
             shape: file.shape,
             kind: file.kind,
             frame: file.frame,
@@ -309,6 +317,7 @@ impl Theme {
                 )
                 .collect(),
             names: names_written(&self.names),
+            prompt: prompt_written(&self.prompt),
             shape: self.shape.clone(),
             kind: self.kind.clone(),
             frame: self.frame.clone(),
@@ -420,6 +429,9 @@ impl Themes {
                     .iter()
                     .map(|(name, color)| (name.clone(), *color)),
             );
+            recipe
+                .prompt
+                .extend(theme.prompt.iter().map(|(c, look)| (*c, *look)));
             shape = theme.shape.over(shape);
             kind = theme.kind.over(kind);
         }
@@ -494,6 +506,66 @@ impl Themes {
             frame: self.frame(name)?,
         })
     }
+}
+
+/// One `[prompt]` entry: a colour alone, or a colour and a ground.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+enum PromptFile {
+    /// `R = "#e05050"`.
+    Fg(String),
+    /// `S = { fg = "#e0a030", bg = "#302010" }`.
+    Both {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fg: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bg: Option<String>,
+    },
+}
+
+/// A file's `[prompt]` table as each character's look.
+fn prompt_read(table: &BTreeMap<String, PromptFile>) -> Result<BTreeMap<char, PromptLook>, String> {
+    let colour = |key: &str, written: &str| {
+        parse_hex(written).ok_or_else(|| format!("[prompt] {key} = `{written}` is not a colour"))
+    };
+    let mut looks = BTreeMap::new();
+    for (key, entry) in table {
+        let mut chars = key.chars();
+        let (Some(character), None) = (chars.next(), chars.next()) else {
+            return Err(format!(
+                "[prompt] `{key}`: one character of the prompt, as R or !"
+            ));
+        };
+        let look = match entry {
+            PromptFile::Fg(fg) => PromptLook {
+                fg: Some(colour(key, fg)?),
+                bg: None,
+            },
+            PromptFile::Both { fg, bg } => PromptLook {
+                fg: fg.as_deref().map(|fg| colour(key, fg)).transpose()?,
+                bg: bg.as_deref().map(|bg| colour(key, bg)).transpose()?,
+            },
+        };
+        looks.insert(character, look);
+    }
+    Ok(looks)
+}
+
+/// Each character's look as a file's `[prompt]` table.
+fn prompt_written(looks: &BTreeMap<char, PromptLook>) -> BTreeMap<String, PromptFile> {
+    looks
+        .iter()
+        .map(|(character, look)| {
+            let entry = match (look.fg, look.bg) {
+                (Some(fg), None) => PromptFile::Fg(hex(fg)),
+                (fg, bg) => PromptFile::Both {
+                    fg: fg.map(hex),
+                    bg: bg.map(hex),
+                },
+            };
+            (character.to_string(), entry)
+        })
+        .collect()
 }
 
 /// A file's `[names.<kind>]` tables as presets and their colours.
@@ -637,6 +709,7 @@ mod tests {
             pins: BTreeMap::new(),
             plain: BTreeSet::new(),
             names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -648,6 +721,7 @@ mod tests {
             pins: BTreeMap::new(),
             plain: BTreeSet::new(),
             names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -769,6 +843,66 @@ mod tests {
             Theme::parse("[pins]\nhealth = \"none\"\n", "x")
                 .unwrap_err()
                 .contains("only a kind of line")
+        );
+    }
+
+    /// The prompt's characters: a colour alone or a colour and a ground,
+    /// read and written back, over the base's, the four defaults from the
+    /// theme's own colours where a theme says nothing, `>` left faint.
+    #[test]
+    fn prompt_characters_are_coloured_by_the_theme() {
+        let based = Theme::parse(
+            concat!(
+                "[prompt]\n",
+                "R = \"#e05050\"\n",
+                "S = { fg = \"#e0a030\", bg = \"#302010\" }\n",
+            ),
+            "Based",
+        )
+        .unwrap();
+        assert_eq!(
+            based.prompt.get(&'S'),
+            Some(&PromptLook {
+                fg: Some([0xe0, 0xa0, 0x30]),
+                bg: Some([0x30, 0x20, 0x10])
+            })
+        );
+        assert_eq!(Theme::parse(&based.to_toml(), "x").unwrap(), based);
+        let over = Theme::parse(
+            "base = \"Based\"
+[prompt]
+H = \"#8080ff\"\n",
+            "Over",
+        )
+        .unwrap();
+        let mut themes = Themes::built_in();
+        themes.add(based);
+        themes.add(over);
+        let palette = themes.outfit("Over").unwrap().palette;
+        assert_eq!(
+            palette.prompt('R').and_then(|look| look.fg),
+            Some([0xe0, 0x50, 0x50]),
+            "the base's"
+        );
+        assert_eq!(
+            palette.prompt('H').and_then(|look| look.fg),
+            Some([0x80, 0x80, 0xff]),
+            "its own"
+        );
+        assert_eq!(
+            palette.prompt('!').and_then(|look| look.fg),
+            Some(palette.get(Token::Wrong)),
+            "the default: as an error"
+        );
+        assert_eq!(palette.prompt('>'), None, "faint");
+        assert!(
+            Theme::parse(
+                "[prompt]
+RS = \"#ffffff\"\n",
+                "x"
+            )
+            .is_err(),
+            "one character"
         );
     }
 

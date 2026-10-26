@@ -1286,7 +1286,7 @@ impl Story {
             && !prompt.trim().is_empty()
         {
             self.streams
-                .hear(COMBAT, std::iter::once(vec![StyledRun::plain(&prompt)]));
+                .hear(COMBAT, std::iter::once(vec![StyledRun::prompt(&prompt)]));
         }
     }
 
