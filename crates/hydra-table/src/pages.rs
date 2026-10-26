@@ -38,6 +38,8 @@ const SHOWN: [(TeamMode, &str); 4] = [
     (TeamMode::Tui, "A terminal"),
     (TeamMode::Headless, "Nothing: headless"),
 ];
+/// The *Shown in* choice of a terminal of its own, whoever starts it.
+const OWN_TERMINAL: (&str, &str) = ("own_tui", "Its own terminal");
 /// The *General* page's sorter switch, its width and its long names.
 const SORTER: &str = "sorter";
 const SORTER_WIDTH: &str = "sorter_width";
@@ -73,6 +75,10 @@ struct ShownIn {
     /// Its play window when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mode: Option<TeamMode>,
+    /// Shown in a terminal, one of its own, even when a terminal's hub
+    /// starts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    own_terminal: Option<bool>,
 }
 
 impl ShownIn {
@@ -210,9 +216,21 @@ pub fn travel_settings(dir: &Path, character: &str) -> TravelSettings {
 /// chosen.
 #[must_use]
 pub fn shown_in(dir: &Path, character: &str) -> TeamMode {
-    read::<ShownIn>(dir, character, ShownIn::SECTION)
-        .mode
-        .unwrap_or_default()
+    shown_in_own(dir, character).unwrap_or_default()
+}
+
+/// Whether `character` is shown in a terminal of its own, even when a
+/// terminal's hub starts it: its *Shown in* says so.
+#[must_use]
+pub fn own_terminal(dir: &Path, character: &str) -> bool {
+    read::<ShownIn>(dir, character, ShownIn::SECTION).own_terminal == Some(true)
+}
+
+/// How `character` is shown as it starts on its own, when its *Shown in* is
+/// chosen; `None` when it is not, and where it starts from decides.
+#[must_use]
+pub fn shown_in_own(dir: &Path, character: &str) -> Option<TeamMode> {
+    read::<ShownIn>(dir, character, ShownIn::SECTION).mode
 }
 
 /// `mode` as the settings file and the menu write it.
@@ -286,15 +304,24 @@ fn general_rows(
         help: "How this character is shown as it starts on its own, from its next start: its \
                play window; the web page served for it, with no play window; a terminal opened \
                on it, in a console window of its own; or nothing, its card opening a play \
-               window when asked. A team it starts with shows it as the team says."
+               window when asked. A team it starts with shows it as the team says. Unless                chosen, a terminal's hub that starts it shows it there, and anything else as                Hydra's hub is set on the Window page: the windows, or a terminal."
             .to_owned(),
-        kind: RowKind::Choice(
-            SHOWN
+        kind: RowKind::Choice({
+            let mut choices: Vec<(String, String)> = SHOWN
                 .iter()
                 .map(|(mode, said)| (mode_word(*mode), (*said).to_owned()))
-                .collect(),
-        ),
-        value: Value::Text(mode_word(shown.mode.unwrap_or_default())),
+                .collect();
+            choices.insert(
+                3,
+                (OWN_TERMINAL.0.to_owned(), OWN_TERMINAL.1.to_owned()),
+            );
+            choices
+        }),
+        value: Value::Text(if shown.own_terminal == Some(true) {
+            OWN_TERMINAL.0.to_owned()
+        } else {
+            mode_word(shown.mode.unwrap_or_default())
+        }),
         here: shown.mode.is_some(),
         from: None,
     };
@@ -734,15 +761,18 @@ fn shown_in_change(
     to: Option<&str>,
 ) -> Result<String, String> {
     let mut shown: ShownIn = section(file, ShownIn::SECTION)?;
-    shown.mode = match to.map(str::trim) {
+    let word = to.map(|word| word.trim().trim_matches('"'));
+    shown.own_terminal = (word == Some(OWN_TERMINAL.0)).then_some(true);
+    shown.mode = match word {
         None => None,
+        Some(word) if word == OWN_TERMINAL.0 => Some(TeamMode::Tui),
         Some(word) => Some(
             SHOWN
                 .iter()
                 .map(|(mode, _)| *mode)
                 .find(|mode| mode_word(*mode) == word)
                 .ok_or_else(|| {
-                    format!("`{word}` is not a choice: say gui, web, tui or headless.")
+                    format!("`{word}` is not a choice: say gui, web, tui, own_tui or headless.")
                 })?,
         ),
     };
@@ -752,6 +782,9 @@ fn shown_in_change(
         TeamMode::Web => {
             format!("{name} is served on the web page as it starts, with no play window.")
         }
+        TeamMode::Tui if shown.own_terminal == Some(true) => format!(
+            "{name} opens a terminal of its own as it starts, whoever starts it, with no play              window."
+        ),
         TeamMode::Tui => format!("{name} opens a terminal as it starts, with no play window."),
         TeamMode::Headless => format!("{name} starts headless: its card opens a play window."),
     })
@@ -955,7 +988,7 @@ mod tests {
             panic!("a choice: {:?}", shown.kind);
         };
         let words: Vec<&str> = choices.iter().map(|(word, _)| word.as_str()).collect();
-        assert_eq!(words, ["gui", "web", "tui", "headless"]);
+        assert_eq!(words, ["gui", "web", "tui", "own_tui", "headless"]);
 
         let done = apply(&dir, &change(GENERAL, SHOWN_IN, Some("tui")));
         assert_eq!(
@@ -978,7 +1011,15 @@ mod tests {
             assert_eq!(shown_in(&dir, "GS3:Ashryn"), mode, "{word}");
         }
 
+        let own = apply(&dir, &change(GENERAL, SHOWN_IN, Some("own_tui")));
+        assert!(own.said.contains("of its own"), "{}", own.said);
+        assert_eq!(shown_in(&dir, "GS3:Ashryn"), TeamMode::Tui);
+        assert!(own_terminal(&dir, "GS3:Ashryn"));
+        let now = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&now, GENERAL, SHOWN_IN).expect("row");
+        assert_eq!(shown.value, Value::Text("own_tui".to_owned()));
         apply(&dir, &change(GENERAL, SHOWN_IN, Some("web")));
+        assert!(!own_terminal(&dir, "GS3:Ashryn"), "another choice ends it");
         let refused = apply(&dir, &change(GENERAL, SHOWN_IN, Some("window")));
         assert!(refused.said.contains("not a choice"), "{}", refused.said);
         assert_eq!(shown_in(&dir, "GS3:Ashryn"), TeamMode::Web, "unchanged");

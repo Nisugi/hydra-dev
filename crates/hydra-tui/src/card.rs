@@ -88,6 +88,8 @@ pub fn scaled([x, y, width, height]: [f32; 4]) -> Rect {
 pub enum Button {
     /// Show the character's screen.
     Window,
+    /// Open the character in a terminal of its own.
+    Terminal,
     /// The character's log.
     Log,
     /// Quit the character, once the player has said yes.
@@ -100,8 +102,9 @@ pub enum Button {
 
 impl Button {
     /// Every button, in no order a card keeps.
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Window,
+        Self::Terminal,
         Self::Log,
         Self::Quit,
         Self::Reconnect,
@@ -115,7 +118,7 @@ impl Button {
         if closed {
             &[Self::Reconnect, Self::Remove, Self::Log]
         } else {
-            &[Self::Window, Self::Log, Self::Quit]
+            &[Self::Window, Self::Terminal, Self::Log, Self::Quit]
         }
     }
 
@@ -124,6 +127,7 @@ impl Button {
     pub const fn verb(self) -> &'static str {
         match self {
             Self::Window => "window",
+            Self::Terminal => "terminal",
             Self::Log => "log",
             Self::Quit => "quit",
             Self::Reconnect => "reconnect",
@@ -142,6 +146,7 @@ impl Button {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Window => "Window",
+            Self::Terminal => "Terminal",
             Self::Log => "Log",
             Self::Quit => "Quit",
             Self::Reconnect => "Reconnect",
@@ -480,7 +485,12 @@ mod tests {
         let shown: String = room.chars().take(20).collect();
         assert!(row(&buf, 2).contains(&shown), "{}", row(&buf, 2));
         let buttons = row(&buf, 3);
-        assert!(buttons.starts_with("[Window] [Log] [Quit]"), "{buttons}");
+        assert!(
+            buttons.starts_with("[Window] [Terminal] [Log] [Quit]"),
+            "{buttons}"
+        );
+        let terminal = u16::try_from(buttons.find("[Terminal]").unwrap_or(0)).unwrap_or(0);
+        assert_eq!(hits.at(terminal + 1, 3), Some(&Button::Terminal.target(7)));
         let quit = u16::try_from(buttons.find("[Quit]").unwrap_or(0)).unwrap_or(0);
         assert_eq!(hits.at(quit + 1, 3), Some(&Button::Quit.target(7)));
     }

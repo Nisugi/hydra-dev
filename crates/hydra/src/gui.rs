@@ -116,7 +116,12 @@ pub(crate) fn run(
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
     #[cfg(windows)]
-    let tray = crate::tray::Tray::start(sessions.clone(), runtime.handle().clone(), bring_up);
+    let tray = {
+        let hub = sessions.clone();
+        crate::tray::Tray::start(sessions.clone(), runtime.handle().clone(), move || {
+            open_hub(&hub, &bring_up);
+        })
+    };
     runtime.spawn(stop_on_ctrl_c(Arc::clone(&table)));
 
     let mut closes = sessions.closes();
@@ -248,6 +253,21 @@ fn claim(
             "Hydra is already running on {}: `hydra` opens its windows.",
             data.display()
         )),
+    }
+}
+
+/// The hub opened where Hydra's own settings say: a terminal on it, when
+/// Hydra's hub is a terminal's; else the windows' hub, as `windows` brings
+/// it up.
+#[cfg(windows)]
+fn open_hub(sessions: &Sessions, windows: &impl Fn()) {
+    if sessions.own().hub_in_terminal() {
+        if let Err(why) = crate::terminal::open(None) {
+            eprintln!("[hydra] {why}");
+            sessions.tell(why);
+        }
+    } else {
+        windows();
     }
 }
 

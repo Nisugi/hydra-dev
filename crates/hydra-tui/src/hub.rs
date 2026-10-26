@@ -99,6 +99,8 @@ pub enum Asked {
     Open(Box<dyn Overlay>),
     /// Open this seat's log.
     Log(u32),
+    /// Open this seat in a terminal of its own.
+    Terminal(u32),
 }
 
 /// The character a request starts, by the name the app awaits it by: its
@@ -240,6 +242,7 @@ impl HubScreen {
             let seat = glance.seats.iter().find(|seat| seat.id == id)?;
             return Some(match button {
                 Button::Window => Asked::Show(id),
+                Button::Terminal => Asked::Terminal(id),
                 Button::Log => Asked::Log(id),
                 Button::Quit => quit(&seat.name, id),
                 Button::Reconnect => Asked::Ask(HubRequest::Reconnect(id)),

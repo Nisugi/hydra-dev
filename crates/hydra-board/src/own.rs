@@ -20,6 +20,13 @@
 //! - **The web page**: off unless switched on, and the port it is served
 //!   on, [`WEB_PORT`] unless chosen. On, any device on the home network
 //!   that has the pairing can play; the hub shows the address.
+//! - **The hub**: the windows' unless chosen, or a terminal's. With a
+//!   terminal, the tray's *Open hub* opens one on the hub, and a character
+//!   with no *Shown in* of its own is shown in a terminal: the windows are
+//!   opened only for what asks for them.
+//! - **Terminals of their own**: off unless switched on. On, a character
+//!   started from a terminal's hub opens in a terminal of its own rather
+//!   than in that one, unless its own *Shown in* says otherwise.
 //! - **Starting fresh**: how many minutes after the last character stops,
 //!   with no window open, Hydra starts itself again in the background,
 //!   giving back all the memory its play held; [`FRESH_AFTER`] unless
@@ -39,6 +46,11 @@ pub const FILE: &str = "window.toml";
 
 /// The *Window* page's id.
 pub const PAGE: &str = "window";
+
+/// The hub the windows', as the file and the page write it.
+const WINDOWS: &str = "windows";
+/// The hub a terminal's.
+const TERMINAL: &str = "terminal";
 
 /// The variable that overrides the file's recording switch: `1` or `0`.
 pub const RECORD_ENV: &str = "HYDRA_RECORD";
@@ -84,6 +96,10 @@ struct File {
     volume: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fresh_after: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hub: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    own_terminals: Option<bool>,
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -157,6 +173,19 @@ impl Own {
     /// chosen.
     fn web_port(&self) -> u16 {
         self.file.web_port.unwrap_or(WEB_PORT)
+    }
+
+    /// Whether Hydra's hub is a terminal's, not the windows'.
+    #[must_use]
+    pub fn hub_in_terminal(&self) -> bool {
+        self.file.hub.as_deref() == Some(TERMINAL)
+    }
+
+    /// Whether a character started from a terminal's hub opens in a terminal
+    /// of its own, not in that one.
+    #[must_use]
+    pub fn own_terminals(&self) -> bool {
+        self.file.own_terminals.unwrap_or(false)
     }
 
     /// How loud every sound plays, a percent: 100 unless chosen.
@@ -323,10 +352,50 @@ impl Own {
                     here: self.file.web_port.is_some(),
                     from: None,
                 },
+                self.hub_row(),
+                self.own_terminals_row(),
                 self.zoom_row(),
                 self.volume_row(),
                 self.fresh_row(),
             ],
+        }
+    }
+
+    /// The *Hub* row of the page.
+    fn hub_row(&self) -> Row {
+        Row {
+            key: "hub".to_owned(),
+            label: "Hydra's hub".to_owned(),
+            help: "Where the tray's Open hub opens the hub, and where a character                    with no Shown in of its own is shown as it starts: the windows,                    or a terminal. A character started from a terminal's hub is                    shown there either way, unless its own Shown in says otherwise."
+                .to_owned(),
+            kind: RowKind::Choice(vec![
+                (WINDOWS.to_owned(), "The windows".to_owned()),
+                (TERMINAL.to_owned(), "A terminal".to_owned()),
+            ]),
+            value: Value::Text(
+                if self.hub_in_terminal() {
+                    TERMINAL
+                } else {
+                    WINDOWS
+                }
+                .to_owned(),
+            ),
+            here: self.file.hub.is_some(),
+            from: None,
+        }
+    }
+
+    /// The *Characters in terminals of their own* row of the page.
+    fn own_terminals_row(&self) -> Row {
+        Row {
+            key: "own_terminals".to_owned(),
+            label: "Characters in terminals of their own".to_owned(),
+            help: "On, a character started from a terminal's hub opens in a terminal of                    its own; off, in that terminal, beside the hub. A character's own                    Shown in decides for it. Any character can be put in a terminal of                    its own at any time: Alt+O on its screen, or o on its card."
+                .to_owned(),
+            kind: RowKind::Toggle,
+            value: Value::On(self.own_terminals()),
+            here: self.file.own_terminals.is_some(),
+            from: None,
         }
     }
 
@@ -390,11 +459,35 @@ impl Own {
     /// another key.
     fn drawn_change(&mut self, key: &str, named: Option<&str>) -> Option<Result<String, String>> {
         match key {
+            "hub" => Some(self.set_hub_named(named)),
             "volume" => Some(self.set_volume_named(named)),
             "zoom" => Some(self.set_zoom_named(named)),
             "fresh_after" => Some(self.set_fresh_named(named)),
             _ => None,
         }
+    }
+
+    /// The hub the windows' or a terminal's, as the page writes it, or back
+    /// to the windows'. What was done.
+    fn set_hub_named(&mut self, named: Option<&str>) -> Result<String, String> {
+        let named = named.map(|word| word.trim_matches('"'));
+        let terminal = match named {
+            None | Some(WINDOWS) => false,
+            Some(TERMINAL) => true,
+            Some(other) => {
+                return Err(format!(
+                    "Hydra's hub is {WINDOWS} or {TERMINAL}, not {other}."
+                ));
+            }
+        };
+        let mut file = self.file.clone();
+        file.hub = terminal.then(|| TERMINAL.to_owned());
+        self.keep(file)?;
+        Ok(if terminal {
+            "Hydra's hub is a terminal's: the tray opens one on it.".to_owned()
+        } else {
+            "Hydra's hub is the windows'.".to_owned()
+        })
     }
 
     /// The minutes before starting fresh as the page writes them, or back
@@ -528,6 +621,16 @@ impl Own {
                     "The web page is not served.".to_owned()
                 })
             }
+            "own_terminals" => {
+                let mut file = self.file.clone();
+                file.own_terminals = on.filter(|on| *on);
+                self.keep(file)?;
+                Ok(if self.own_terminals() {
+                    "A character started from a terminal opens in a terminal of its own.".to_owned()
+                } else {
+                    "A character started from a terminal opens in that terminal.".to_owned()
+                })
+            }
             "player_log" => {
                 self.set_player_log(on.unwrap_or(true))?;
                 Ok(format!(
@@ -648,6 +751,34 @@ mod tests {
             std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
             Some("record_sessions = maybe\n"),
             "left as it was"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// The hub is the windows' unless chosen; a terminal's is kept, and the
+    /// windows' written by leaving it out; anything else is refused.
+    #[test]
+    fn the_hub_is_the_windows_unless_a_terminals_is_chosen() {
+        let data = std::env::temp_dir().join(format!("hydra-own-hub-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mut own = Own::load(&data);
+        assert!(!own.hub_in_terminal());
+        assert!(own.change("hub", Some("terminal")).is_ok());
+        assert!(Own::load(&data).hub_in_terminal());
+        assert!(
+            own.change("hub", Some("\"windows\"")).is_ok(),
+            "as the menu quotes it"
+        );
+        assert!(!Own::load(&data).hub_in_terminal());
+        assert!(own.change("hub", Some("phone")).is_err());
+        assert!(!own.own_terminals());
+        assert!(own.change("own_terminals", Some("on")).is_ok());
+        assert!(Own::load(&data).own_terminals());
+        assert!(own.change("own_terminals", Some("off")).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
+            Some(""),
+            "the windows' is written by leaving it out"
         );
         let _ = std::fs::remove_dir_all(&data);
     }

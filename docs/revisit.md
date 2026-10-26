@@ -456,10 +456,14 @@ what the review said, to be confirmed first:
   Still to build or settle: the keys file's `numpad = "numlock"` (with
   NumLock on, the numpad types its digits). The client now hears NumLock's
   state from the Windows console, but the wire's key does not carry it, so
-  a bound numpad key fires whether NumLock is on or not. Reconnecting a character
-  shown in a terminal opens another terminal, and launching a terminal team
-  again opens one more each time: Hydra does not know a terminal is already
-  on a character. A `%` in Hydra's folder or exe path would be expanded by
+  a bound numpad key fires whether NumLock is on or not. A character started,
+  logged in or reconnected from a terminal's hub is shown in that terminal;
+  from anywhere else, one shown in a terminal opens another, and launching
+  a terminal team again opens one more each time: Hydra does not know a
+  terminal is already on a character. With Hydra's hub set to a terminal, a
+  character with no *Shown in* of its own started from the windows' hub
+  opens a terminal too: the windows say nothing of where a start came
+  from. A `%` in Hydra's folder or exe path would be expanded by
   `cmd` as a terminal is opened. The hotbar editor writes a bar through
   `HotbarFile`, losing the file's comments, where the windows' writer
   keeps them. Per-widget options the windows keep in their layouts (the

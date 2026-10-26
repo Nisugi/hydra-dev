@@ -180,8 +180,10 @@ impl Table {
         if let Some(team) = &team {
             seat.in_team(team.name.clone());
         }
-        let shown = shown_as(&self.dir, &login, team.as_ref());
-        seat_as(&self.sessions, seat, shown, || {
+        // Looked at before it is seated, which a terminal waiting for it
+        // sees at once.
+        let placed = placed(&self.sessions, &self.dir, &login, team.as_ref());
+        seat_as(&self.sessions, seat, placed, || {
             hydra_board::web_page_port(&self.dir)
         });
         self.started
@@ -345,9 +347,10 @@ impl Table {
             account: entry.account,
             game_code: entry.game_code,
         };
-        let shown = shown_as(&self.dir, &login, None);
+        let shown = shown_as(&self.sessions, &self.dir, &login, None);
         if let Some(seat) = self.seated(&login.game_code, &login.character) {
-            self.show(&seat, shown);
+            let (shown, here) = placed(&self.sessions, &self.dir, &login, None);
+            self.show(&seat, shown, here);
             return format!("Showing {}.", login.character);
         }
         let Some(password) = account::kept(&login.account) else {
@@ -381,12 +384,15 @@ impl Table {
             })
     }
 
-    /// Show `seat` as `shown` says: shown in a terminal, one opened on it;
+    /// Show `seat` as `shown` says: shown in a terminal, one opened on it,
+    /// unless a terminal asked for it (`asked_here`) and shows it itself;
     /// else its play window, in front, opened again if the player had
     /// closed it, the windows opened if they were closed.
-    fn show(&self, seat: &Seat, shown: TeamMode) {
+    fn show(&self, seat: &Seat, shown: TeamMode, asked_here: bool) {
         if shown == TeamMode::Tui {
-            self.sessions.open_windows(Open::Terminal(seat.id));
+            if !asked_here {
+                self.sessions.open_windows(Open::Terminal(seat.id));
+            }
         } else {
             seat.keep_window(true);
             self.sessions.open_windows(Open::Seat(seat.id));
@@ -422,7 +428,7 @@ impl Table {
             };
             if let Some(seat) = self.seated(&entry.game_code, &entry.character) {
                 if matches!(team.mode, TeamMode::Gui | TeamMode::Tui) {
-                    self.show(&seat, team.mode);
+                    self.show(&seat, team.mode, false);
                 }
                 playing.push(entry.character);
                 continue;
@@ -620,19 +626,68 @@ impl Table {
 }
 
 /// How `login`'s character is shown as it starts: as `team`'s mode says
-/// when it starts with one, else as its own settings in `dir` say.
-fn shown_as(dir: &std::path::Path, login: &Login, team: Option<&Joined>) -> TeamMode {
-    team.map_or_else(
-        || crate::pages::shown_in(dir, &format!("{}:{}", login.game_code, login.character)),
-        |team| team.mode,
-    )
+/// when it starts with one; else as its own settings in `dir` say, when
+/// they choose; else in the terminal on `sessions` that asked for it, if
+/// one did; else as Hydra's hub is set: the windows, or a terminal.
+fn shown_as(
+    sessions: &Sessions,
+    dir: &std::path::Path,
+    login: &Login,
+    team: Option<&Joined>,
+) -> TeamMode {
+    if let Some(team) = team {
+        return team.mode;
+    }
+    let name = format!("{}:{}", login.game_code, login.character);
+    if let Some(own) = crate::pages::shown_in_own(dir, &name) {
+        return own;
+    }
+    let in_terminal = sessions.awaited_in_terminal(&login.game_code, &login.character)
+        || sessions.own().hub_in_terminal();
+    if in_terminal {
+        TeamMode::Tui
+    } else {
+        TeamMode::Gui
+    }
+}
+
+/// How `login`'s character is shown as it starts or is shown again, as
+/// [`shown_as`] says, and whether in the terminal that asked for it:
+/// shown in a terminal, asked for by one, and neither its own *Shown in*
+/// nor Hydra's own settings want it in a terminal of its own. Shown
+/// anywhere else, the terminal that asked is let go of it, and stays where
+/// it is.
+fn placed(
+    sessions: &Sessions,
+    dir: &std::path::Path,
+    login: &Login,
+    team: Option<&Joined>,
+) -> (TeamMode, bool) {
+    let shown = shown_as(sessions, dir, login, team);
+    let (game, character) = (&login.game_code, &login.character);
+    let asked = sessions.awaited_in_terminal(game, character);
+    let here = asked
+        && team.is_none()
+        && shown == TeamMode::Tui
+        && !crate::pages::own_terminal(dir, &format!("{game}:{character}"))
+        && !sessions.own().own_terminals();
+    if asked && !here {
+        sessions.found_in_terminal(game, character);
+    }
+    (shown, here)
 }
 
 /// Seat `seat`, a character starting, on `sessions`, shown as `shown` says:
 /// its play window kept for the windows only when shown in one; for the
 /// web page, the page served on the port `port` gives; in a terminal, one
-/// opened on it.
-fn seat_as(sessions: &Sessions, seat: Arc<Seat>, shown: TeamMode, port: impl FnOnce() -> u16) {
+/// opened on it, unless a terminal asked for it (`asked_here`) and shows it
+/// itself.
+fn seat_as(
+    sessions: &Sessions,
+    seat: Arc<Seat>,
+    (shown, asked_here): (TeamMode, bool),
+    port: impl FnOnce() -> u16,
+) {
     // Before it is seated, so its play window opens as it is, or not at all.
     if shown != TeamMode::Gui {
         seat.keep_window(false);
@@ -641,8 +696,8 @@ fn seat_as(sessions: &Sessions, seat: Arc<Seat>, shown: TeamMode, port: impl FnO
     sessions.attach(seat);
     match shown {
         TeamMode::Web => sessions.serve_web(port()),
-        TeamMode::Tui => sessions.open_windows(Open::Terminal(id)),
-        TeamMode::Gui | TeamMode::Headless => {}
+        TeamMode::Tui if !asked_here => sessions.open_windows(Open::Terminal(id)),
+        TeamMode::Tui | TeamMode::Gui | TeamMode::Headless => {}
     }
 }
 
@@ -779,7 +834,15 @@ mod tests {
             account: "ashacct".to_owned(),
             game_code: "GS3".to_owned(),
         };
-        assert_eq!(shown_as(&dir, &login, None), TeamMode::Gui);
+        let sessions = Sessions::default();
+        assert_eq!(shown_as(&sessions, &dir, &login, None), TeamMode::Gui);
+        sessions.await_in_terminal("GS3:Ashryn");
+        assert_eq!(
+            shown_as(&sessions, &dir, &login, None),
+            TeamMode::Tui,
+            "in the terminal that asked"
+        );
+        sessions.found_in_terminal("GS3", "Ashryn");
         let done = crate::pages::apply(
             &dir,
             &hydra_ui::settings::Change {
@@ -789,12 +852,20 @@ mod tests {
                 to: Some("tui".to_owned()),
             },
         );
-        assert_eq!(shown_as(&dir, &login, None), TeamMode::Tui, "{}", done.said);
+        assert_eq!(
+            shown_as(&sessions, &dir, &login, None),
+            TeamMode::Tui,
+            "{}",
+            done.said
+        );
         let team = Joined {
             name: "Hunt".to_owned(),
             mode: TeamMode::Web,
         };
-        assert_eq!(shown_as(&dir, &login, Some(&team)), TeamMode::Web);
+        assert_eq!(
+            shown_as(&sessions, &dir, &login, Some(&team)),
+            TeamMode::Web
+        );
 
         let sessions = Sessions::default();
         let opened = Arc::new(Mutex::new(Vec::new()));
@@ -808,7 +879,7 @@ mod tests {
             (4, TeamMode::Tui),
         ] {
             let (seat, _typed) = Seat::idle(id, "Ashryn");
-            seat_as(&sessions, Arc::clone(&seat), shown, || 8_040);
+            seat_as(&sessions, Arc::clone(&seat), (shown, false), || 8_040);
             assert_eq!(seat.window_kept(), shown == TeamMode::Gui, "{shown:?}");
             assert_eq!(
                 *wanted.borrow(),
@@ -818,6 +889,63 @@ mod tests {
         }
         assert_eq!(sessions.seats().len(), 4, "every one seated");
         assert_eq!(*opened.lock().unwrap(), [Open::Terminal(4)]);
+        // Asked for by a terminal, it is shown there: no other opened.
+        let (seat, _typed) = Seat::idle(5, "Nisugi");
+        seat_as(&sessions, seat, (TeamMode::Tui, true), || 8_040);
+        assert_eq!(*opened.lock().unwrap(), [Open::Terminal(4)], "none more");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A character asked for by a terminal opens in that terminal; with
+    /// Hydra's own setting, or its own *Shown in*, it opens in a terminal of
+    /// its own, and the terminal that asked is let go of it.
+    #[test]
+    fn a_terminals_character_opens_there_or_in_its_own() {
+        let dir = scratch("placed");
+        let sessions = Sessions::default();
+        sessions.load_own(&dir);
+        let login = Login {
+            character: "Ashryn".to_owned(),
+            account: "ashacct".to_owned(),
+            game_code: "GS3".to_owned(),
+        };
+        assert_eq!(
+            placed(&sessions, &dir, &login, None),
+            (TeamMode::Gui, false)
+        );
+        sessions.await_in_terminal("GS3:Ashryn");
+        assert_eq!(
+            placed(&sessions, &dir, &login, None),
+            (TeamMode::Tui, true),
+            "in the terminal that asked"
+        );
+        assert!(
+            sessions.awaited_in_terminal("GS3", "Ashryn"),
+            "still awaited"
+        );
+        let set = sessions.own().change("own_terminals", Some("on"));
+        assert!(set.is_ok(), "{set:?}");
+        assert_eq!(
+            placed(&sessions, &dir, &login, None),
+            (TeamMode::Tui, false)
+        );
+        assert!(!sessions.awaited_in_terminal("GS3", "Ashryn"), "let go");
+        let _ = sessions.own().change("own_terminals", Some("off"));
+        crate::pages::apply(
+            &dir,
+            &hydra_ui::settings::Change {
+                character: "GS3:Ashryn".to_owned(),
+                page: crate::pages::GENERAL.to_owned(),
+                key: "shown_in".to_owned(),
+                to: Some("own_tui".to_owned()),
+            },
+        );
+        sessions.await_in_terminal("GS3:Ashryn");
+        assert_eq!(
+            placed(&sessions, &dir, &login, None),
+            (TeamMode::Tui, false),
+            "its own terminal, whoever starts it"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

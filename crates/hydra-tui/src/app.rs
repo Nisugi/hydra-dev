@@ -2,6 +2,9 @@
 //! that names every character and goes between them; and a menu over either
 //! when one is open.
 //!
+//! Alt+O on a character's screen opens it in a terminal of its own as
+//! well, whatever the settings say.
+//!
 //! Keys everywhere: Ctrl+Q leaves, the characters playing on; F10 opens
 //! the main menu (`overlay.rs`), as does the Menu at the foot; Alt+Home
 //! shows the hub; Alt+Page Up and Alt+Page Down the screen before and
@@ -70,6 +73,8 @@ pub struct App {
     /// The character to show once it is seated: one this terminal was
     /// opened on, or started from it, by its roster name.
     awaited: Option<String>,
+    /// The character awaited was asked for from here, and the board told.
+    asked: bool,
     hub: HubScreen,
     seats: BTreeMap<u32, SeatScreen>,
     keys: Keys,
@@ -102,6 +107,7 @@ impl App {
             remote,
             screen: Screen::Hub,
             awaited: seat,
+            asked: false,
             hub: HubScreen::default(),
             seats: BTreeMap::new(),
             keys,
@@ -134,19 +140,30 @@ impl App {
         std::mem::take(&mut self.out)
     }
 
-    /// Show the character awaited, once it is seated.
+    /// Show the character awaited, once it is seated: one this terminal was
+    /// opened on at once; one it asked for only while the board still says
+    /// it waits for it -- shown elsewhere, in a terminal of its own or a
+    /// window, the board has let this terminal go of it, and the screen
+    /// stays where it is.
     fn find_awaited(&mut self, seats: &[Arc<Seat>]) {
         let Some(awaited) = &self.awaited else {
             return;
         };
         let found = seats.iter().find(|seat| {
             let name = crate::hub::roster_name(&seat.game, &seat.name);
-            name.eq_ignore_ascii_case(awaited) || seat.name.eq_ignore_ascii_case(awaited)
+            seat.lifecycle() != hydra_session::State::Closed
+                && (name.eq_ignore_ascii_case(awaited) || seat.name.eq_ignore_ascii_case(awaited))
         });
-        if let Some(seat) = found {
+        let Some(seat) = found else {
+            return;
+        };
+        let sessions = &self.context.sessions;
+        if !self.asked || sessions.awaited_in_terminal(&seat.game, &seat.name) {
             self.screen = Screen::Seat(seat.id);
-            self.awaited = None;
         }
+        sessions.found_in_terminal(&seat.game, &seat.name);
+        self.awaited = None;
+        self.asked = false;
     }
 
     /// This screen's state for seat `id`.
@@ -251,6 +268,21 @@ impl App {
         }
     }
 
+    /// Seat `id` opened in a terminal of its own, this one showing what it
+    /// shows.
+    fn own_terminal(&mut self, id: u32) {
+        let Some(seat) = self.seat(id) else {
+            return;
+        };
+        self.context
+            .sessions
+            .open_windows(hydra_board::Open::Terminal(id));
+        self.told = Some((
+            Instant::now(),
+            format!("{} opens in a terminal of its own.", seat.name),
+        ));
+    }
+
     /// The main menu, over the screen shown.
     fn main_menu(&mut self) {
         let seat = match self.screen {
@@ -286,6 +318,12 @@ impl App {
                 self.screen = Screen::Hub;
                 return;
             }
+            "KeyO" if alt => {
+                if let Screen::Seat(id) = self.screen {
+                    self.own_terminal(id);
+                    return;
+                }
+            }
             "PageUp" | "PageDown" if alt => {
                 self.step_screen(key.name == "PageDown");
                 return;
@@ -311,8 +349,22 @@ impl App {
         match asked {
             Some(crate::hub::Asked::Show(id)) => self.screen = Screen::Seat(id),
             Some(crate::hub::Asked::Ask(request)) => {
-                if let Some(name) = crate::hub::awaits(&request) {
+                // A character started, logged in or reconnected here is shown
+                // here: the board is told, so nothing else is opened for it.
+                let awaited = crate::hub::awaits(&request).or_else(|| match &request {
+                    hydra_ui::HubRequest::Reconnect(id) => self
+                        .context
+                        .sessions
+                        .seats()
+                        .iter()
+                        .find(|seat| seat.id == *id)
+                        .map(|seat| crate::hub::roster_name(&seat.game, &seat.name)),
+                    _ => None,
+                });
+                if let Some(name) = awaited {
+                    self.context.sessions.await_in_terminal(&name);
                     self.awaited = Some(name);
+                    self.asked = true;
                 }
                 self.context.sessions.ask(request, &self.context.runtime);
             }
@@ -322,6 +374,7 @@ impl App {
             Some(crate::hub::Asked::Open(overlay)) => {
                 self.overlays.push((overlay, Rect::default()));
             }
+            Some(crate::hub::Asked::Terminal(id)) => self.own_terminal(id),
             Some(crate::hub::Asked::Log(id)) => {
                 let next = crate::logs::open(id, &self.context);
                 self.next(next);

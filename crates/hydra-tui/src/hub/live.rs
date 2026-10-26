@@ -21,8 +21,7 @@ use crate::theme::Colors;
 use crate::wire::Key;
 
 /// The tab's keys, as the line under the tabs says them.
-pub(super) const HINT: &str =
-    "arrows or h j k l: choose · Enter: its screen · q: quit it · c: chat · Tab or 1-4: tabs";
+pub(super) const HINT: &str = "arrows or h j k l: choose · Enter: its screen · o: its own terminal · q: quit it · c: chat · Tab or 1-4: tabs";
 
 /// The fewest rows the hub needs for the chat to show under the cards.
 const CHAT_NEEDS: u16 = 12;
@@ -58,6 +57,7 @@ pub(super) fn key(
     }
     match letter(key) {
         Some('q') => Some(quit(&seat.name, seat.id)),
+        Some('o') => Some(Asked::Terminal(seat.id)),
         _ => None,
     }
 }

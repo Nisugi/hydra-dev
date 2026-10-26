@@ -44,6 +44,9 @@ use crate::seat::{Seat, Wake};
 /// How long the hub shows the binary's answer to a request.
 const SAID_FOR: Duration = Duration::from_secs(8);
 
+/// How long a terminal's wait for a character it asked to start holds.
+const AWAIT_FOR: Duration = Duration::from_mins(5);
+
 /// How many of the things told a hub that has not looked can still find.
 const TOLD_KEPT: usize = 32;
 
@@ -128,6 +131,9 @@ struct Board {
     told: std::collections::VecDeque<(u64, String)>,
     /// The number the next thing told takes, less one.
     told_last: u64,
+    /// The characters terminals asked to start or show, each by the name
+    /// asked with, and when.
+    awaited: Vec<(String, Instant)>,
 }
 
 /// What the hub draws from, this frame: the web page's hub too.
@@ -235,6 +241,35 @@ impl Sessions {
 
     fn board(&self) -> MutexGuard<'_, Board> {
         self.board.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A terminal asked to start or show the character `name` -- `GAME:Name`,
+    /// or its name -- and shows it itself once it is seated: nothing else is
+    /// opened for it, unless its own *Shown in* says so.
+    pub fn await_in_terminal(&self, name: &str) {
+        let mut board = self.board();
+        let now = Instant::now();
+        board
+            .awaited
+            .retain(|(_, at)| now.saturating_duration_since(*at) < AWAIT_FOR);
+        board.awaited.push((name.to_owned(), now));
+    }
+
+    /// Whether a terminal waits for `character` on `game`, as asked lately.
+    #[must_use]
+    pub fn awaited_in_terminal(&self, game: &str, character: &str) -> bool {
+        let now = Instant::now();
+        self.board().awaited.iter().any(|(name, at)| {
+            now.saturating_duration_since(*at) < AWAIT_FOR && names(name, game, character)
+        })
+    }
+
+    /// The terminal waiting for `character` on `game` has it: no longer
+    /// waited for.
+    pub fn found_in_terminal(&self, game: &str, character: &str) {
+        self.board()
+            .awaited
+            .retain(|(name, _)| !names(name, game, character));
     }
 
     /// Every character seated, in the order seated.
@@ -431,9 +466,42 @@ impl Sessions {
     }
 }
 
+/// Whether `name`, as a character was asked for, names `character` on
+/// `game`: `GAME:Name` or the name alone, whatever its case.
+fn names(name: &str, game: &str, character: &str) -> bool {
+    match name.split_once(':') {
+        Some((asked_game, asked)) => {
+            asked_game.eq_ignore_ascii_case(game) && asked.eq_ignore_ascii_case(character)
+        }
+        None => name.eq_ignore_ascii_case(character),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A character a terminal asked for is waited for by its roster name or
+    /// its name alone, on its game only, until the terminal has it.
+    #[test]
+    fn a_terminal_waits_for_the_character_it_asked_for() {
+        let sessions = Sessions::default();
+        assert!(!sessions.awaited_in_terminal("GS3", "Ashryn"));
+        sessions.await_in_terminal("gs3:ashryn");
+        assert!(sessions.awaited_in_terminal("GS3", "Ashryn"));
+        assert!(
+            !sessions.awaited_in_terminal("GSX", "Ashryn"),
+            "another game's"
+        );
+        sessions.await_in_terminal("Nisugi");
+        assert!(
+            sessions.awaited_in_terminal("GSF", "Nisugi"),
+            "by name alone"
+        );
+        sessions.found_in_terminal("GS3", "Ashryn");
+        assert!(!sessions.awaited_in_terminal("GS3", "Ashryn"));
+        assert!(sessions.awaited_in_terminal("GSF", "Nisugi"));
+    }
 
     /// The page is served by its setting, or for a team started for the
     /// web, whose wish outlives the setting switched off.
