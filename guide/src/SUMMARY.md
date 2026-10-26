@@ -36,3 +36,4 @@
 # Reference
 
 - [For developers](reference/developers.md)
+- [HydraFE privacy policy](privacy.md)

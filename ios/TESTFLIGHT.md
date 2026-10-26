@@ -7,10 +7,10 @@ Review once per version.
 
 ## Before the first external build
 
-1. **A privacy policy at a public address.** The text is `PRIVACY.md`, with
-   a contact email to fill in. Hydra's repository is private, so it needs a
-   public home of its own: a public gist, or a page beside another of your
-   published sites. Put the address in Test Information below.
+1. **A privacy policy at a public address.** The text is `PRIVACY.md`, and
+   the guide carries a copy (`guide/src/privacy.md`), published at
+   https://nisugi.github.io/hydra/privacy.html. Keep the two the same. Put
+   that address in Test Information below.
 2. **A demo account for Apple's reviewer.** A free-to-play GemStone IV
    account with one character on Prime, its password not used anywhere
    else. Apple logs in with it on the phone ("Play on this phone"), since a
