@@ -621,6 +621,29 @@ impl Page {
         *look
     }
 
+    /// Whether the shown character is still on the table; when it is not,
+    /// the page is told and shows none.
+    fn still_seated(&mut self, now: Instant) -> bool {
+        let Some(shown) = &self.shown else {
+            return false;
+        };
+        let seated = self
+            .server
+            .sessions
+            .glance(now)
+            .seats
+            .iter()
+            .any(|seat| Arc::ptr_eq(seat, &shown.seat));
+        if !seated {
+            self.shown = None;
+            self.hub = None;
+            self.out.push(Out::Detached {
+                why: "That character is no longer on the table.".to_owned(),
+            });
+        }
+        seated
+    }
+
     /// Queue what changed since the page was last told.
     fn look(&mut self, hub_due: &mut Instant) {
         self.look_theme();
@@ -640,24 +663,12 @@ impl Page {
         }
         let pictures = self.pictures_now();
         let banner = self.banner_now();
+        if !self.still_seated(now) {
+            return;
+        }
         let Some(shown) = &mut self.shown else {
             return;
         };
-        let seated = self
-            .server
-            .sessions
-            .glance(now)
-            .seats
-            .iter()
-            .any(|seat| Arc::ptr_eq(seat, &shown.seat));
-        if !seated {
-            self.shown = None;
-            self.hub = None;
-            self.out.push(Out::Detached {
-                why: "That character is no longer on the table.".to_owned(),
-            });
-            return;
-        }
         let snapshot = shown.seat.snapshot();
         shown.hotbars.fresh(&self.server.data, &shown.seat);
         shown.targets.fresh(&self.server.data, &shown.seat);
