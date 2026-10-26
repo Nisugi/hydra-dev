@@ -410,6 +410,25 @@ pub enum Out {
         /// The wheel.
         wheel: Option<hydra_board::TouchWheel>,
     },
+    /// The shown character's banners, a highlight's alerts, as they float
+    /// over the page: sent again when one comes or goes, or the *Banners*
+    /// page changes.
+    Banners {
+        /// The banners, oldest first.
+        banners: Vec<BannerOut>,
+        /// Where across: `left`, `centre` or `right`.
+        across: &'static str,
+        /// Where down: `top`, `middle` or `bottom`.
+        down: &'static str,
+        /// Its width, a share of the page's.
+        width: f32,
+        /// How solid it is.
+        opacity: f32,
+        /// Its ground, `#rrggbb`; none, the theme's warning colour.
+        ground: Option<String>,
+        /// Its words' colour, `#rrggbb`; none, what reads on its ground.
+        text: Option<String>,
+    },
     /// A stream's lines from line `from` on, as [`Out::Lines`] are.
     Stream {
         /// The stream.
@@ -794,6 +813,57 @@ pub struct PictureOut {
 /// The most bytes a file of the pictures folder is sent to the page at, as
 /// a data URI in the line; a larger one is said by its words.
 pub const PAGE_FILE_MOST: u64 = 2 * 1024 * 1024;
+
+/// One banner as the page floats it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BannerOut {
+    /// Which it is, the same each time it is sent: the page takes away the
+    /// ones clicked by it.
+    pub key: u64,
+    /// Its words.
+    pub text: String,
+    /// How long it has left, in milliseconds.
+    pub left_ms: u64,
+}
+
+/// The banners `alerts` says, as of `now`, floated as `look` says; `since`
+/// gives each its key.
+#[must_use]
+pub fn banners(
+    alerts: &[(std::time::Instant, &str)],
+    look: &hydra_board::banner::Look,
+    since: std::time::Instant,
+    now: std::time::Instant,
+) -> Out {
+    use hydra_board::banner::{Across, Down};
+    let lasting = std::time::Duration::from_secs(u64::from(look.seconds));
+    let millis =
+        |duration: std::time::Duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
+    Out::Banners {
+        banners: alerts
+            .iter()
+            .map(|(at, text)| BannerOut {
+                key: millis(at.saturating_duration_since(since)),
+                text: (*text).to_owned(),
+                left_ms: millis(lasting.saturating_sub(now.saturating_duration_since(*at))),
+            })
+            .collect(),
+        across: match look.across {
+            Across::Left => "left",
+            Across::Centre => "centre",
+            Across::Right => "right",
+        },
+        down: match look.down {
+            Down::Top => "top",
+            Down::Middle => "middle",
+            Down::Bottom => "bottom",
+        },
+        width: look.width,
+        opacity: look.opacity,
+        ground: look.ground.map(hydra_ui::theme::hex),
+        text: look.text.map(hydra_ui::theme::hex),
+    }
+}
 
 /// Whether the story's pictures are shown, and the folder a script's files
 /// may be read from: Hydra's General page's settings, as the page draws by
@@ -1497,6 +1567,36 @@ pub fn menu(groups: Vec<MenuGroup>) -> Vec<MenuGroupOut> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A banner goes to the page keyed the same each time, with the time it
+    /// has left, and floated as the *Banners* page says.
+    #[test]
+    fn a_banner_goes_keyed_with_its_time_left_and_its_look() {
+        use std::time::{Duration, Instant};
+        let since = Instant::now();
+        let at = since + Duration::from_secs(2);
+        let now = at + Duration::from_secs(3);
+        let look = hydra_board::banner::BannerFile::default().look();
+        let Out::Banners {
+            banners,
+            across,
+            down,
+            ground,
+            ..
+        } = banners(&[(at, "You are stunned!")], &look, since, now)
+        else {
+            panic!("banners");
+        };
+        assert_eq!(
+            banners,
+            vec![BannerOut {
+                key: 2000,
+                text: "You are stunned!".to_owned(),
+                left_ms: 7000,
+            }]
+        );
+        assert_eq!((across, down, ground), ("centre", "top", None));
+    }
 
     /// A prompt goes to the page marked as one, for its script to colour a
     /// character at a time; the theme's message carries each character's

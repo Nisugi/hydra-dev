@@ -105,6 +105,10 @@ struct Shown {
     trainer: Option<TrainerPanel>,
     /// The notes, while the page's are open.
     notes: Option<Watched>,
+    /// When it was shown: its banners' keys count from here.
+    since: Instant,
+    /// The banners last sent, without their time left.
+    banners: Option<String>,
 }
 
 /// The most ranks a step on the page's trainer moves.
@@ -249,6 +253,30 @@ impl Inventory {
     }
 }
 
+/// The banners to send the page, as `story` has them, when they changed
+/// since they were last sent (`last`), or `look` did; `since` keys them.
+fn banners_changed(
+    story: &hydra_ui::Story,
+    look: &hydra_board::banner::Look,
+    (since, last): (Instant, &mut Option<String>),
+    now: Instant,
+) -> Option<Out> {
+    let lasting = Duration::from_secs(u64::from(look.seconds));
+    let banners = wire::banners(&story.alerts_within(now, lasting), look, since, now);
+    let Out::Banners { banners: sent, .. } = &banners else {
+        return None;
+    };
+    let said = serde_json::to_string(&(
+        sent.iter().map(|b| (b.key, &b.text)).collect::<Vec<_>>(),
+        format!("{look:?}"),
+    ))
+    .unwrap_or_default();
+    (last.as_ref() != Some(&said)).then(|| {
+        *last = Some(said);
+        banners
+    })
+}
+
 /// The tasks to send the page, as `story` and `state` have them, when
 /// they are open on it and changed.
 fn tasks_changed(
@@ -362,6 +390,9 @@ struct Page {
     here: bool,
     /// The story's picture settings, and when they were last read.
     pictures: (Option<Instant>, wire::Pictures),
+    /// How banners float, as the *Banners* page says, and when it was last
+    /// read.
+    banner: (Option<Instant>, hydra_board::banner::Look),
 }
 
 /// The page's highlights editor, open.
@@ -419,6 +450,7 @@ pub async fn run<S>(
         out: vec![Out::Welcome { login: here }, Out::Themes { names: themes }],
         here,
         pictures: (None, wire::Pictures::default()),
+        banner: (None, hydra_board::banner::BannerFile::default().look()),
     };
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -578,6 +610,17 @@ impl Page {
         pictures.clone()
     }
 
+    /// How banners float, read again from Hydra's settings file at most
+    /// every [`PICTURES_EVERY`].
+    fn banner_now(&mut self) -> hydra_board::banner::Look {
+        let (read, look) = &mut self.banner;
+        if read.is_none_or(|at| at.elapsed() >= PICTURES_EVERY) {
+            *read = Some(Instant::now());
+            *look = hydra_board::own::Own::load(&self.server.data).banner();
+        }
+        *look
+    }
+
     /// Queue what changed since the page was last told.
     fn look(&mut self, hub_due: &mut Instant) {
         self.look_theme();
@@ -596,6 +639,7 @@ impl Page {
             return;
         }
         let pictures = self.pictures_now();
+        let banner = self.banner_now();
         let Some(shown) = &mut self.shown else {
             return;
         };
@@ -619,6 +663,12 @@ impl Page {
         shown.targets.fresh(&self.server.data, &shown.seat);
         let (lines, answer, streams) = {
             let story = shown.seat.story();
+            self.out.extend(banners_changed(
+                &story,
+                &banner,
+                (shown.since, &mut shown.banners),
+                now,
+            ));
             if let Some(out) = shown.hotbars.changed_bars(&story) {
                 self.out.push(out);
             }
@@ -949,6 +999,8 @@ impl Page {
             tasks: None,
             trainer: None,
             notes: None,
+            since: Instant::now(),
+            banners: None,
         });
     }
 

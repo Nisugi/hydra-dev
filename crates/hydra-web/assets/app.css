@@ -85,6 +85,31 @@ button, input {
   text-align: center;
 }
 
+/* A highlight's banners, floating over the page where Hydra's Banners
+   page says; nothing under them moves. */
+#alerts {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  cursor: pointer;
+}
+#alerts[hidden] { display: none; }
+#alerts[data-down="top"] { top: calc(env(safe-area-inset-top) + 44px); }
+#alerts[data-down="middle"] { top: 50%; transform: translateY(-50%); }
+#alerts[data-down="bottom"] { bottom: calc(env(safe-area-inset-bottom) + 64px); }
+#alerts[data-across="left"] { left: 8px; }
+#alerts[data-across="right"] { right: 8px; }
+#alerts[data-across="centre"] { left: 50%; translate: -50% 0; }
+#alerts .alert {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--t-warning);
+  color: var(--t-canvas);
+}
+
 /* The hub. */
 /* The hub scrolls in a box of its own, the height of what is shown, as the
    play page is sized: the page itself never scrolls, which the app holds it

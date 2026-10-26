@@ -317,6 +317,7 @@ function heard(message) {
       attached(message);
       break;
     case "detached":
+      hideAlerts();
       if (inventory.isOpen) inventory.close();
       if (tasks.isOpen) tasks.close();
       if (trainer.isOpen) trainer.close();
@@ -365,6 +366,9 @@ function heard(message) {
       break;
     case "said":
       say(message.text);
+      break;
+    case "banners":
+      showAlerts(message);
       break;
     case "offer":
       offer(message.text, message.url);
@@ -416,6 +420,53 @@ function heard(message) {
 
 // What Hydra answered, shown for a while where the page is.
 let saidTimer = null;
+
+// The banners floating over the page, a highlight's alerts, as Hydra's
+// Banners page says; a tap takes the ones shown away, and they are not
+// shown again.
+const alertsGone = new Set();
+let alertsShown = { banners: [] };
+const alertTimers = [];
+
+function drawAlerts() {
+  const box = $("alerts");
+  const message = alertsShown;
+  const showing = message.banners.filter((banner) => !alertsGone.has(banner.key));
+  box.replaceChildren();
+  box.hidden = showing.length === 0;
+  if (box.hidden) return;
+  box.dataset.across = message.across;
+  box.dataset.down = message.down;
+  box.style.width = `max(120px, ${Math.round(message.width * 100)}%)`;
+  for (const banner of showing) {
+    const strip = document.createElement("div");
+    strip.className = "alert";
+    strip.textContent = banner.text;
+    const ground = message.ground ?? "var(--t-warning)";
+    strip.style.background = `color-mix(in srgb, ${ground} ${Math.round(message.opacity * 100)}%, transparent)`;
+    if (message.text) strip.style.color = message.text;
+    box.append(strip);
+  }
+}
+
+function showAlerts(message) {
+  alertsShown = message;
+  for (const timer of alertTimers.splice(0)) clearTimeout(timer);
+  for (const banner of message.banners) {
+    alertTimers.push(setTimeout(() => {
+      alertsShown = { ...alertsShown, banners: alertsShown.banners.filter((b) => b.key !== banner.key) };
+      drawAlerts();
+    }, banner.left_ms));
+  }
+  drawAlerts();
+}
+
+function hideAlerts() {
+  alertsShown = { banners: [] };
+  alertsGone.clear();
+  for (const timer of alertTimers.splice(0)) clearTimeout(timer);
+  drawAlerts();
+}
 function say(text) {
   for (const id of ["hub-said", "play-said"]) {
     $(id).textContent = text;
@@ -1024,6 +1075,10 @@ $("line").addEventListener("keydown", (event) => {
 });
 
 // ↻: the last line again; held, the lines before to pick from.
+$("alerts").addEventListener("click", () => {
+  for (const banner of alertsShown.banners) alertsGone.add(banner.key);
+  drawAlerts();
+});
 $("repeat").addEventListener("click", () => {
   const last = typed[typed.length - 1];
   if (last && !repeatHeld) send({ t: "send", line: last });
