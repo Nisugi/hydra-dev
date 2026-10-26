@@ -49,6 +49,7 @@ fn runs_of(line: &Clipped) -> Vec<Run> {
         bold: false,
         mono: false,
         link: None,
+        prompt: false,
     };
     let mut runs = Vec::new();
     let mut at = 0;

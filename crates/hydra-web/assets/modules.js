@@ -3,8 +3,34 @@
 // Game text is set as text, never as markup; a link is drawn and its tap
 // handed to `tapped`.
 
+/** Each prompt character's look, `{ fg, bg }`, as the theme gives them. */
+let promptLooks = {};
+
+/** Wear the theme's prompt colours, as its message gives them. */
+export function wearPrompt(looks) {
+  promptLooks = looks || {};
+}
+
+/**
+ * The game's prompt a character at a time, each in its look from the
+ * theme, one with none faint: as Hydra's windows draw it.
+ */
+function promptEl(run) {
+  const el = document.createElement("span");
+  for (const character of run.text) {
+    const span = document.createElement("span");
+    span.textContent = character;
+    const look = promptLooks[character];
+    span.style.color = look?.fg ?? "var(--t-muted)";
+    if (look?.bg) span.style.background = look.bg;
+    el.append(span);
+  }
+  return el;
+}
+
 /** A run of styled text; a link's tap goes to `tapped`. */
 export function runEl(run, tapped) {
+  if (run.prompt) return promptEl(run);
   const el = document.createElement("span");
   el.textContent = run.text;
   if (run.color) el.style.color = run.color;

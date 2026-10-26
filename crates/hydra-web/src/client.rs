@@ -554,10 +554,15 @@ impl Page {
         if let Some(palette) = palette {
             let colors = palette.by_name();
             let names = wire::names(&palette);
-            let said = serde_json::to_string(&(&colors, &names)).unwrap_or_default();
+            let prompt = wire::prompt_looks(&palette);
+            let said = serde_json::to_string(&(&colors, &names, &prompt)).unwrap_or_default();
             if self.theme.as_ref() != Some(&said) {
                 self.theme = Some(said);
-                self.out.push(Out::Theme { colors, names });
+                self.out.push(Out::Theme {
+                    colors,
+                    names,
+                    prompt,
+                });
             }
         }
     }

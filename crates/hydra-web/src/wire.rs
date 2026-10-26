@@ -346,6 +346,8 @@ pub enum Out {
         /// The colours the theme gives lines by their names, each name as
         /// a run carries it ([`css_name`]).
         names: BTreeMap<String, String>,
+        /// Each prompt character's look ([`prompt_looks`]).
+        prompt: BTreeMap<String, BTreeMap<&'static str, String>>,
     },
     /// The hub: every character seated, and those that can be started.
     Hub(HubOut),
@@ -898,6 +900,10 @@ pub struct Run {
     /// What a tap on it does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<RunLink>,
+    /// The game's prompt: the page draws it a character at a time in the
+    /// theme's prompt colours ([`Out::Theme`]'s `prompt`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub prompt: bool,
 }
 
 /// A hotbar, as its grid lays it out.
@@ -1001,7 +1007,28 @@ pub fn run(run: &StyledRun) -> Run {
         bold: run.bold,
         mono: run.monospace,
         link: run.link.clone(),
+        prompt: run.is_prompt(),
     }
+}
+
+/// Each prompt character's look as the page wears it: `{ fg, bg }`, each
+/// `#rrggbb` or left out.
+#[must_use]
+pub fn prompt_looks(palette: &Palette) -> BTreeMap<String, BTreeMap<&'static str, String>> {
+    palette
+        .prompts()
+        .iter()
+        .map(|(character, look)| {
+            let mut out = BTreeMap::new();
+            if let Some(fg) = look.fg {
+                out.insert("fg", hydra_ui::theme::hex(fg));
+            }
+            if let Some(bg) = look.bg {
+                out.insert("bg", hydra_ui::theme::hex(bg));
+            }
+            (character.to_string(), out)
+        })
+        .collect()
 }
 
 /// A named line's preset as the page's colours name it, every character
@@ -1077,9 +1104,9 @@ pub fn story_line(shown: &Shown, pictures: &Pictures) -> Line {
         Shown::Typed { prompt, line } => (
             "typed",
             None,
-            vec![plain(prompt, Some(Token::Muted)), plain(line, None)],
+            vec![run(&StyledRun::prompt(prompt)), plain(line, None)],
         ),
-        Shown::Prompt(prompt) => ("prompt", None, vec![plain(prompt, Some(Token::Muted))]),
+        Shown::Prompt(prompt) => ("prompt", None, vec![run(&StyledRun::prompt(prompt))]),
         Shown::Gap => (
             "gap",
             None,
@@ -1470,6 +1497,28 @@ pub fn menu(groups: Vec<MenuGroup>) -> Vec<MenuGroupOut> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A prompt goes to the page marked as one, for its script to colour a
+    /// character at a time; the theme's message carries each character's
+    /// look, the defaults among them.
+    #[test]
+    fn a_prompt_goes_marked_and_its_colours_with_the_theme() {
+        let prompt = line(&Shown::Prompt("R>".to_owned()));
+        assert!(prompt.runs[0].prompt);
+        assert_eq!(prompt.runs[0].text, "R>");
+        let typed = line(&Shown::Typed {
+            prompt: ">".to_owned(),
+            line: "look".to_owned(),
+        });
+        assert!(typed.runs[0].prompt && !typed.runs[1].prompt);
+        let palette = Palette::bare();
+        let looks = prompt_looks(&palette);
+        assert_eq!(
+            looks.get("R").and_then(|look| look.get("fg")),
+            Some(&hydra_ui::theme::hex(palette.get(Token::Wrong)))
+        );
+        assert!(!looks.contains_key(">"), "faint: no look of its own");
+    }
 
     /// Help goes to the page as a `help` line whose parts its script draws
     /// in two columns -- `heading`, `entry` with its command and what it

@@ -32,6 +32,7 @@ import {
   renderSpells,
   renderRoom,
   renderVitals,
+  wearPrompt,
 } from "./modules.js";
 import { Phone, gauges } from "./phone.js";
 import { TouchWheel } from "./wheel.js";
@@ -299,6 +300,7 @@ function heard(message) {
         document.documentElement.style.setProperty(`--t-${name}`, color);
       }
       wearNames(message.names || {});
+      wearPrompt(message.prompt);
       if (message.colors.canvas) {
         document.querySelector('meta[name="theme-color"]').content = message.colors.canvas;
       }
