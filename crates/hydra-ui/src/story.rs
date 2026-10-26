@@ -108,7 +108,7 @@ use hydra_protocol::Frame;
 use hydra_protocol::runs::Run;
 use hydra_session::lich::{Mark, View};
 use hydra_session::player_log::feed::Noticed;
-use hydra_session::stream_rules::SortedLine;
+use hydra_session::stream_rules::{COMBAT, SortedLine};
 use hydra_session::{Event, Origin, State};
 
 pub use scrollback::Scrollback;
@@ -224,6 +224,9 @@ pub struct Story {
     prompt: Option<String>,
     /// The story has had a line with something to read since the last prompt.
     since_prompt: bool,
+    /// The prompt that closed the last chunk, shown or not: what follows
+    /// that chunk's lines in the combat stream.
+    chunk_prompt: Option<String>,
     /// The character's highlights.
     highlights: Option<Arc<crate::highlight::Matcher>>,
     /// The game's main lines shown since the last prompt, each with its
@@ -681,6 +684,7 @@ impl Story {
                 self.take(frame, role);
             }
             Event::Prompt(text) => {
+                self.chunk_prompt = Some(text.clone());
                 self.closed_lines = std::mem::take(&mut self.chunk_lines);
                 self.closed_streamed = std::mem::take(&mut self.chunk_streamed);
                 if !self.lichs_view() && !self.hushed {
@@ -1256,9 +1260,16 @@ impl Story {
     fn sorted(&mut self, lines: &[SortedLine]) {
         let lichs = self.lichs_view();
         let (mut main_from, mut other_from) = (0, 0);
+        // The story's number of the last line this chunk put in combat.
+        let mut in_combat: Option<u64> = None;
         for sorted in lines {
             let found = if is_main(&sorted.stream) {
-                self.sort_main(sorted, &mut main_from)
+                let after = in_combat.filter(|_| sorted.to == COMBAT);
+                let placed = self.sort_main(sorted, &mut main_from, after);
+                if sorted.to == COMBAT && placed.is_some() {
+                    in_combat = placed;
+                }
+                placed.is_some()
             } else {
                 self.sort_streamed(sorted, &mut other_from)
             };
@@ -1269,36 +1280,70 @@ impl Story {
                 self.awaited_sorts.push_back(sorted.clone());
             }
         }
+        // The chunk's prompt after its lines, as the story has it.
+        if in_combat.is_some()
+            && let Some(prompt) = self.chunk_prompt.clone()
+            && !prompt.trim().is_empty()
+        {
+            self.streams
+                .hear(COMBAT, std::iter::once(vec![StyledRun::plain(&prompt)]));
+        }
+    }
+
+    /// The story's blank lines between its lines `before` and `after`, by
+    /// number, put in combat between them: the game's own spacing, which
+    /// the stream rules never see, since only lines with words are sorted.
+    fn combat_blanks(&mut self, before: u64, after: u64) {
+        let blanks: Vec<Vec<StyledRun>> = (before + 1..after)
+            .filter_map(|number| {
+                let place = usize::try_from(number.checked_sub(self.dropped)?).ok()?;
+                match self.lines.get(place) {
+                    Some((_, Shown::Game(runs))) if !visible(runs) => Some(runs.clone()),
+                    _ => None,
+                }
+            })
+            .collect();
+        if !blanks.is_empty() {
+            self.streams.hear(COMBAT, blanks);
+        }
     }
 
     /// `sorted`, a main line, found among the closed chunk's from `from` on
     /// and put in its stream: shown in the story as the stream's own unless
-    /// the rule copies it. Whether it was found.
-    fn sort_main(&mut self, sorted: &SortedLine, from: &mut usize) -> bool {
+    /// the rule copies it, after the story's blank lines since `after`, the
+    /// number of the chunk's last line put in combat, when it goes there
+    /// too. Its number in the story when it was found; `None` when it was
+    /// not.
+    fn sort_main(
+        &mut self,
+        sorted: &SortedLine,
+        from: &mut usize,
+        after: Option<u64>,
+    ) -> Option<u64> {
         let text = sorted.text.trim();
-        let Some(at) = self.closed_lines[*from..]
+        let at = self.closed_lines[*from..]
             .iter()
-            .position(|(seen, _)| seen.trim() == text)
-        else {
-            return false;
-        };
+            .position(|(seen, _)| seen.trim() == text)?;
         let number = self.closed_lines[*from + at].1;
         *from += at + 1;
         let place = number
             .checked_sub(self.dropped)
             .and_then(|place| usize::try_from(place).ok());
         let Some((_, shown)) = place.and_then(|place| self.lines.get_mut(place)) else {
-            return true;
+            return Some(number);
         };
         let Shown::Game(runs) = shown else {
-            return true;
+            return Some(number);
         };
         let runs = runs.clone();
         if !sorted.copy {
             *shown = Shown::From(sorted.to.clone(), runs.clone());
         }
+        if let Some(before) = after {
+            self.combat_blanks(before, number);
+        }
         self.put_in_stream(&sorted.to, runs);
-        true
+        Some(number)
     }
 
     /// `sorted`, a line of another stream, found among the closed chunk's
@@ -1723,6 +1768,51 @@ mod tests {
     /// game's and is heard there too; a line of another stream moved leaves
     /// it; a line the story never showed is passed over.
     #[test]
+    fn combat_reads_as_the_story_does() {
+        use hydra_session::stream_rules::SortedLine;
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            concat!(
+                "You fire an arrow at a triton.\n",
+                "\n",
+                "  AS: +616 vs DS: +294 with AvD: +25 + d100 roll: +40 = +387\n",
+                "A warg howls.\n",
+                "<prompt time=\"1\">R&gt;</prompt>\n",
+            ),
+        );
+        let fought = |text: &str| SortedLine {
+            stream: "main".to_owned(),
+            text: text.to_owned(),
+            to: COMBAT.to_owned(),
+            copy: true,
+        };
+        story.hear(&Event::Sorted(vec![
+            fought("You fire an arrow at a triton."),
+            fought("  AS: +616 vs DS: +294 with AvD: +25 + d100 roll: +40 = +387"),
+        ]));
+        let combat: Vec<String> = story
+            .streams
+            .get(COMBAT)
+            .expect("combat")
+            .lines
+            .iter()
+            .map(|(_, runs)| runs.iter().map(|run| run.text.as_str()).collect())
+            .collect();
+        assert_eq!(
+            combat,
+            [
+                "You fire an arrow at a triton.",
+                "",
+                "  AS: +616 vs DS: +294 with AvD: +25 + d100 roll: +40 = +387",
+                "R>",
+            ],
+            "the game's blank line between, its spacing, and the prompt after; \
+             a line of the chunk not sorted there stays out"
+        );
+    }
+
+    #[test]
     fn the_stream_rules_put_lines_in_their_streams() {
         use hydra_session::stream_rules::SortedLine;
         let mut story = Story::default();
@@ -1766,7 +1856,8 @@ mod tests {
                 count("guild"),
                 count("thoughts")
             ),
-            (1, 1, 1, 0)
+            (1, 2, 1, 0),
+            "combat: the line, and its chunk's prompt after it"
         );
         assert_eq!(count("elsewhere"), 0);
         let merged: Vec<String> = story
