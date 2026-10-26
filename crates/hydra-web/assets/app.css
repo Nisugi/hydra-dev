@@ -52,6 +52,11 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
+/* Nothing makes the page wider than the screen: a part too wide for it is
+   cut, not the header's buttons. */
+html, body { max-width: 100%; overflow-x: hidden; }
+#play { min-width: 0; max-width: 100%; overflow-x: clip; }
+
 button, input {
   font: inherit;
   color: inherit;

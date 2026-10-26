@@ -115,6 +115,18 @@ let opening = null;
   if (match || show || open || app) history.replaceState(null, "", location.pathname);
 }
 
+// In the app the page is the screen's width, whatever sticks out: without
+// this a wide part makes WebKit lay the page out wider than the screen,
+// and the header's right-hand buttons run off it.
+if (inApp) {
+  document
+    .querySelector('meta[name="viewport"]')
+    ?.setAttribute(
+      "content",
+      "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
+    );
+}
+
 function visitStored(key) {
   try {
     return sessionStorage.getItem(key);
