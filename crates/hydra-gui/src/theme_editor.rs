@@ -26,6 +26,7 @@ mod generate;
 pub(crate) mod packs;
 mod pins;
 mod preview;
+mod prompt;
 mod shape;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -79,6 +80,8 @@ pub(crate) struct Editor {
     import_file: String,
     /// What to call the imported theme; empty, for the file.
     import_name: String,
+    /// The character the Prompt section's Add takes, as typed.
+    prompt_adding: String,
 }
 
 impl Default for Editor {
@@ -98,6 +101,7 @@ impl Default for Editor {
             sent: None,
             import_file: String::new(),
             import_name: String::new(),
+            prompt_adding: String::new(),
         };
         editor.start_from(&Themes::built_in(), Theme::DEFAULT);
         editor
@@ -133,10 +137,12 @@ impl Editor {
             recipe.pins.clear();
             recipe.plain.clear();
             recipe.names.clear();
+            recipe.prompt.clear();
         } else {
             recipe.pins = theme.pins.clone();
             recipe.plain.clone_from(&theme.plain);
             recipe.names.clone_from(&theme.names);
+            recipe.prompt.clone_from(&theme.prompt);
         }
         self.from.clone_from(&theme.name);
         self.name = own_name;
@@ -271,6 +277,14 @@ impl Editor {
                         if let Ok(outfit) = &outfit {
                             egui::CollapsingHeader::new("Pins")
                                 .show(ui, |ui| pins::show(ui, &mut self.recipe, &outfit.palette));
+                            egui::CollapsingHeader::new("Prompt").show(ui, |ui| {
+                                prompt::show(
+                                    ui,
+                                    &mut self.recipe,
+                                    &outfit.palette,
+                                    &mut self.prompt_adding,
+                                );
+                            });
                         }
                         egui::CollapsingHeader::new("Shape")
                             .show(ui, |ui| shape::show(ui, &mut self.shape));
