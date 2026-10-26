@@ -4,7 +4,7 @@
 // in, left or right or hidden, in what order, and the rail above the input.
 // Each is applied at once.
 
-import { changedAt, read, write } from "./store.js";
+import { changedAt, read, where, write } from "./store.js";
 
 const KEYS = {
   shape: "hydra.shape",
@@ -155,10 +155,18 @@ function store(key, value) {
   }
 }
 
-/** The text size, in percent of the page's own. */
+/** The text size the page starts at: 70 in the app, whose phone screen
+ * reads the page's own size large, and 100 elsewhere. */
+export function textSizeDefault() {
+  return where() === "app" ? 70 : 100;
+}
+
+/** The text size, in percent of the page's own; unset, 70 in the app,
+ * whose phone screen reads the page's own size large, and 100 elsewhere. */
 export function textSize() {
   const size = Number(stored(KEYS.text));
-  return Number.isFinite(size) && size >= 50 && size <= 200 ? size : 100;
+  if (Number.isFinite(size) && size >= 50 && size <= 200) return size;
+  return textSizeDefault();
 }
 
 /** The text size worn: the workspace's scale and the story's size. */
@@ -245,7 +253,7 @@ export class Settings {
     $("settings-close").addEventListener("click", () => this.close());
     $("set-text").addEventListener("input", () => {
       const size = Number($("set-text").value);
-      store(KEYS.text, size === 100 ? null : String(size));
+      store(KEYS.text, size === textSizeDefault() ? null : String(size));
       wearTextSize(size);
       $("set-text-value").textContent = `${size}%`;
     });
