@@ -155,13 +155,13 @@ function store(key, value) {
   }
 }
 
-/** The text size the page starts at: 70 in the app, whose phone screen
+/** The text size the page starts at: 80 in the app, whose phone screen
  * reads the page's own size large, and 100 elsewhere. */
 export function textSizeDefault() {
-  return where() === "app" ? 70 : 100;
+  return where() === "app" ? 80 : 100;
 }
 
-/** The text size, in percent of the page's own; unset, 70 in the app,
+/** The text size, in percent of the page's own; unset, 80 in the app,
  * whose phone screen reads the page's own size large, and 100 elsewhere. */
 export function textSize() {
   const size = Number(stored(KEYS.text));
