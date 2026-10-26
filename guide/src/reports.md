@@ -100,7 +100,10 @@ rows and a name in the table.
 The first time a character is seated with nothing stored, Hydra sends the
 reports that teach its facts once: `info full`, `skills full`, the PSM
 lists, `inventory enhancive totals`, `gem list all`, `society` and the
-rest. After that, play keeps them current and nothing is sent at login.
+rest. They are asked quietly, one at a time: their long answers stay out
+of the story, which says only each stage (`Sync 2/12: skills full`) and
+when all are done. After that, play keeps them current and nothing is
+sent at login.
 `.sync` sends them all again, `.sync <group>` one of them, and `.sync
 reset` drops what is stored first.
 

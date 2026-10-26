@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use hydra_model::state::character::snapshot::Group;
 use hydra_session::claimant::Claimed;
-use hydra_session::{Notice, NoticeKind, Origin, SessionHandle};
+use hydra_session::{Event, Notice, NoticeKind, Origin, SessionHandle};
 
 use crate::commands::Handler;
 
@@ -60,11 +60,44 @@ pub(crate) fn commands(groups: &[Group]) -> Vec<&'static str> {
     lines
 }
 
-/// Send each of `lines` to the game, one after another.
+/// Ask the game each of `lines` quietly, one after another, each answer
+/// waited for before the next goes: the reports are read into the
+/// character's facts and kept out of the story, which is told each stage
+/// as it goes and when all are done.
 async fn send_all(handle: &SessionHandle, lines: &[&str]) {
-    for line in lines {
-        let _ = handle.send(line, Origin::Player, ANSWER).await;
+    use tokio::sync::broadcast::error::RecvError;
+    let Some((_, mut events)) = handle.join().await else {
+        return;
+    };
+    let count = lines.len();
+    for (at, line) in lines.iter().enumerate() {
+        handle.say(Notice::line(
+            NoticeKind::Info,
+            format!("Sync {}/{count}: {line}", at + 1),
+        ));
+        if !handle.write_quietly(line, Origin::Player).await {
+            handle.say(Notice::line(
+                NoticeKind::Error,
+                "Sync stopped: the connection went away.",
+            ));
+            return;
+        }
+        // The prompt after the answer ends the quiet; a report never
+        // answered lets the next go after a while.
+        let answered = async {
+            loop {
+                match events.recv().await {
+                    Ok(Event::Quiet(false)) | Err(RecvError::Closed) => break,
+                    Ok(_) | Err(RecvError::Lagged(_)) => {}
+                }
+            }
+        };
+        let _ = tokio::time::timeout(ANSWER, answered).await;
     }
+    handle.say(Notice::line(
+        NoticeKind::Info,
+        format!("Sync done: {count} reports read."),
+    ));
 }
 
 /// The one-time sync for the character on `handle`, whose file lives under
@@ -161,12 +194,7 @@ pub(crate) fn family(handle: SessionHandle, dir: PathBuf) -> Handler {
                 );
                 return;
             }
-            let lines = commands(&groups);
-            handle.say(
-                Notice::line(NoticeKind::Info, format!("Syncing: {}.", lines.join(", ")))
-                    .answering(),
-            );
-            send_all(&handle, &lines).await;
+            send_all(&handle, &commands(&groups)).await;
         });
         Some(Claimed::Done)
     })
