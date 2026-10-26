@@ -163,27 +163,49 @@ fn a_surface_sorts_and_an_items_own_text_stays_with_it() {
     assert_eq!(counted, 16, "{lines:?}");
 }
 
-/// The herb kit's look goes on past its list, so it is shown whole, dose
-/// counts and all. It passes the first test, so this cannot pass by never
-/// reaching the list check.
+/// A specialized container goes on past its list about what it holds in
+/// its own way -- a survivalist's kit, its doses and tinctures, each herb
+/// linked. Its items are sorted; the rest of its look follows the list on
+/// a line of its own, links kept, as the game's own sorted view puts it.
 #[test]
-fn the_herb_kit_is_shown_whole() {
+fn the_herb_kit_sorts_its_items_and_keeps_its_herbs_after() {
     let kit = look(8).expect("the kit");
     assert!(is_container_look(&text(&kit)));
-    assert!(text(&kit).contains("wolifrew (143)"));
-    assert_eq!(sort(&kit, None), None);
+    let sorted = sort(&kit, None).expect("sorted");
+    let lines = texts(&sorted);
+    let last = lines.last().expect("a line");
+    assert!(last.starts_with("  The kit contains DOSEs"), "{lines:#?}");
+    assert!(last.contains("wolifrew (143)"), "{lines:#?}");
+    assert!(
+        lines[..lines.len() - 1]
+            .iter()
+            .all(|line| !line.contains("wolifrew")),
+        "no herb filed as an item: {lines:#?}"
+    );
+    let herb_linked = sorted
+        .last()
+        .expect("a line")
+        .iter()
+        .any(|run| run.text == "wolifrew" && run.link.is_some());
+    assert!(herb_linked, "the herbs keep their links");
 }
 
-/// A sentence after the list is not the last item's own text.
+/// A sentence after the list is not the last item's own text: it follows
+/// the sorted list on its own line.
 #[test]
-fn a_sentence_after_the_list_leaves_the_line_alone() {
+fn a_sentence_after_the_list_follows_it() {
     let line = finished(
         "In the <a exist=\"1\" noun=\"box\">box</a> you see a \
          <a exist=\"2\" noun=\"rod\">slender wooden rod</a>.  It glows.",
     )
     .expect("a line");
-    assert!(is_container_look(&text(&line)));
-    assert_eq!(sort(&line, None), None);
+    let lines = texts(&sort(&line, None).expect("sorted"));
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("  It glows."),
+        "{lines:#?}"
+    );
+    assert!(lines.iter().any(|line| line.contains("slender wooden rod")));
 }
 
 /// A room's container has a negative id; the line is sorted all the same.
