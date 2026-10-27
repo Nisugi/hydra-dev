@@ -20,8 +20,8 @@
 //! highlights raise show over the top of the windows while they last.
 //!
 //! The screen's own commands, typed with the character's command symbol:
-//! `savelayout <name>`, `loadlayout [<name>]`, and `layout import <Vellum
-//! layout file>`, `layout fit`, `layout default`.
+//! `arrange` (as F2), `savelayout <name>`, `loadlayout [<name>]`, and
+//! `layout import <Vellum layout file>`, `layout fit`, `layout default`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -39,6 +39,7 @@ use hydra_ui::widget::Widget;
 use hydra_ui::{Shown, link_command, object_menu};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::{Color, Style};
 
 use crate::Context;
 use crate::arrange::{self, Drag};
@@ -105,7 +106,7 @@ pub struct SeatScreen {
     pub focus: usize,
     /// The windows are being arranged.
     pub arranging: bool,
-    /// A window dragged while arranging.
+    /// A window dragged by the mouse.
     drag: Option<Drag>,
     /// Where each window's tab is scrolled, by window and tab.
     scrolls: HashMap<(usize, usize), Scroll>,
@@ -383,6 +384,11 @@ impl SeatScreen {
                     Err(why) => why,
                 }
             }
+        } else if word.eq_ignore_ascii_case("arrange") {
+            self.arranging = true;
+            "Arranging: the keys are at the foot; Enter or Escape is done.".to_owned()
+        } else if let Some(said) = self.lock_command(word, rest, seat, data) {
+            said
         } else if word.eq_ignore_ascii_case("layout") {
             return Some(self.layout_command(rest, seat, data));
         } else if word.eq_ignore_ascii_case("keys") {
@@ -391,6 +397,61 @@ impl SeatScreen {
             return None;
         };
         Some(vec![said])
+    }
+
+    /// `lockwindows` (`lockall`), `unlockwindows` (`unlockall`), `lock
+    /// <window>`, `unlock <window>` and `sharededges [on|off]`, the layout
+    /// kept: what was done; none for another word.
+    fn lock_command(&mut self, word: &str, rest: &str, seat: &Seat, data: &Path) -> Option<String> {
+        let word = word.to_ascii_lowercase();
+        let area = self.area;
+        let layout = self.layout(seat, data, area);
+        let said = match word.as_str() {
+            "lockwindows" | "lockall" | "unlockwindows" | "unlockall" => {
+                let locked = word.starts_with("lock");
+                for window in &mut layout.windows {
+                    window.def.base_mut().locked = locked;
+                }
+                if locked {
+                    "Every window is locked: the mouse no longer moves or sizes them.".to_owned()
+                } else {
+                    "Every window is unlocked: drag an edge to size it, its top to move it."
+                        .to_owned()
+                }
+            }
+            "lock" | "unlock" => {
+                let locked = word == "lock";
+                if rest.is_empty() {
+                    return Some(format!("{word} <window>: the window named, by its name."));
+                }
+                let Some(window) = layout
+                    .windows
+                    .iter_mut()
+                    .find(|window| window.def.name().eq_ignore_ascii_case(rest))
+                else {
+                    return Some(format!("No window is named {rest}."));
+                };
+                window.def.base_mut().locked = locked;
+                format!("{rest} is {word}ed.")
+            }
+            "sharededges" => {
+                match rest.to_ascii_lowercase().as_str() {
+                    "on" => layout.kept.shared_edges = true,
+                    "off" => layout.kept.shared_edges = false,
+                    "" => {}
+                    _ => return Some("sharededges on, or off.".to_owned()),
+                }
+                if layout.kept.shared_edges {
+                    "Shared edges are on: a window sized by the mouse sizes those it meets."
+                        .to_owned()
+                } else {
+                    "Shared edges are off: a window sized by the mouse is sized alone.".to_owned()
+                }
+            }
+            _ => return None,
+        };
+        self.keep_layout(seat, data);
+        Some(said)
     }
 
     /// `layout import <file>`, `layout fit`, `layout default`: what was
@@ -775,22 +836,66 @@ impl SeatScreen {
         }
     }
 
+    /// The mouse pressed at `at` out of arranging: a drag begun on a drawn
+    /// edge of the window on top there, unless it is locked, the layout
+    /// first fitted to the terminal so a cell moved is a cell on the
+    /// screen. Whether one was.
+    pub fn grab(&mut self, at: (u16, u16), seat: &Seat, data: &Path) -> bool {
+        if self.arranging {
+            return false;
+        }
+        let area = self.area;
+        let at = (at.0, at.1.saturating_sub(self.top));
+        let layout = self.layout(seat, data, area);
+        let placed = layout.fitted(area);
+        let found = layout
+            .windows
+            .iter()
+            .zip(&placed)
+            .enumerate()
+            .rev()
+            .filter(|(_, (window, _))| window.drawn())
+            .find(|(_, (_, rect))| rect.contains(ratatui::layout::Position::new(at.0, at.1)))
+            .map(|(number, (window, rect))| (number, *rect, window.base().locked, window.sides()));
+        let Some((number, rect, locked, sides)) = found else {
+            return false;
+        };
+        if locked {
+            return false;
+        }
+        let Some(mut drag) = arrange::grab(number, rect, at, sides) else {
+            return false;
+        };
+        if (layout.cols, layout.rows) != area {
+            layout.fit(area);
+        }
+        if layout.kept.shared_edges && drag.edges.any() {
+            drag.sharing = arrange::sharing(layout, number, drag.edges);
+        }
+        self.focus = number;
+        self.drag = Some(drag);
+        true
+    }
+
     /// The mouse dragged to `at`, a drag under way.
     pub fn dragged(&mut self, at: (u16, u16)) {
-        let (Some(drag), Some(layout)) = (self.drag, self.layout.as_mut()) else {
+        let (Some(drag), Some(layout)) = (self.drag.as_ref(), self.layout.as_mut()) else {
             return;
         };
         arrange::drag(
             layout,
-            &drag,
+            drag,
             (at.0, at.1.saturating_sub(self.top)),
             self.area,
         );
     }
 
-    /// The mouse let go: a drag ended.
-    pub fn released(&mut self) {
-        self.drag = None;
+    /// The mouse let go: a drag ended, and out of arranging the layout
+    /// kept.
+    pub fn released(&mut self, seat: &Seat, data: &Path) {
+        if self.drag.take().is_some() && !self.arranging {
+            self.keep_layout(seat, data);
+        }
     }
 
     /// Whether a drag is under way.
@@ -1064,14 +1169,9 @@ impl SeatScreen {
         if area.height < 2 {
             return None;
         }
-        self.read_history(seat, data);
-        self.completing.symbol = seat.symbol();
-        let words = seat.command_words();
-        if self.completing.words != words {
-            self.completing.words = words;
-        }
-        let windows_area = Rect::new(area.x, area.y, area.width, area.height - 1);
-        let input_area = Rect::new(area.x, area.y + area.height - 1, area.width, 1);
+        let windows_area = self.ready(seat, data, area);
+        let mut input_area = Rect::new(area.x, area.y + area.height - 1, area.width, 1);
+        let mut line_look = None;
         self.area = (windows_area.width, windows_area.height);
         self.top = windows_area.y;
         let size = self.area;
@@ -1127,6 +1227,13 @@ impl SeatScreen {
             };
             hits.add(*rect, Target::Window(at));
             let inside = self.frame(buf, *rect, (at, window), (&seen, hits));
+            if let crate::layout::vellum_schema::WindowDef::CommandInput { base, data } =
+                &window.def
+            {
+                input_area = line_place(*rect, inside);
+                line_look = Some(LineLook::of(base, data));
+                continue;
+            }
             if self.drawn_whole(buf, (at, window, inside), (&seen, hits)) {
                 continue;
             }
@@ -1157,8 +1264,24 @@ impl SeatScreen {
             arranging_help(buf, input_area, colors);
             return None;
         }
-        let typing = self.input_line(buf, input_area, seat, colors);
+        let typing = self.input_line(buf, input_area, seat, (colors, line_look.as_ref()));
         Some(find_cursor.unwrap_or(typing))
+    }
+
+    /// Made ready to draw `seat` in `area`: its history and completions
+    /// read, its layout loaded. Where the windows go: all of `area` when a
+    /// command line window holds the line, else all but its foot.
+    fn ready(&mut self, seat: &Seat, data: &Path, area: Rect) -> Rect {
+        self.read_history(seat, data);
+        self.completing.symbol = seat.symbol();
+        let words = seat.command_words();
+        if self.completing.words != words {
+            self.completing.words = words;
+        }
+        let lined = self
+            .layout(seat, data, (area.width, area.height))
+            .has_command_line();
+        Rect::new(area.x, area.y, area.width, area.height - u16::from(!lined))
     }
 
     /// Window `at` drawn whole in `inside` when Vellum's own widget draws
@@ -1369,14 +1492,31 @@ impl SeatScreen {
 
     /// The command line: its prompt, what is typed, and the ghost of the
     /// rest of a line sent before. Where the cursor goes.
-    fn input_line(&self, buf: &mut Buffer, area: Rect, seat: &Seat, colors: &Colors) -> (u16, u16) {
-        let ground = colors.color(Token::Inset);
-        buf.set_style(area, colors.text(Token::Text).bg(ground));
-        let prompt = format!("{} › ", seat.name);
+    fn input_line(
+        &self,
+        buf: &mut Buffer,
+        area: Rect,
+        seat: &Seat,
+        (colors, look): (&Colors, Option<&LineLook>),
+    ) -> (u16, u16) {
+        let look = look.cloned().unwrap_or_default();
+        let ground = look.ground.unwrap_or_else(|| colors.color(Token::Inset));
+        let typed_color = look.typed.unwrap_or_else(|| colors.color(Token::Text));
+        buf.set_style(area, Style::default().fg(typed_color).bg(ground));
+        let prompt = look
+            .prompt
+            .clone()
+            .unwrap_or_else(|| format!("{} › ", seat.name));
+        let prompt_color = look
+            .prompt_color
+            .unwrap_or_else(|| colors.color(Token::Accent));
         let took = draw_row(
             buf,
             (area.x, area.y, area.width),
-            &[Piece::new(prompt, colors.text(Token::Accent).bg(ground))],
+            &[Piece::new(
+                prompt,
+                Style::default().fg(prompt_color).bg(ground),
+            )],
             &mut Hits::default(),
             None,
         );
@@ -1385,7 +1525,10 @@ impl SeatScreen {
         let typed = draw_row(
             buf,
             (area.x + took, area.y, width),
-            &[Piece::new(shown, colors.text(Token::Text).bg(ground))],
+            &[Piece::new(
+                shown,
+                Style::default().fg(typed_color).bg(ground),
+            )],
             &mut Hits::default(),
             None,
         );
@@ -1395,7 +1538,12 @@ impl SeatScreen {
             draw_row(
                 buf,
                 (area.x + took + typed, area.y, width.saturating_sub(typed)),
-                &[Piece::new(rest, colors.text(Token::Muted).bg(ground))],
+                &[Piece::new(
+                    rest,
+                    Style::default()
+                        .fg(look.offered.unwrap_or_else(|| colors.color(Token::Muted)))
+                        .bg(ground),
+                )],
                 &mut Hits::default(),
                 None,
             );
@@ -1476,6 +1624,54 @@ fn alerts_bar(buf: &mut Buffer, area: Rect, alerts: &[String], colors: &Colors) 
             &mut Hits::default(),
             None,
         );
+    }
+}
+
+/// Where the command line goes in its window at `rect`, `inside` its
+/// frame: the inside's top row, or the window's foot when squeezed to its
+/// frame.
+fn line_place(rect: Rect, inside: Rect) -> Rect {
+    if inside.is_empty() {
+        Rect::new(rect.x, rect.bottom().saturating_sub(1), rect.width, 1)
+    } else {
+        Rect::new(inside.x, inside.y, inside.width, 1)
+    }
+}
+
+/// How a command line window draws the line, as its layout sets it; what
+/// it leaves unset is the theme's.
+#[derive(Clone, Debug, Default)]
+struct LineLook {
+    /// The mark before what is typed.
+    prompt: Option<String>,
+    /// That mark's colour.
+    prompt_color: Option<Color>,
+    /// What is typed's colour.
+    typed: Option<Color>,
+    /// The colour of the rest of a command offered.
+    offered: Option<Color>,
+    /// The colour behind the line.
+    ground: Option<Color>,
+}
+
+impl LineLook {
+    /// As window `base` of `data` sets it.
+    fn of(
+        base: &crate::layout::vellum_schema::WindowBase,
+        data: &crate::layout::vellum_schema::CommandInputWidgetData,
+    ) -> Self {
+        let color = |written: Option<&String>| crate::chrome::color_of(written.map(String::as_str));
+        Self {
+            prompt: data
+                .prompt_icon
+                .as_deref()
+                .filter(|icon| !icon.is_empty() && *icon != "-")
+                .map(|icon| format!("{icon} ")),
+            prompt_color: color(data.prompt_icon_color.as_ref()),
+            typed: color(data.input_text_color.as_ref()),
+            offered: color(data.completion_color.as_ref()),
+            ground: color(base.background_color.as_ref()),
+        }
     }
 }
 
@@ -1595,6 +1791,48 @@ mod tests {
         screen.use_layout(Layout::default_for((60, 20)));
         screen.send(".loadlayout hunting", &seat, &dir);
         assert_eq!(screen.layout_now().map(|layout| layout.cols), Some(100));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The arrange command starts arranging, as F2 does, and is not sent.
+    #[test]
+    fn the_arrange_command_starts_arranging() {
+        let dir = folder("arrange");
+        let (seat, mut typed) = Seat::idle(1, "Ashryn");
+        let mut screen = SeatScreen::new(1);
+        screen.send(".arrange", &seat, &dir);
+        assert!(screen.arranging);
+        assert!(typed.try_recv().is_err(), "the screen's own, not sent");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The lock commands lock every window or one, and shared edges turn
+    /// on and off; none is sent.
+    #[test]
+    fn windows_are_locked_and_edges_shared_by_command() {
+        let dir = folder("locks");
+        let (seat, mut typed) = Seat::idle(1, "Ashryn");
+        let mut screen = SeatScreen::new(1);
+        screen.use_layout(Layout::default_for((122, 69)));
+        let locked = |screen: &SeatScreen| {
+            screen
+                .layout_now()
+                .expect("laid out")
+                .windows
+                .iter()
+                .filter(|window| window.base().locked)
+                .count()
+        };
+        screen.send(".lockwindows", &seat, &dir);
+        let all = screen.layout_now().expect("laid out").windows.len();
+        assert_eq!(locked(&screen), all);
+        screen.send(".unlock room", &seat, &dir);
+        assert_eq!(locked(&screen), all - 1);
+        screen.send(".unlockall", &seat, &dir);
+        assert_eq!(locked(&screen), 0);
+        screen.send(".sharededges on", &seat, &dir);
+        assert!(screen.layout_now().expect("laid out").kept.shared_edges);
+        assert!(typed.try_recv().is_err(), "the screen's own, not sent");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

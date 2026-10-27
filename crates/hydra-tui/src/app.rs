@@ -438,6 +438,9 @@ impl App {
                 && row >= place.y
                 && row < place.y + place.height;
             match mouse.kind {
+                MouseKind::Down(Button::Left) if crate::overlay::closes_at(*place, col, row) => {
+                    self.next(Next::Close);
+                }
                 MouseKind::Down(Button::Left) if inside => {
                     let next = overlay.click(col, row, &self.context);
                     self.next(next);
@@ -479,8 +482,9 @@ impl App {
             MouseKind::Up(Button::Left) => {
                 if let Screen::Seat(id) = self.screen
                     && self.seats.get(&id).is_some_and(SeatScreen::dragging)
+                    && let Some(seat) = self.seat(id)
                 {
-                    self.seat_screen(id).released();
+                    self.seat_screen(id).released(&seat, &data);
                 }
                 if let Screen::Seat(id) = self.screen
                     && let Some(text) = self.seat_screen(id).select_end((col, row))
@@ -497,6 +501,23 @@ impl App {
                         self.seat_screen(id).press(at, (col, row));
                     }
                     let _ = &data;
+                    return;
+                }
+                // A window's edge grabbed, unless the press is on something
+                // of its own.
+                if let Screen::Seat(id) = self.screen
+                    && !matches!(
+                        self.hits.at(col, row),
+                        Some(
+                            Target::Link { .. }
+                                | Target::Hydra { .. }
+                                | Target::Tab(..)
+                                | Target::Button(_)
+                        )
+                    )
+                    && let Some(seat) = self.seat(id)
+                    && self.seat_screen(id).grab((col, row), &seat, &data)
+                {
                     return;
                 }
                 // Text begun being chosen, unless the press is a link's.

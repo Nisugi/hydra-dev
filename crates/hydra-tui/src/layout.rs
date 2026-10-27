@@ -152,7 +152,25 @@ impl Window {
     #[must_use]
     pub fn drawn(&self) -> bool {
         self.base().visibility != WindowVisibility::Hidden
-            && (!self.tabs.is_empty() || matches!(self.def, WindowDef::Custom { .. }))
+            && (!self.tabs.is_empty()
+                || matches!(
+                    self.def,
+                    WindowDef::Custom { .. } | WindowDef::CommandInput { .. }
+                ))
+    }
+
+    /// The edges its border is drawn on.
+    #[must_use]
+    pub fn sides(&self) -> crate::arrange::Edges {
+        let base = self.base();
+        let sides = &base.border_sides;
+        let shown = base.show_border;
+        crate::arrange::Edges {
+            left: shown && sides.left,
+            right: shown && sides.right,
+            top: shown && sides.top,
+            bottom: shown && sides.bottom,
+        }
     }
 
     /// Where its widgets go when it is at `rect`: inside its frame.
@@ -603,6 +621,9 @@ pub struct Kept {
     pub deleted_windows: Vec<WindowDef>,
     /// Windows of a kind this build does not know, written back unread.
     pub unknown_windows: Vec<toml::Value>,
+    /// Whether sizing a window by the mouse sizes with it each window
+    /// whose edge met the one moved. Hydra's own.
+    pub shared_edges: bool,
 }
 
 /// A character's screen, laid out.
@@ -630,6 +651,14 @@ struct File<'a> {
     theme: Option<&'a str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     deleted_windows: Vec<&'a WindowDef>,
+    #[serde(skip_serializing_if = "is_off")]
+    shared_edges: bool,
+}
+
+/// Whether `on` is off: a choice written only when on.
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks a reference")]
+const fn is_off(on: &bool) -> bool {
+    !*on
 }
 
 impl Layout {
@@ -642,6 +671,16 @@ impl Layout {
             .iter()
             .chain(self.windows.iter().flat_map(|window| &window.cells))
             .collect()
+    }
+
+    /// Whether a window of its own holds the command line; else the line
+    /// is at the screen's foot.
+    #[must_use]
+    pub fn has_command_line(&self) -> bool {
+        self.windows.iter().any(|window| {
+            window.base().visibility != WindowVisibility::Hidden
+                && matches!(window.def, WindowDef::CommandInput { .. })
+        })
     }
 
     /// Each window's place in an area `cols` by `rows`, as [`Self::drawn`]
@@ -735,6 +774,10 @@ impl Layout {
         let mut kept = Kept {
             base_layout: str_of(&table, "base_layout"),
             theme: str_of(&table, "theme"),
+            shared_edges: table
+                .get("shared_edges")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false),
             ..Kept::default()
         };
         if let Some(deleted) = table.get("deleted_windows") {
@@ -787,6 +830,7 @@ impl Layout {
             base_layout: self.kept.base_layout.as_deref(),
             theme: self.kept.theme.as_deref(),
             deleted_windows: self.kept.deleted_windows.iter().collect(),
+            shared_edges: self.kept.shared_edges,
         };
         let Ok(mut value) = toml::Value::try_from(&file) else {
             return String::new();

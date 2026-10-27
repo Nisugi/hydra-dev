@@ -720,12 +720,27 @@ what the review said, to be confirmed first:
   Vellum `layout.toml`, its windows drawn with their chrome (border sides,
   style and colour, title and where it sits, background) and fitted to the
   terminal as Vellum fits them. Still to come: a window's text colour,
-  which the widgets do not yet take; the command line as a window
-  (`command_input` windows are kept, the line stays at the foot); the tab
+  which the widgets do not yet take; the tab
   bar of tabbed text, its tabs still named on the top edge; Vellum's window
   editor in place of arranging, which still adds a tab only to text. A
   terminal much smaller than a layout's minimum sizes overlaps windows, as
   Vellum's does.
+
+  The mouse arranges at any time, as in Vellum: an edge with its border
+  drawn sizes a window, its top edge moves it, the layout kept when let
+  go; `.lockwindows`/`.unlockwindows` (`.lockall`/`.unlockall`), `.lock`
+  and `.unlock <window>`; `.sharededges on|off` sizes the windows an edge
+  met with it; `.arrange` is F2. Not yet seen live. Still to come: a
+  window drawn without borders can be sized only by arranging; Vellum's
+  window commands (`.windows`, `.addwindow`, `.deletewindow`,
+  `.hidewindow`, `.resize`, `.rename`, `.border`, `.layouts`) and its
+  window editor (`.editwindow`).
+
+  The command line is drawn in the layout's `command_input` window, with
+  its prompt icon and colours and Hydra's own `completion_color` for the
+  rest of a command offered; with none, at the screen's foot. Its
+  `cursor_color` and `cursor_background_color` are not taken: the cursor
+  is the terminal's own.
 
   A custom window (`widget_type = "custom"`, Hydra's own): one frame
   holding several windows as `[[windows.cells]]`, each placed from the

@@ -15,7 +15,10 @@
 //! - Enter, Escape or F2 is done, and the layout is kept.
 //!
 //! With the mouse, a window's top edge drags it, and its bottom-right
-//! corner sizes it.
+//! corner sizes it. Out of arranging, any edge with its border drawn sizes
+//! the window and its top edge moves it, unless the window is locked; with
+//! the layout's shared edges on, a window whose edge met the one sized is
+//! sized with it.
 
 use hydra_ui::widget::{Group, Widget};
 use ratatui::layout::Rect;
@@ -37,17 +40,45 @@ pub enum Asked {
     AddTab,
 }
 
+/// The edges of a window a drag sizes; none when it moves the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each edge is sized or not on its own"
+)]
+pub struct Edges {
+    /// Its left edge.
+    pub left: bool,
+    /// Its right edge.
+    pub right: bool,
+    /// Its top edge.
+    pub top: bool,
+    /// Its bottom edge.
+    pub bottom: bool,
+}
+
+impl Edges {
+    /// Whether any is sized: else the window is moved.
+    #[must_use]
+    pub const fn any(self) -> bool {
+        self.left || self.right || self.top || self.bottom
+    }
+}
+
 /// A drag under way: the window, how, where it began and its place then.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drag {
     /// The window dragged.
     pub window: usize,
-    /// Moving it, or sizing it.
-    pub sizing: bool,
+    /// The edges sized; none, a move.
+    pub edges: Edges,
     /// Where the mouse went down.
     pub from: (u16, u16),
     /// The window's place then.
     pub was: Rect,
+    /// The windows sized with it, their edge meeting one sized: each its
+    /// number, its place then, and its edges that move.
+    pub sharing: Vec<(usize, Rect, Edges)>,
 }
 
 /// `rect` moved by `dx`, `dy` and kept within `cols` by `rows`.
@@ -62,6 +93,33 @@ fn moved(rect: Rect, (dx, dy): (i32, i32), (cols, rows): (u16, u16)) -> Rect {
         clamp(rect.y, dy, rect.height, rows),
         rect.width,
         rect.height,
+    )
+}
+
+/// `rect` with `edges` moved by `dx`, `dy`: at least a cell, and kept
+/// within `cols` by `rows`.
+fn sized_by(rect: Rect, edges: Edges, (dx, dy): (i32, i32), (cols, rows): (u16, u16)) -> Rect {
+    let (mut left, mut top) = (i32::from(rect.x), i32::from(rect.y));
+    let mut right = left + i32::from(rect.width);
+    let mut bottom = top + i32::from(rect.height);
+    if edges.left {
+        left = (left + dx).clamp(0, right - 1);
+    }
+    if edges.right {
+        right = (right + dx).clamp(left + 1, i32::from(cols).max(left + 1));
+    }
+    if edges.top {
+        top = (top + dy).clamp(0, bottom - 1);
+    }
+    if edges.bottom {
+        bottom = (bottom + dy).clamp(top + 1, i32::from(rows).max(top + 1));
+    }
+    let cell = |at: i32| u16::try_from(at.max(0)).unwrap_or(u16::MAX);
+    Rect::new(
+        cell(left),
+        cell(top),
+        cell(right - left),
+        cell(bottom - top),
     )
 }
 
@@ -146,18 +204,82 @@ pub fn key(layout: &mut Layout, focus: &mut usize, key: &Key, area: (u16, u16)) 
 /// A drag to `to`, the mouse at it now: the window it moves or sizes,
 /// placed.
 pub fn drag(layout: &mut Layout, drag: &Drag, to: (u16, u16), area: (u16, u16)) {
-    let Some(window) = layout.windows.get_mut(drag.window) else {
-        return;
-    };
     let by = (
         i32::from(to.0) - i32::from(drag.from.0),
         i32::from(to.1) - i32::from(drag.from.1),
     );
-    window.place(if drag.sizing {
-        sized(drag.was, by, area)
+    if let Some(window) = layout.windows.get_mut(drag.window) {
+        window.place(if drag.edges.any() {
+            sized_by(drag.was, drag.edges, by, area)
+        } else {
+            moved(drag.was, by, area)
+        });
+    }
+    for (at, was, edges) in &drag.sharing {
+        if let Some(window) = layout.windows.get_mut(*at) {
+            window.place(sized_by(*was, *edges, by, area));
+        }
+    }
+}
+
+/// Where a press at `at` begins a drag of window `window`, placed at
+/// `rect`, out of arranging: on an edge whose border is drawn (`sides`),
+/// that edge sized, two at a corner; on the top edge but its corners, a
+/// move.
+#[must_use]
+pub fn grab(window: usize, rect: Rect, at: (u16, u16), sides: Edges) -> Option<Drag> {
+    let (col, row) = at;
+    let right = rect.x + rect.width.saturating_sub(1);
+    let bottom = rect.y + rect.height.saturating_sub(1);
+    let edges = Edges {
+        left: sides.left && col == rect.x,
+        right: sides.right && col == right,
+        top: sides.top && row == rect.y,
+        bottom: sides.bottom && row == bottom,
+    };
+    if !edges.any() {
+        return None;
+    }
+    // The top edge moves the window; at a corner, it sizes.
+    let edges = if edges.top && !edges.left && !edges.right {
+        Edges::default()
     } else {
-        moved(drag.was, by, area)
-    });
+        edges
+    };
+    Some(Drag {
+        window,
+        edges,
+        from: at,
+        was: rect,
+        sharing: Vec::new(),
+    })
+}
+
+/// The windows of `layout` sized with window `window` when its `edges`
+/// are: each whose opposite edge met one of them, beside it along it.
+#[must_use]
+pub fn sharing(layout: &Layout, window: usize, edges: Edges) -> Vec<(usize, Rect, Edges)> {
+    let Some(this) = layout.windows.get(window).map(Window::rect) else {
+        return Vec::new();
+    };
+    let beside = |a: Rect, b: Rect| a.y < b.bottom() && b.y < a.bottom();
+    let over = |a: Rect, b: Rect| a.x < b.right() && b.x < a.right();
+    layout
+        .windows
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| *at != window)
+        .filter_map(|(at, other)| {
+            let rect = other.rect();
+            let meets = Edges {
+                left: edges.right && rect.x == this.right() && beside(rect, this),
+                right: edges.left && rect.right() == this.x && beside(rect, this),
+                top: edges.bottom && rect.y == this.bottom() && over(rect, this),
+                bottom: edges.top && rect.bottom() == this.y && over(rect, this),
+            };
+            meets.any().then_some((at, rect, meets))
+        })
+        .collect()
 }
 
 /// Where a press at `at` begins a drag of window `window`, placed at
@@ -169,11 +291,16 @@ pub fn drag_from(window: usize, rect: Rect, at: (u16, u16)) -> Option<Drag> {
     let bottom = rect.y + rect.height.saturating_sub(1);
     let sizing = col >= right.saturating_sub(1) && col <= right && row == bottom;
     let moving = row == rect.y && col >= rect.x && col <= right;
-    (sizing || moving).then_some(Drag {
+    (sizing || moving).then(|| Drag {
         window,
-        sizing,
+        edges: Edges {
+            right: sizing,
+            bottom: sizing,
+            ..Edges::default()
+        },
         from: at,
         was: rect,
+        sharing: Vec::new(),
     })
 }
 
@@ -300,9 +427,9 @@ mod tests {
     fn a_window_is_dragged_by_its_edges() {
         let rect = Rect::new(10, 5, 20, 8);
         let moving = drag_from(0, rect, (15, 5)).expect("a move");
-        assert!(!moving.sizing);
+        assert!(!moving.edges.any());
         let sizing = drag_from(0, rect, (29, 12)).expect("a size");
-        assert!(sizing.sizing);
+        assert!(sizing.edges.right && sizing.edges.bottom);
         assert!(drag_from(0, rect, (15, 8)).is_none(), "inside is no drag");
         let mut layout = layout();
         layout.windows[0].place(rect);
@@ -312,6 +439,45 @@ mod tests {
         drag(&mut layout, &sizing, (34, 14), (80, 24));
         let at = layout.windows[0].rect();
         assert_eq!((at.width, at.height), (25, 10));
+    }
+
+    /// Out of arranging, a drawn edge sizes, the top edge moves, an
+    /// undrawn edge does nothing; a window whose edge met the one sized is
+    /// sized with it when asked.
+    #[test]
+    fn any_drawn_edge_sizes_and_a_shared_one_sizes_both() {
+        let all = Edges {
+            left: true,
+            right: true,
+            top: true,
+            bottom: true,
+        };
+        let rect = Rect::new(10, 5, 20, 8);
+        assert!(!grab(0, rect, (15, 5), all).expect("a move").edges.any());
+        let left = grab(0, rect, (10, 8), all).expect("a size");
+        assert!(left.edges.left && !left.edges.top);
+        let corner = grab(0, rect, (29, 5), all).expect("a corner");
+        assert!(corner.edges.right && corner.edges.top);
+        let no_left = Edges { left: false, ..all };
+        assert!(grab(0, rect, (10, 8), no_left).is_none(), "no border there");
+        assert!(grab(0, rect, (15, 8), all).is_none(), "inside");
+
+        let mut layout = layout();
+        layout.windows.truncate(1);
+        layout.windows[0].place(Rect::new(0, 0, 10, 8));
+        let mut other = layout.windows[0].clone();
+        other.place(Rect::new(10, 0, 10, 8));
+        layout.windows.push(other);
+        let right = Edges {
+            right: true,
+            ..Edges::default()
+        };
+        let mut sized = grab(0, Rect::new(0, 0, 10, 8), (9, 4), right).expect("a size");
+        sized.sharing = sharing(&layout, 0, sized.edges);
+        assert_eq!(sized.sharing.len(), 1);
+        drag(&mut layout, &sized, (12, 4), (80, 24));
+        assert_eq!(layout.windows[0].rect(), Rect::new(0, 0, 13, 8));
+        assert_eq!(layout.windows[1].rect(), Rect::new(13, 0, 7, 8));
     }
 
     /// The catalog names every group the widgets are in, and the streams

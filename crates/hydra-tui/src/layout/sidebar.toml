@@ -28,7 +28,6 @@ min_rows = 2
 max_rows = 4
 min_cols = 20
 visible = true
-prompt_icon = ">"
 
 [[windows]]
 widget_type = "tabbedtext"

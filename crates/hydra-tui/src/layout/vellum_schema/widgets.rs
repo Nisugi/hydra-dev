@@ -510,6 +510,10 @@ pub struct CommandInputWidgetData {
     /// That mark's colour, `#rrggbb`.
     #[serde(default)]
     pub prompt_icon_color: Option<String>,
+    /// The colour of the rest of a command offered as it is typed,
+    /// `#rrggbb`. Hydra's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_color: Option<String>,
 }
 
 /// Inventory widget specific data

@@ -99,6 +99,17 @@ pub fn place(screen: Rect, (wide, tall): (u16, u16)) -> Rect {
     )
 }
 
+/// What the foot of an overlay's frame says: clicked, it closes.
+const CLOSES: &str = " Esc closes ";
+
+/// Whether a click at `col`, `row` is on the "Esc closes" of an overlay
+/// framed at `place`.
+#[must_use]
+pub fn closes_at(place: Rect, col: u16, row: u16) -> bool {
+    let width = u16::try_from(CLOSES.chars().count()).unwrap_or(0);
+    row == place.bottom().saturating_sub(1) && col > place.x && col <= place.x.saturating_add(width)
+}
+
 /// Draw `overlay` framed over `screen`: where the cursor goes, and its
 /// frame's place, for a click.
 pub fn draw(
@@ -115,7 +126,7 @@ pub fn draw(
         .border_style(colors.border(true))
         .style(colors.canvas())
         .title(format!(" {} ", overlay.title()))
-        .title_bottom(" Esc closes ")
+        .title_bottom(CLOSES)
         .render(area, buf);
     hits.add(area, crate::hits::Target::Button("overlay".to_owned()));
     let inside = Rect::new(
@@ -259,6 +270,17 @@ pub fn say(buf: &mut Buffer, area: Rect, row: u16, text: &str, colors: &Colors, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Esc closes" on the frame's foot closes; beside it does not.
+    #[test]
+    fn a_click_on_esc_closes_closes() {
+        let place = Rect::new(10, 5, 40, 10);
+        assert!(closes_at(place, 11, 14));
+        assert!(closes_at(place, 22, 14));
+        assert!(!closes_at(place, 23, 14), "past the words");
+        assert!(!closes_at(place, 11, 13), "above the foot");
+        assert!(!closes_at(place, 10, 14), "the corner");
+    }
 
     /// An overlay is centred, as big as it asks, never bigger than the
     /// screen.
