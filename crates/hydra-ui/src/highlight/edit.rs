@@ -66,14 +66,14 @@ impl HighlightFile {
     pub fn put(&mut self, was: Option<&str>, name: &str, rule: Rule) -> Result<(), String> {
         let name = name.trim();
         if name.is_empty() {
-            return Err("Give the highlight a name.".to_owned());
+            return Err("Give the trigger a name.".to_owned());
         }
         // The highlight being changed, as the file names it.
         let was = was.and_then(|was| self.named(was)).map(str::to_owned);
         if let Some(have) = self.named(name)
             && was.as_deref() != Some(have)
         {
-            return Err(format!("There is already a highlight called {have}."));
+            return Err(format!("There is already a trigger called {have}."));
         }
         super::Matcher::check_rule(name, &rule)?;
         if let Some(was) = was {
@@ -95,13 +95,13 @@ impl HighlightFile {
             if let Some(rule) = self.rules.get_mut(&name) {
                 rule.off = !on;
             }
-            return Ok(format!("The highlight {name} is {word}."));
+            return Ok(format!("The trigger {name} is {word}."));
         }
         let category = self
             .category_names()
             .into_iter()
             .find(|category| category.eq_ignore_ascii_case(named.trim()))
-            .ok_or_else(|| format!("No highlight or category is called {}.", named.trim()))?;
+            .ok_or_else(|| format!("No trigger or category is called {}.", named.trim()))?;
         if on {
             self.categories.remove(&category);
         } else {
@@ -119,7 +119,7 @@ impl HighlightFile {
         let name = self
             .named(named)
             .map(str::to_owned)
-            .ok_or_else(|| format!("No highlight is called {}.", named.trim()))?;
+            .ok_or_else(|| format!("No trigger is called {}.", named.trim()))?;
         self.rules.remove(&name);
         Ok(name)
     }
@@ -165,7 +165,7 @@ mod tests {
 
         assert_eq!(
             file.switch("robert", false).unwrap(),
-            "The highlight Robert is off."
+            "The trigger Robert is off."
         );
         assert!(file.rules["Robert"].off);
         assert_eq!(

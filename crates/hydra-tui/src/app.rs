@@ -665,7 +665,7 @@ impl App {
         }
         self.hits.clear();
         let area = frame.area();
-        let colors = self.colors;
+        let colors = self.colors.clone();
         let buf = frame.buffer_mut();
         buf.set_style(area, colors.canvas());
         if area.height < 2 {
@@ -728,7 +728,7 @@ impl App {
     /// The bar at the foot: the hub, then each character with how it is,
     /// the one shown marked; what Hydra told last at its end.
     fn seat_bar(&mut self, buf: &mut Buffer, area: Rect, glance: &Glance, now: Instant) {
-        let colors = self.colors;
+        let colors = self.colors.clone();
         let bar = |token: Token| colors.text(token).bg(colors.color(Token::Raised));
         buf.set_style(area, bar(Token::Text));
         let mut x = area.x;

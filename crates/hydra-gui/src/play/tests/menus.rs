@@ -24,10 +24,33 @@ fn with_baelor<'a>() -> Harness<'a, Scene> {
 }
 
 fn open_the_list(harness: &mut Harness<'_, Scene>) {
-    harness.get_by_label("Layout").click();
-    harness.run();
+    super::open_layout(harness);
     harness.get_by_label("Add a widget...").click();
     harness.run();
+}
+
+/// The list is above every widget window, those in the foreground among
+/// them: the Find bar opened after it shows under it, so a window the list
+/// adds to is never drawn over it.
+#[test]
+fn the_list_is_above_every_widget_window() {
+    let mut harness = harness();
+    open_the_list(&mut harness);
+    let context = harness.ctx.clone();
+    assert_eq!(
+        harness
+            .state_mut()
+            .play
+            .act(&context, crate::keys::Action::Find),
+        None
+    );
+    harness.run();
+    harness.run();
+    let top = harness
+        .ctx
+        .memory(|memory| memory.areas().top_layer_id(egui::Order::Foreground));
+    let list = Id::new(("add-widget", harness.state().play.session));
+    assert_eq!(top.map(|layer| layer.id), Some(list));
 }
 
 /// The list left open holds no keys: the arrows still walk the history,
@@ -108,40 +131,29 @@ fn the_list_adds_a_widget_found_by_typing() {
     ));
 }
 
-/// The list's categories show, and each kind already shown says so.
+/// The list's categories are folds, closed until opened, the room and its
+/// parts one of them; each kind already shown says so. A search lists what
+/// it finds under each category's name, without opening a fold.
 #[test]
 fn the_list_says_what_is_shown() {
     let mut harness = with_baelor();
     open_the_list(&mut harness);
-    for heading in ["STREAMS", "CHARACTER", "HYDRA"] {
+    for heading in ["PRESETS", "STREAMS", "ROOM", "CHARACTER", "HYDRA"] {
         assert!(harness.query_by_label(heading).is_some(), "{heading}");
     }
-    // The first layout shows sixteen kinds: all but the room's description
-    // of the seventeen it was made from. Five are the room's parts, folded
-    // under the Room until opened.
-    assert_eq!(harness.query_all_by_label("shown").count(), 11);
-    let part = |harness: &Harness<'_, Scene>| {
+    let targets = |harness: &Harness<'_, Scene>| {
         harness
-            .query_by_role_and_label(Role::Button, "Room name")
+            .query_by_role_and_label(Role::Button, "Targets")
             .is_some()
     };
-    assert!(!part(&harness), "folded");
-    // Down the list to the Room, with the wheel over it, as a player scrolls.
-    let entry = harness
-        .get_by_role_and_label(Role::Button, "Speech")
-        .rect()
-        .center();
-    harness.event(egui::Event::PointerMoved(entry));
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -600.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: egui::Modifiers::NONE,
-    });
+    assert!(!targets(&harness), "folded");
+    assert_eq!(harness.query_all_by_label("shown").count(), 0);
+    harness.get_by_label("ROOM").click();
     harness.run();
-    harness.get_by_label("Room parts").click();
-    harness.run();
-    assert!(part(&harness), "unfolded");
+    assert!(targets(&harness), "unfolded");
+    // The first layout shows five of the room's parts: all but its
+    // description, and not the Room whole.
+    assert_eq!(harness.query_all_by_label("shown").count(), 5);
     search(&mut harness, "description");
     assert_eq!(harness.query_all_by_label("shown").count(), 0);
     harness
@@ -453,14 +465,15 @@ fn a_widget_of_lines_names_whose_it_is() {
 fn the_list_places_a_preset() {
     let mut harness = with_baelor();
     open_the_list(&mut harness);
-    assert!(harness.query_by_label("PRESETS").is_some());
+    harness.get_by_label("PRESETS").click();
+    harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Indicators")
         .click();
     harness.run();
     assert!(matches!(
         holds(&harness, "Indicators"),
-        Some(Holds::Custom(custom)) if custom.cells.len() == 19
+        Some(Holds::Custom(custom)) if custom.cells.len() == 20
     ));
     search(&mut harness, "loadout");
     harness.get_by_label("Advanced").click();
@@ -512,6 +525,8 @@ fn a_custom_window_is_saved_as_a_preset_and_forgotten() {
         library
     };
     open_the_list(&mut harness);
+    harness.get_by_label("PRESETS").click();
+    harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Forget")
         .click();
@@ -614,6 +629,23 @@ fn the_list_offers_a_stream_the_character_received() {
     assert!(harness.query_by_label("[Mentor] welcome").is_some());
 }
 
+/// The list offers the streams the stream rules make, before a line has
+/// come to one.
+#[test]
+fn the_list_offers_a_stream_the_rules_make() {
+    let mut harness = with_baelor();
+    harness.state_mut().streams = vec!["guild".to_owned()];
+    harness.run();
+    open_the_list(&mut harness);
+    search(&mut harness, "guild");
+    harness.get_by_role_and_label(Role::Button, "Guild").click();
+    harness.run();
+    assert!(matches!(
+        holds(&harness, "Guild"),
+        Some(Holds::One(placed)) if placed.widget == Widget::Stream("guild".to_owned())
+    ));
+}
+
 /// A stream's menu has no Advanced entry: a stream is its character's
 /// story, and never follows another.
 #[test]
@@ -627,4 +659,150 @@ fn a_streams_menu_offers_no_following() {
     harness.run();
     assert!(harness.query_by_label("Remove").is_some(), "a menu");
     assert!(harness.query_by_label("Advanced").is_none());
+}
+
+/// A value of the game state is a widget from the list: picked by its
+/// path, the room's id here, it is placed as a Field widget.
+#[test]
+fn a_value_of_the_game_state_is_picked_from_the_list() {
+    let mut harness = harness();
+    open_the_list(&mut harness);
+    harness.get_by_label(super::menu::FIELD_FOLD).click();
+    harness.run();
+    // The picker's filter, as typing into it leaves it.
+    let session = harness.state().play.session;
+    let filter = Id::new(("play-field-pick", session)).with("pick-filter");
+    harness
+        .ctx
+        .data_mut(|data| data.insert_temp(filter, "id:".to_owned()));
+    harness.run();
+    harness.run();
+    // (below the categories: scrolled to first)
+    harness
+        .query_all_by_label_contains("room › id =")
+        .next()
+        .expect("the room's id, found by the filter")
+        .scroll_to_me();
+    harness.run();
+    let found = harness
+        .query_all_by_label_contains("room › id =")
+        .next()
+        .expect("the room's id, found by the filter");
+    found.click();
+    harness.run();
+    let placed: Vec<Widget> = harness
+        .state()
+        .play
+        .layout
+        .as_ref()
+        .expect("a layout")
+        .placed()
+        .into_iter()
+        .map(|placed| placed.widget.clone())
+        .collect();
+    assert!(
+        placed.contains(&Widget::Field(vec!["room".to_owned(), "id".to_owned()])),
+        "{placed:?}"
+    );
+}
+
+/// The rule a play window asked to bring to the Streams page, if it asked.
+fn brought(harness: &Harness<'_, Scene>) -> Option<crate::stream_editor::Brought> {
+    harness.state().asked.iter().find_map(|asked| match asked {
+        Asked::StreamRule(brought) => Some((**brought).clone()),
+        _ => None,
+    })
+}
+
+/// A right-click on a line of the story offers to send the lines like it
+/// to another stream, the player's own among them: picked, the rule made
+/// from it -- the name the game linked and the number loosened, from main
+/// -- is asked to be brought to the Streams page. A right-click on no line
+/// offers none.
+#[test]
+fn a_story_line_right_clicked_is_sent_to_another_stream() {
+    let mut harness = with_baelor();
+    harness.state_mut().streams = vec!["noise".to_owned()];
+    crate::fixture::heard(
+        &mut harness.state_mut().story,
+        "A <a exist=\"1\" noun=\"warg\">grey warg</a> howls 3 times.\n",
+    );
+    harness.run();
+    harness.get_by_label("Injuries").click_secondary();
+    harness.run();
+    assert!(harness.query_by_label("Remove").is_some(), "a menu");
+    assert!(
+        harness
+            .query_by_label("Send lines like this to...")
+            .is_none(),
+        "on no line"
+    );
+    harness
+        .get_by_label("A grey warg howls 3 times.")
+        .click_secondary();
+    harness.run();
+    harness.get_by_label("Send lines like this to...").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "noise")
+            .is_some(),
+        "the player's own"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Ambients")
+        .click();
+    harness.run();
+    let brought = brought(&harness).expect("a rule brought");
+    assert_eq!(brought.line, "A grey warg howls 3 times.");
+    assert_eq!(
+        brought.rule.regex.as_deref(),
+        Some(r"^.+? howls [\d,]+ times\.$")
+    );
+    assert_eq!(
+        (brought.rule.from.as_deref(), brought.rule.to.as_str()),
+        (Some("main"), "ambients")
+    );
+    assert!(
+        harness.query_by_label("Send lines like this to:").is_none(),
+        "the menu closed"
+    );
+}
+
+/// A line of a stream's widget may be one a rule put there: the rule made
+/// from it takes the lines like it from any stream, and is not offered the
+/// stream it is shown in.
+#[test]
+fn a_streams_line_right_clicked_is_taken_from_any_stream() {
+    let mut harness = with_baelor();
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        layout.add_widget(Widget::Stream("thoughts".to_owned()), None);
+    }
+    crate::fixture::said(
+        &mut harness.state_mut().story,
+        "thoughts",
+        "[General] anyone hunting?",
+    );
+    harness.run();
+    harness
+        .get_by_label("[General] anyone hunting?")
+        .click_secondary();
+    harness.run();
+    harness.get_by_label("Send lines like this to...").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Thoughts")
+            .is_none(),
+        "its own"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Speech")
+        .click();
+    harness.run();
+    let brought = brought(&harness).expect("a rule brought");
+    assert_eq!(
+        (brought.rule.from, brought.rule.to.as_str()),
+        (None, "speech")
+    );
 }

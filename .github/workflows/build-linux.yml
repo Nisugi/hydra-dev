@@ -1,0 +1,49 @@
+# Hydra for Linux: hydra built in release and tarred. Runs on the author's
+# own Ubuntu machine, registered as a runner, by default: the binary then
+# needs glibc 2.39 or newer (what that machine has), which a release's
+# notes say. Called by release.yml, or run by hand to try this platform alone.
+name: build-linux
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: "Runner: self-hosted, or ubuntu-latest"
+        type: string
+        default: self-hosted
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner: self-hosted, or ubuntu-latest"
+        type: string
+        default: self-hosted
+
+jobs:
+  linux:
+    name: Build (Linux x86_64)
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "Linux"]') || inputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml pins the version; rustup's file override wins.
+      - uses: dtolnay/rust-toolchain@stable
+      # The author's machine keeps its target folder between runs.
+      - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+
+      - name: Build release
+        run: cargo build --release -p hydra
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp target/release/hydra dist/hydra
+          strip dist/hydra || true
+          tar -czf dist/hydra-linux-x86_64.tar.gz -C dist hydra
+          rm dist/hydra
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: dist/*.tar.gz
+          if-no-files-found: error

@@ -21,13 +21,13 @@ fn the_table_is_sorted_and_has_no_duplicates() {
 }
 
 #[test]
-fn the_table_holds_127_tags() {
-    // 127 since `vellumTimer`: a Lich script's timer, read for the player's
-    // own timers.
+fn the_table_holds_130_tags() {
+    // 130 since `sagaImage` and `sagaimage`: a picture a Lich script
+    // places in the text.
     assert_eq!(
         known_count(),
-        127,
-        "the table holds 127 tags. If a tag was deliberately added or \
+        130,
+        "the table holds 130 tags. If a tag was deliberately added or \
          removed, change this number in the same commit and say why."
     );
     for (tag, why) in [
@@ -61,6 +61,11 @@ fn the_table_holds_127_tags() {
              recorded traffic. Distinct from roomDesc",
         ),
         ("task", "an <objective> child carrying quest progress"),
+        (
+            "egMerchant",
+            "an Ebon Gate merchant, recognised by the game's own client \
+             though not yet seen in recorded traffic",
+        ),
     ] {
         assert!(is_known(tag), "`{tag}` is {why}");
     }

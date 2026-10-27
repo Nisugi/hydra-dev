@@ -51,6 +51,9 @@ pub struct InventorySnapshot {
     closed: BTreeMap<String, bool>,
     /// Whether a snapshot has ever arrived.
     known: bool,
+    /// When the last whole tree came, by the game's clock in seconds; none
+    /// when the game's time was not yet known.
+    taken: Option<u32>,
 }
 
 impl InventorySnapshot {
@@ -202,6 +205,12 @@ impl InventorySnapshot {
         self.details.get(id)?.iter().find(|d| d.command == command)
     }
 
+    /// When the last whole tree came, by the game's clock in seconds.
+    #[must_use]
+    pub fn taken(&self) -> Option<u32> {
+        self.taken
+    }
+
     /// The room the snapshot was taken in.
     #[must_use]
     pub fn room(&self) -> Option<&str> {
@@ -258,18 +267,23 @@ impl super::GameState {
         match frame {
             hydra_protocol::Frame::InventoryManager(snap) => {
                 // A page answering a cursor echoes it; a fresh tree does not.
-                match snap.root.as_deref().zip(snap.after.as_deref()) {
-                    Some(answering) => self.inventory_snapshot.apply_page(
+                if let Some(answering) = snap.root.as_deref().zip(snap.after.as_deref()) {
+                    self.inventory_snapshot.apply_page(
                         &snap.items,
                         &snap.continuations,
                         (snap.state.as_deref(), answering),
-                    ),
-                    None => self.inventory_snapshot.apply_snapshot(
+                    );
+                } else {
+                    self.inventory_snapshot.apply_snapshot(
                         &snap.room,
                         &snap.items,
                         &snap.continuations,
                         snap.state.as_deref(),
-                    ),
+                    );
+                    // By the last prompt's time: a record, the same on replay.
+                    if snap.state.is_none() {
+                        self.inventory_snapshot.taken = self.game_time();
+                    }
                 }
             }
             hydra_protocol::Frame::InventoryViewItem(view) => self.inventory_snapshot.apply_detail(

@@ -4,7 +4,7 @@
 // in, left or right or hidden, in what order, and the rail above the input.
 // Each is applied at once.
 
-import { changedAt, read, write } from "./store.js";
+import { changedAt, read, where, write } from "./store.js";
 
 const KEYS = {
   shape: "hydra.shape",
@@ -28,8 +28,12 @@ export const PANELS = [
   ["cooldowns", "Cooldowns", "right"],
   ["injuries", "Injuries", "right"],
   ["known-spells", "Known spells", "right"],
+  // Seasonal: hidden until the player puts it in a drawer.
+  ["eg-merchants", "Ebon Gate merchants", "hidden"],
   ["inventory", "Inventory", "right"],
   ["tasks", "Tasks", "right"],
+  ["trainer", "Skill trainer", "right"],
+  ["notes", "Notes", "right"],
 ];
 
 /** Where a panel can be. */
@@ -151,13 +155,21 @@ function store(key, value) {
   }
 }
 
-/** The text size, in percent of the page's own. */
-export function textSize() {
-  const size = Number(stored(KEYS.text));
-  return Number.isFinite(size) && size >= 50 && size <= 200 ? size : 100;
+/** The text size the page starts at: 80 in the app, whose phone screen
+ * reads the page's own size large, and 100 elsewhere. */
+export function textSizeDefault() {
+  return where() === "app" ? 80 : 100;
 }
 
-/** The text size worn: the workspace's scale and the story's size. */
+/** The text size, in percent of the page's own; unset, 80 in the app,
+ * whose phone screen reads the page's own size large, and 100 elsewhere. */
+export function textSize() {
+  const size = Number(stored(KEYS.text));
+  if (Number.isFinite(size) && size >= 50 && size <= 200) return size;
+  return textSizeDefault();
+}
+
+/** The text size worn: the wide layout's scale and the story's size. */
 export function wearTextSize(size = textSize()) {
   const root = document.documentElement.style;
   root.setProperty("--font-scale", `${size}%`);
@@ -241,7 +253,7 @@ export class Settings {
     $("settings-close").addEventListener("click", () => this.close());
     $("set-text").addEventListener("input", () => {
       const size = Number($("set-text").value);
-      store(KEYS.text, size === 100 ? null : String(size));
+      store(KEYS.text, size === textSizeDefault() ? null : String(size));
       wearTextSize(size);
       $("set-text-value").textContent = `${size}%`;
     });
@@ -278,7 +290,9 @@ export class Settings {
   }
 
   #drawShape() {
-    const chosen = stored(KEYS.shape) || "auto";
+    // The wide shape was once kept by another name.
+    const kept = stored(KEYS.shape);
+    const chosen = (kept === "workspace" ? "wide" : kept) || "auto";
     const roomy = this.actions.roomy();
     const el = $("set-shape");
     el.replaceChildren();
@@ -287,7 +301,7 @@ export class Settings {
       choice.type = "button";
       choice.className = "entry";
       choice.setAttribute("aria-pressed", String(id === chosen));
-      const narrow = !roomy && (id === "medium" || id === "workspace");
+      const narrow = !roomy && (id === "medium" || id === "wide");
       choice.disabled = narrow;
       choice.textContent = `${id === chosen ? "✓ " : ""}${label}${narrow ? " — needs a wider screen" : ""}`;
       choice.addEventListener("click", () => {
@@ -475,7 +489,7 @@ export class Settings {
       ["buttons", "Buttons", ""],
       ["wheel", "Wheel", ""],
       ["ui", "Layout", ""],
-      ["highlights", "Highlights and triggers", "To this computer: each kept by name, the rest added, none taken away."],
+      ["highlights", "Triggers", "To this computer: each kept by name, the rest added, none taken away."],
     ]) {
       const row = document.createElement("div");
       row.className = "set-sync-row";

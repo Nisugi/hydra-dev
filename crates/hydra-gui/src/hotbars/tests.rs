@@ -123,21 +123,75 @@ fn a_press_sends_what_the_buttons_state_chooses() {
         text: ">".to_owned(),
     });
     assert_eq!(
-        press(&file, "Combat", "attack", &world(&state)).unwrap(),
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "Combat",
+            "attack",
+            &world(&state)
+        )
+        .unwrap(),
         "attack"
     );
     state.apply(&Frame::RoundTime { value: 1004 });
     assert_eq!(
-        press(&file, "combat", "attack", &world(&state)).unwrap(),
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "combat",
+            "attack",
+            &world(&state)
+        )
+        .unwrap(),
         "stance defensive"
     );
     // By its nickname, whatever its slot.
     assert_eq!(
-        press(&file, "combat", "Sneak", &world(&state)).unwrap(),
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "combat",
+            "Sneak",
+            &world(&state)
+        )
+        .unwrap(),
         "hide"
     );
-    assert!(press(&file, "combat", "stab", &world(&state)).is_err());
-    assert!(press(&file, "travel", "go", &world(&state)).is_err());
+    assert!(
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "combat",
+            "stab",
+            &world(&state)
+        )
+        .is_err()
+    );
+    assert!(
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "travel",
+            "go",
+            &world(&state)
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -199,8 +253,12 @@ hotkey = "x"
     let mut hotbars = Hotbars::load(&data.join("layouts"), None, "Ashryn");
     let f5 = Chord::parse("F5").unwrap();
     let alt_h = Chord::parse("Alt+KeyH").unwrap();
-    assert_eq!(hotbars.pressed_by(&f5), Some(("combat", "attack")));
-    assert_eq!(hotbars.pressed_by(&alt_h), Some(("combat", "hide")));
+    let button = |bar: &str, id: &str| Pressed::Button {
+        bar: bar.to_owned(),
+        id: id.to_owned(),
+    };
+    assert_eq!(hotbars.pressed_by(&f5), Some(&button("combat", "attack")));
+    assert_eq!(hotbars.pressed_by(&alt_h), Some(&button("combat", "hide")));
     assert_eq!(
         hotbars.hotkey_of("combat", "attack"),
         Some(Ok("F5".to_owned()))
@@ -231,7 +289,7 @@ hotkey = "x"
 fn a_bar_saved_replaces_its_own_and_keeps_the_rest_of_the_file() {
     let mut bar = HotbarFile::parse(COMBAT).unwrap().bars.remove(0);
     bar.rows = Some(2);
-    let text = with_bar(COMBAT, &bar, None).unwrap();
+    let text = with_bar(COMBAT, &bar, Some("combat")).unwrap();
     assert!(text.contains("# My bars."));
     let file = HotbarFile::parse(&text).unwrap();
     assert_eq!((file.bars.len(), file.bars[0].rows), (1, Some(2)));
@@ -249,6 +307,11 @@ fn a_bar_saved_replaces_its_own_and_keeps_the_rest_of_the_file() {
     let mut clash = travel.clone();
     clash.name = "combat".to_owned();
     assert!(with_bar(COMBAT, &clash, Some("travel")).is_err());
+    // A new bar named as one already there is refused, its buttons kept.
+    assert_eq!(
+        with_bar(COMBAT, &clash, None),
+        Err("There is a hotbar combat already.".to_owned())
+    );
     // Into an empty file.
     assert_eq!(
         bar_names(&HotbarFile::parse(&with_bar("", &travel, None).unwrap()).unwrap()),
@@ -272,7 +335,18 @@ fn a_bar_made_a_characters_own_leaves_every_characters_file() {
     assert!(hotbars.is_own("combat"));
     let every = std::fs::read_to_string(data.join(FILE)).unwrap();
     assert!(every.contains("# My bars.") && !every.contains("[[bars]]"));
+    // Moved back while every character's file has a bar of its name again:
+    // refused, not put over it.
+    let mut theirs = bar.clone();
+    theirs.rows = Some(3);
+    hotbars.save_bar(&theirs, false, None).unwrap();
+    assert!(
+        hotbars
+            .save_bar(&bar, false, Some(("combat", true)))
+            .is_err()
+    );
     hotbars.remove_bar("combat", true).unwrap();
+    hotbars.remove_bar("combat", false).unwrap();
     assert!(hotbars.file.bars.is_empty());
     let _ = std::fs::remove_dir_all(&data);
 }
@@ -294,6 +368,29 @@ fn a_sheet_is_named_in_the_manifest_and_the_rest_kept() {
     let sheets = hydra_ui::hotbar::Sheets::parse(&text).unwrap();
     assert_eq!(sheets.sheets["rogue"].path, "rogue2.png");
     assert!(with_sheet("", "rogue", ("rogue.png", 64)).is_ok());
+}
+
+/// A sheet whose manifest does not read is refused before the image is
+/// copied: an icon of the same name already there is left as it was.
+#[test]
+fn a_refused_sheet_copies_no_image() {
+    let data = folder("icons-refused");
+    let icons = data.join(ICONS);
+    std::fs::create_dir_all(&icons).unwrap();
+    std::fs::write(icons.join(SHEETS), "sheets = [").unwrap();
+    std::fs::write(icons.join("rogue.png"), b"the icon already there").unwrap();
+    let source = data.join("elsewhere");
+    std::fs::create_dir_all(&source).unwrap();
+    let file = source.join("rogue.png");
+    image::RgbaImage::new(64, 32).save(&file).unwrap();
+    let mut hotbars = Hotbars::load(&data.join("layouts"), None, "Ashryn");
+    assert!(hotbars.copy_in(&file, Some(("rogue", 32))).is_err());
+    crate::store::flush();
+    assert_eq!(
+        std::fs::read(icons.join("rogue.png")).unwrap(),
+        b"the icon already there"
+    );
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 #[test]

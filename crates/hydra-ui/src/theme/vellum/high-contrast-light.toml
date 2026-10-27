@@ -1,0 +1,34 @@
+# Vellum's "high-contrast-light" theme, as Hydra wears it.
+name = "High Contrast Light"
+
+[recipe]
+seed = "#0000ff"
+background = "#ffffff"
+scheme = "analogous"
+variance = 1.0
+contrast = 7.0
+separation = 0.15
+room_spread = 2.5
+
+[pins]
+canvas = "#ffffff"
+surface = "#f5f5f5"
+raised = "#f5f5f5"
+inset = "#ffffff"
+line = "#000000"
+line_strong = "#000000"
+text = "#000000"
+muted = "#1a1a1a"
+selection = "#c8c8ff"
+tab = "#000000"
+tab_shown = "#000000"
+accent = "#0000ff"
+link = "#0000ee"
+hydra = "#0000ff"
+warning = "#ff8c00"
+wrong = "#8b0000"
+speech = "#006400"
+whisper = "#00008b"
+thought = "#8b008b"
+command = "#000000"
+unhurt = "#000000"

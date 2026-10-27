@@ -4,6 +4,7 @@
 pub mod actor;
 pub mod alias;
 pub mod ask;
+pub mod behaviour;
 pub mod bestiary;
 pub mod character_store;
 pub mod claimant;
@@ -11,7 +12,9 @@ pub mod command;
 pub mod event;
 pub mod lich;
 pub mod lifecycle;
+pub mod lookout_seed;
 pub mod menu_store;
+pub mod notes;
 pub mod notice;
 pub mod player_log;
 mod queue;
@@ -19,6 +22,7 @@ mod saves;
 pub mod settings_store;
 pub mod steps;
 pub mod store;
+pub mod stream_rules;
 pub mod supervisor;
 
 pub use actor::{EndReason, Session, SessionActor, SessionEnd};

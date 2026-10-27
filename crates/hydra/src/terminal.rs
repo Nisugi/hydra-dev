@@ -1,9 +1,10 @@
-//! A terminal opened by Hydra itself: `hydra tui` in a console window of its
+//! A terminal opened by Hydra itself: `hydra-tui` in a console window of its
 //! own, on a character shown in a terminal as it starts, or on the hub from
 //! the tray.
 //!
-//! It runs this executable from Hydra's working directory, where the data
-//! folder is, and attaches to Hydra as any `hydra tui` does.
+//! It runs the `hydra-tui` beside this executable from Hydra's working
+//! directory, where the data folder is, and attaches as any `hydra-tui`
+//! does.
 //!
 //! On Windows `cmd`'s `start` opens the console: the program it starts has
 //! the new console's own input and output, where one started directly
@@ -36,7 +37,9 @@ pub(crate) fn open_on(sessions: &Sessions, id: u32) {
 ///
 /// Hydra cannot find itself or where it runs, or no terminal opens: why.
 pub(crate) fn open(seat: Option<&str>) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|why| format!("Hydra cannot find itself: {why}"))?;
+    let exe = std::env::current_exe()
+        .map_err(|why| format!("Hydra cannot find itself: {why}"))?
+        .with_file_name(format!("hydra-tui{}", std::env::consts::EXE_SUFFIX));
     let dir =
         std::env::current_dir().map_err(|why| format!("Hydra cannot find where it runs: {why}"))?;
     let mut child = command(&exe, &dir, seat)
@@ -51,13 +54,9 @@ pub(crate) fn open(seat: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-/// What `hydra tui` is told: to run in `dir`, on `seat` when one is named.
+/// What `hydra-tui` is told: to run in `dir`, on `seat` when one is named.
 fn tui_args(dir: &Path, seat: Option<&str>) -> Vec<String> {
-    let mut args = vec![
-        "tui".to_owned(),
-        "--in".to_owned(),
-        dir.display().to_string(),
-    ];
+    let mut args = vec!["--in".to_owned(), dir.display().to_string()];
     args.extend(seat.map(str::to_owned));
     args
 }
@@ -75,7 +74,7 @@ fn command(exe: &Path, dir: &Path, seat: Option<&str>) -> Command {
     command
 }
 
-/// `cmd`'s command line, starting `exe` running `tui` in a console of its
+/// `cmd`'s command line, starting `exe`, `hydra-tui`, in a console of its
 /// own, its window titled Hydra. Each word quoted: `cmd` leaves what is
 /// quoted as it is, and the program reads its words out of the quotes.
 #[cfg(any(windows, test))]
@@ -95,7 +94,7 @@ fn command(exe: &Path, dir: &Path, seat: Option<&str>) -> Command {
     command
 }
 
-/// `osascript`'s arguments: Terminal runs `exe` with `tui`'s words, each in
+/// `osascript`'s arguments: Terminal runs `exe` with its words, each in
 /// single quotes for the shell, and comes to the front.
 #[cfg(any(target_os = "macos", test))]
 fn apple_script(exe: &Path, dir: &Path, seat: Option<&str>) -> Vec<String> {
@@ -133,25 +132,25 @@ mod tests {
         let exe = Path::new("C:\\Program Files\\Hydra\\hydra.exe");
         assert_eq!(
             start_line(exe, Path::new("G:\\dev\\hydra"), Some("GS3:Ashryn")),
-            "/d /c start \"Hydra\" \"C:\\Program Files\\Hydra\\hydra.exe\" \"tui\" \"--in\" \
+            "/d /c start \"Hydra\" \"C:\\Program Files\\Hydra\\hydra.exe\" \"--in\" \
              \"G:\\dev\\hydra\" \"GS3:Ashryn\""
         );
         assert_eq!(
             start_line(exe, Path::new("G:\\"), None),
-            "/d /c start \"Hydra\" \"C:\\Program Files\\Hydra\\hydra.exe\" \"tui\" \"--in\" \
+            "/d /c start \"Hydra\" \"C:\\Program Files\\Hydra\\hydra.exe\" \"--in\" \
              \"G:\\.\""
         );
     }
 
-    /// `hydra tui` is told where to run, and the character when there is
+    /// `hydra-tui` is told where to run, and the character when there is
     /// one.
     #[test]
     fn the_terminal_runs_in_hydras_directory_on_its_character() {
         let dir = Path::new("data");
-        assert_eq!(tui_args(dir, None), ["tui", "--in", "data"]);
+        assert_eq!(tui_args(dir, None), ["--in", "data"]);
         assert_eq!(
             tui_args(dir, Some("GS3:Ashryn")),
-            ["tui", "--in", "data", "GS3:Ashryn"]
+            ["--in", "data", "GS3:Ashryn"]
         );
     }
 
@@ -160,14 +159,14 @@ mod tests {
     #[test]
     fn terminal_is_told_the_command_line() {
         let script = apple_script(
-            Path::new("/Applications/Hydra's/hydra"),
+            Path::new("/Applications/Hydra's/hydra-tui"),
             Path::new("/Users/me/hydra"),
             Some("GS3:Ashryn"),
         );
         assert_eq!(
             script[1],
-            "tell application \"Terminal\" to do script \"'/Applications/Hydra'\\\\''s/hydra' \
-             'tui' '--in' '/Users/me/hydra' 'GS3:Ashryn'\""
+            "tell application \"Terminal\" to do script \"'/Applications/Hydra'\\\\''s/hydra-tui' \
+             '--in' '/Users/me/hydra' 'GS3:Ashryn'\""
         );
         assert_eq!(script[3], "tell application \"Terminal\" to activate");
     }
@@ -181,7 +180,7 @@ mod tests {
         let args: Vec<_> = built.get_args().collect();
         assert_eq!(
             args,
-            ["/d /c start \"Hydra\" \"C:\\hydra.exe\" \"tui\" \"--in\" \"G:\\dev\""]
+            ["/d /c start \"Hydra\" \"C:\\hydra.exe\" \"--in\" \"G:\\dev\""]
         );
     }
 }

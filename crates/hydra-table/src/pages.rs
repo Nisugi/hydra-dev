@@ -2,7 +2,7 @@
 //! (`hydra_session::settings_store`): *General*, how it is shown as it
 //! starts on its own, the command symbol, whether creatures' tags are shown
 //! (`.targetid`) and how container looks are sorted;
-//! *Player log*, which feeds are written and how old days are kept; and
+//! *Player log*, how old days are kept (every feed is written); and
 //! *Theme*, the theme its window wears and its own accent; and *Travel*,
 //! travel's settings (`hydra_travel::settings`).
 //!
@@ -10,19 +10,21 @@
 //! its file is named by the instance its game calls itself. A file there
 //! that cannot be trusted is shown with why, and never written over.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use hydra_model::targetid::Shown;
 use hydra_session::claimant;
 use hydra_session::player_log::archive::{self, Archive};
-use hydra_session::player_log::feed::{Capture, LogSettings, SECTION as LOG_SECTION};
-use hydra_session::player_log::{COMMANDS, MAIN, NOTICES, READOUTS, retention, writer};
+use hydra_session::player_log::feed::{LogSettings, SECTION as LOG_SECTION};
+use hydra_session::player_log::{retention, writer};
 use hydra_session::settings_store::{self, SettingsFile};
 use hydra_travel::settings::{self as travel, KeyKind, TravelSettings};
 use hydra_ui::TeamMode;
 use hydra_ui::history::Kept;
-use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+use hydra_ui::settings::{Change, Column, Page, Row, RowKind, Value};
 use hydra_ui::sorter::Sorting;
+use hydra_ui::story::Scrollback;
 use hydra_ui::theme::{Chosen, Themes};
 
 /// The *General* page's id.
@@ -46,6 +48,10 @@ const SORTER_WIDTH: &str = "sorter_width";
 /// The General page's key for the fewest characters a line needs to be
 /// kept in the history.
 const HISTORY_MIN: &str = "history_min";
+const HISTORY_MAX: &str = "history_max";
+const HISTORY_LINES: &str = "history_lines";
+const STORY_LINES: &str = "story_lines";
+const STREAM_LINES: &str = "stream_lines";
 const SORTER_LONG: &str = "sorter_long";
 /// The *Player log* page's id.
 pub const LOG: &str = "log";
@@ -53,20 +59,15 @@ pub const LOG: &str = "log";
 pub const THEME: &str = "theme";
 /// The *Travel* page's id.
 pub const TRAVEL: &str = "travel";
+/// The *Macros* page's id.
+pub const MACROS: &str = "macros";
+/// The *Macros* page's one table: the macros.
+const MACROS_TABLE: &str = "macros";
 
 /// The *Player log* page's key for how old days are kept.
 const ARCHIVE: &str = "archive";
 /// The *Player log* page's key for how many days are kept.
 const KEEP: &str = "keep_days";
-
-/// The text feeds the *Player log* page names, with what each is; the
-/// readouts follow them.
-const TEXT_FEEDS: &[(&str, &str)] = &[
-    (MAIN, "the story"),
-    (COMMANDS, "what was sent"),
-    (NOTICES, "Hydra's own messages"),
-    ("thoughts", "thoughts"),
-];
 
 /// A character's settings file's `shown_in` section (the General page):
 /// how it is shown as it starts on its own.
@@ -128,25 +129,34 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
     let mut log = page(LOG, "Player log", "the next time the character logs in");
     let mut theme = page(THEME, "Theme", "at once");
     let mut travel = page(TRAVEL, "Travel", "the next route asked for");
-    let rows = settings_store::load(dir, instance, name)
-        .map_err(|why| why.to_string())
-        .and_then(|file| {
-            Ok((
-                general_rows(
-                    &section(&file, ShownIn::SECTION)?,
-                    &section(&file, claimant::SECTION)?,
-                    &section(&file, Shown::SECTION)?,
-                    &section(&file, Sorting::SECTION)?,
+    let mut macros = macros_page(dir, instance, name);
+    let rows = load_file(dir, instance, name).and_then(|file| {
+        Ok((
+            general_rows(
+                &section(&file, ShownIn::SECTION)?,
+                &section(&file, claimant::SECTION)?,
+                &section(&file, Shown::SECTION)?,
+                &section(&file, Sorting::SECTION)?,
+                (
                     &section(&file, Kept::SECTION)?,
+                    &section(&file, Scrollback::SECTION)?,
                 ),
-                log_rows(&section(&file, LOG_SECTION)?, character),
-                theme_rows(
-                    &section(&file, Chosen::SECTION)?,
-                    &Themes::load(&dir.join("themes")).names(),
-                ),
-                travel_rows(&section(&file, travel::SECTION)?),
-            ))
-        });
+            ),
+            log_rows(
+                &section(&file, LOG_SECTION)?,
+                character,
+                hydra_board::keeps_player_log(dir),
+            ),
+            theme_rows(
+                &section(&file, Chosen::SECTION)?,
+                &Themes::load(&dir.join("themes")).names(),
+            ),
+            travel_rows(
+                &section(&file, travel::SECTION)?,
+                &memories(dir, instance, name),
+            ),
+        ))
+    });
     match rows {
         Ok((general_rows, log_rows, theme_rows, travel_rows)) => {
             general.rows = general_rows;
@@ -155,12 +165,305 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
             travel.rows = travel_rows;
         }
         Err(why) => {
-            for page in [&mut general, &mut log, &mut theme, &mut travel] {
+            for page in [&mut general, &mut log, &mut theme, &mut travel, &mut macros] {
                 page.problem = Some(format!("Nothing here is changed while {why}"));
             }
         }
     }
-    Ok(vec![general, log, theme, travel])
+    Ok(vec![general, log, theme, travel, macros, rewards_page(dir)])
+}
+
+/// The *Login rewards* page's id.
+pub const REWARDS: &str = "rewards";
+
+/// The *Rewards* page: `rewards.toml` in the data folder, the same for every
+/// character. Two switches, each on its own: the login reward, which logs in
+/// at a set time, and the store's Simucoins, which are claimed on the date
+/// the store names. With neither on there is no file.
+fn rewards_page(dir: &Path) -> Page {
+    use hydra_rewards::schedule::{FILE, Settings};
+    let mut page = Page {
+        id: REWARDS.to_owned(),
+        title: "Rewards".to_owned(),
+        file: FILE.to_owned(),
+        takes: "within half a minute".to_owned(),
+        problem: None,
+        rows: Vec::new(),
+    };
+    let shown = match Settings::read(dir) {
+        Ok(settings) => settings.unwrap_or_else(none_rewards),
+        Err(why) => {
+            page.problem = Some(format!("Nothing here is changed while {why}"));
+            return page;
+        }
+    };
+    let login = shown.minute.is_some();
+    let row = |key: &str, label: &str, help: &str, kind: RowKind, value: Value, here: bool| Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help: help.to_owned(),
+        kind,
+        value,
+        here,
+        from: None,
+        // The time and the skip list rest on the login reward switch.
+        needs: (!login && matches!(key, "time" | "skip"))
+            .then(|| "Turn on Claim the login reward first.".to_owned()),
+    };
+    page.rows = vec![
+        row(
+            "claim",
+            "Claim the login reward",
+            "Log in for the game's daily login reward for a character that has not had it, at the              time below. Hydra logs in only when it is running: at that time, or, if it was started              after it, once nothing has been connected through it for ten minutes. An account with              a character connected through Hydra is left alone, and tried again until the game's              day (midnight Eastern) turns. Every character on the roster whose account has a kept              password is claimed for. A character played in another program on the same account              is not seen: choose a time you are not playing, or list it below.",
+            RowKind::Toggle,
+            Value::On(login),
+            login,
+        ),
+        row(
+            "time",
+            "Claim at",
+            "Your local time of day. Pick a minute that is not on the hour or the half hour, so              Simutronics' servers are not met by everyone at once.",
+            RowKind::TimeOfDay,
+            Value::Text((f64::from(shown.minute.unwrap_or(DEFAULT_MINUTE)) / 60.0).to_string()),
+            login,
+        ),
+        row(
+            "skip",
+            "Never log in for",
+            "Characters not to claim the login reward for, by name or as GAME:Name, with a comma              between.",
+            RowKind::Words,
+            Value::List(shown.skip),
+            login,
+        ),
+        row(
+            "store",
+            "Claim the store's Simucoins",
+            "The month's free Simucoins, claimed at the store's website for every account on the              roster with a kept password. The store says when the next is, and Hydra goes back              then. Signing in to the store does not disturb a character playing, and it does not              depend on the login reward above.",
+            RowKind::Toggle,
+            Value::On(shown.store),
+            shown.store,
+        ),
+    ];
+    page
+}
+
+/// What the login reward's time is when it is turned on: not on the hour or
+/// the half hour.
+const DEFAULT_MINUTE: u32 = 19 * 60 + 7;
+
+/// Nothing claimed.
+fn none_rewards() -> hydra_rewards::schedule::Settings {
+    hydra_rewards::schedule::Settings {
+        minute: None,
+        skip: Vec::new(),
+        store: false,
+    }
+}
+
+/// A change to the *Rewards* page: `key` to `to`, written to `rewards.toml`.
+/// What was done.
+fn rewards_change(dir: &Path, key: &str, to: Option<&str>) -> Result<String, String> {
+    use hydra_rewards::schedule::Settings;
+    let mut settings = Settings::read(dir)
+        .map_err(|why| format!("Nothing was changed: {why}"))?
+        .unwrap_or_else(none_rewards);
+    let said = match key {
+        "claim" => {
+            if switch(key, to)? == Some(true) {
+                let minute = settings.minute.unwrap_or(DEFAULT_MINUTE);
+                settings.minute = Some(minute);
+                format!(
+                    "Login rewards are claimed at {:02}:{:02}.",
+                    minute / 60,
+                    minute % 60
+                )
+            } else {
+                settings.minute = None;
+                "Login rewards are not claimed.".to_owned()
+            }
+        }
+        "time" => {
+            if settings.minute.is_none() {
+                return Err("Turn on Claim the login reward first.".to_owned());
+            }
+            let hours: f64 = to
+                .and_then(|text| text.trim().parse().ok())
+                .ok_or_else(|| "The time is hours from midnight, such as 19.25.".to_owned())?;
+            if !(0.0..24.0).contains(&hours) {
+                return Err("The time is within the day.".to_owned());
+            }
+            // A quarter hour a step on the slider; whole minutes after that.
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "within the day, checked above"
+            )]
+            let minute = ((hours * 60.0).round() as u32).min(24 * 60 - 1);
+            settings.minute = Some(minute);
+            format!(
+                "Login rewards are claimed at {:02}:{:02}.",
+                minute / 60,
+                minute % 60
+            )
+        }
+        "store" => {
+            settings.store = switch(key, to)? == Some(true);
+            if settings.store {
+                "The store's Simucoins are claimed.".to_owned()
+            } else {
+                "The store's Simucoins are not claimed.".to_owned()
+            }
+        }
+        "skip" => {
+            if settings.minute.is_none() {
+                return Err("Turn on Claim the login reward first.".to_owned());
+            }
+            settings.skip = to
+                .unwrap_or("")
+                .split(',')
+                .map(|word| word.trim().to_owned())
+                .filter(|word| !word.is_empty())
+                .collect();
+            format!(
+                "{} characters are never logged in for.",
+                settings.skip.len()
+            )
+        }
+        other => return Err(format!("The Rewards page has no setting {other}.")),
+    };
+    Settings::write(dir, Some(&settings))?;
+    Ok(said)
+}
+
+/// The *Macros* page: the character's own macros file, its macros in one
+/// table; a macro's condition is built in the window's macro editor.
+fn macros_page(dir: &Path, instance: &str, name: &str) -> Page {
+    use hydra_ui::macros::MacroFile;
+    let path = hydra_board::macros_paths(dir, Some(instance), name)[1].clone();
+    let file_name = path
+        .strip_prefix(dir)
+        .unwrap_or(&path)
+        .display()
+        .to_string();
+    let mut page = Page {
+        id: MACROS.to_owned(),
+        title: "Macros".to_owned(),
+        file: file_name,
+        takes: "at once".to_owned(),
+        problem: None,
+        rows: Vec::new(),
+    };
+    match MacroFile::load(&path) {
+        Ok(file) => page.rows = macros_rows(&file),
+        Err(why) => page.problem = Some(format!("Nothing here is changed while {why}")),
+    }
+    page
+}
+
+/// The *Macros* page's rows.
+fn macros_rows(file: &hydra_ui::macros::MacroFile) -> Vec<Row> {
+    let macros = Row {
+        key: MACROS_TABLE.to_owned(),
+        label: "Macros".to_owned(),
+        help: "Each macro: its name, one word; its commands, with a comma or a line between \
+               them, s1.5 a wait, rt and ct the clock's, and the behaviour words such as \
+               stance; a key that runs it, as the Keybinds page writes one; the macro set that \
+               key is in, or none for every set; and a word that runs it from the command \
+               line. Its condition is built in the window's macro editor. Every character's \
+               macros are in macros.toml in the data folder."
+            .to_owned(),
+        kind: RowKind::Table(Column::all_words(&[
+            "Name", "Commands", "Key", "Set", "Alias",
+        ])),
+        value: Value::Table(
+            file.macros
+                .iter()
+                .map(|made| {
+                    vec![
+                        made.name.clone(),
+                        made.chain.clone(),
+                        made.key.clone().unwrap_or_default(),
+                        made.set.map(|set| set.to_string()).unwrap_or_default(),
+                        made.alias.clone().unwrap_or_default(),
+                    ]
+                })
+                .collect(),
+        ),
+        here: !file.macros.is_empty(),
+        from: None,
+        needs: None,
+    };
+    vec![macros]
+}
+
+/// A change to the *Macros* page: `key`'s table as the page wrote it, a
+/// JSON list of rows; `None` empties it. What was done.
+fn macros_change(
+    dir: &Path,
+    (instance, name): (&str, &str),
+    key: &str,
+    to: Option<&str>,
+) -> Result<String, String> {
+    let path = hydra_board::macros_paths(dir, Some(instance), name)[1].clone();
+    // The macros file's own lock, beside the settings file's: `.macro`
+    // changes this file too.
+    hydra_session::store::changing(&path, || macros_changed(&path, key, to))
+}
+
+/// [`macros_change`] to the file at `path`, its lock held.
+fn macros_changed(path: &Path, key: &str, to: Option<&str>) -> Result<String, String> {
+    use hydra_ui::macros::{MacroDef, MacroFile};
+    let path = path.to_path_buf();
+    let mut file = MacroFile::load(&path).map_err(|why| format!("Nothing was changed: {why}"))?;
+    let rows: Vec<Vec<String>> = match to {
+        None => Vec::new(),
+        Some(text) => serde_json::from_str(text).map_err(|why| format!("Not a table: {why}"))?,
+    };
+    let cell =
+        |row: &[String], at: usize| row.get(at).map(|s| s.trim()).unwrap_or_default().to_owned();
+    let said = match key {
+        MACROS_TABLE => {
+            let mut macros = Vec::new();
+            for row in &rows {
+                let (made_name, chain) = (cell(row, 0), cell(row, 1));
+                if made_name.is_empty() && chain.is_empty() {
+                    continue;
+                }
+                if made_name.is_empty() || made_name.contains(char::is_whitespace) {
+                    return Err(format!("A macro's name is one word: `{made_name}` is not."));
+                }
+                hydra_session::steps::steps(&chain)
+                    .map_err(|why| format!("The macro {made_name}'s commands: {why}."))?;
+                let set = match cell(row, 3).as_str() {
+                    "" => None,
+                    digit => Some(
+                        digit
+                            .parse::<u8>()
+                            .ok()
+                            .filter(|set| *set <= 9)
+                            .ok_or_else(|| format!("A set is 0 to 9: `{digit}` is not."))?,
+                    ),
+                };
+                let mut made = file.named(&made_name).cloned().unwrap_or_else(|| MacroDef {
+                    name: made_name.clone(),
+                    ..MacroDef::default()
+                });
+                made.name = made_name;
+                made.chain = chain;
+                made.key = Some(cell(row, 2)).filter(|key| !key.is_empty());
+                made.set = set;
+                made.alias = Some(cell(row, 4)).filter(|word| !word.is_empty());
+                macros.push(made);
+            }
+            file.macros = macros;
+            format!("{} macros kept.", file.macros.len())
+        }
+        other => return Err(format!("The Macros page has no setting {other}.")),
+    };
+    let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    hydra_session::store::save_bytes(&folder, &path, file.to_toml().as_bytes())
+        .map_err(|why| format!("Not saved: {why}"))?;
+    Ok(said)
 }
 
 /// One section of `file`, or why it does not read.
@@ -177,9 +480,32 @@ fn section<T: serde::de::DeserializeOwned + Default>(
 fn read<T: serde::de::DeserializeOwned + Default>(dir: &Path, character: &str, name: &str) -> T {
     who(character)
         .ok()
-        .and_then(|(instance, who)| settings_store::load(dir, instance, who).ok())
+        .and_then(|(instance, who)| load_file(dir, instance, who).ok())
         .and_then(|file| file.section(name).ok())
         .unwrap_or_default()
+}
+
+/// `character`'s settings file, with the travel settings an earlier Hydra
+/// kept in travel.json carried into its travel section: once, the first
+/// time the section is found empty, and saved. A value the page no longer
+/// has is dropped.
+fn load_file(dir: &Path, instance: &str, name: &str) -> Result<SettingsFile, String> {
+    let mut file = settings_store::load(dir, instance, name).map_err(|why| why.to_string())?;
+    let mut settings: TravelSettings = section(&file, travel::SECTION)?;
+    if !settings.0.is_empty() {
+        return Ok(file);
+    }
+    let old = hydra_travel::file::take_settings(dir, instance, name)
+        .map_err(|why| format!("travel.json: {why}"))?;
+    if old.is_empty() {
+        return Ok(file);
+    }
+    for (key, value) in &old {
+        let _ = settings.set(key, Some(value));
+    }
+    put(&mut file, travel::SECTION, &settings)?;
+    settings_store::save(dir, &file).map_err(|why| format!("Not saved: {why}"))?;
+    Ok(file)
 }
 
 /// `character`'s player log settings.
@@ -241,34 +567,153 @@ fn mode_word(mode: TeamMode) -> String {
         .unwrap_or_default()
 }
 
-/// The *Travel* page's rows: every setting, in the table's order.
-fn travel_rows(settings: &TravelSettings) -> Vec<Row> {
-    travel::TABLE
-        .iter()
-        .map(|key| Row {
-            key: key.name.to_owned(),
-            label: key.label.to_owned(),
-            help: key.help.to_owned(),
-            kind: match key.kind {
-                KeyKind::Toggle => RowKind::Toggle,
-                KeyKind::Text => RowKind::Text,
-                KeyKind::Whole { min, max } => RowKind::Whole { min, max },
-                KeyKind::Seconds { min, max } => RowKind::Number { min, max },
-                KeyKind::Choice(choices) => RowKind::Choice(
-                    choices
-                        .iter()
-                        .map(|(value, said)| ((*value).to_owned(), (*said).to_owned()))
-                        .collect(),
-                ),
+/// What `character`'s crossings have written down, for the Travel page;
+/// nothing when the travel file cannot be read.
+fn memories(dir: &Path, instance: &str, name: &str) -> BTreeMap<String, String> {
+    hydra_travel::file::load(dir, instance, name)
+        .map(|notes| notes.memories)
+        .unwrap_or_default()
+}
+
+/// The *Travel* page's rows: each group under its heading, a sub-setting
+/// indented under the setting it belongs to, and the memories the map keys
+/// on shown as settings among them.
+fn travel_rows(settings: &TravelSettings, memories: &BTreeMap<String, String>) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for group in travel::GROUPS {
+        rows.push(Row {
+            key: format!("group:{}", group.title),
+            label: group.title.to_owned(),
+            help: String::new(),
+            kind: if group.folded {
+                RowKind::Fold
+            } else {
+                RowKind::Heading
             },
-            value: match key.kind {
-                KeyKind::Toggle => Value::On(settings.on(key.name)),
-                _ => Value::Text(settings.shown(key)),
-            },
-            here: settings.0.contains_key(key.name),
+            value: Value::Unset,
+            here: false,
             from: None,
-        })
-        .collect()
+            needs: None,
+        });
+        if group.memories {
+            rows.extend(
+                travel::MEMORIES
+                    .iter()
+                    .map(|memory| memory_row(memory, memories)),
+            );
+        }
+        // The setting a row sits under: the one above it that does not.
+        let mut over: Option<&travel::Key> = None;
+        for (name, under) in group.keys {
+            let Some(key) = travel::key(name) else {
+                continue;
+            };
+            let mut row = travel_row(key, settings, *under);
+            if !*under {
+                over = Some(key);
+            } else if let Some(over) = over.filter(|over| !travel_set(over, settings)) {
+                row.needs = Some(match over.kind {
+                    KeyKind::Toggle => format!("Turn on {} first.", over.label),
+                    _ => format!("Set {} first.", over.label),
+                });
+            }
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+/// Whether `key` is on, or for one that is not a switch, says something:
+/// what a setting under it rests on.
+fn travel_set(key: &travel::Key, settings: &TravelSettings) -> bool {
+    match key.kind {
+        KeyKind::Toggle => settings.on(key.name),
+        _ => !settings.shown(key).trim().is_empty(),
+    }
+}
+
+/// One travel setting's row, indented when it sits `under` another.
+fn travel_row(key: &travel::Key, settings: &TravelSettings, under: bool) -> Row {
+    Row {
+        key: key.name.to_owned(),
+        label: if under {
+            format!("    {}", key.label)
+        } else {
+            key.label.to_owned()
+        },
+        help: key.help.to_owned(),
+        kind: match key.kind {
+            KeyKind::Toggle => RowKind::Toggle,
+            KeyKind::Text => RowKind::Text,
+            KeyKind::Whole { min, max } => RowKind::Whole { min, max },
+            KeyKind::Seconds { min, max } => RowKind::Number { min, max },
+            KeyKind::Choice(choices) => RowKind::Choice(
+                choices
+                    .iter()
+                    .map(|(value, said)| ((*value).to_owned(), (*said).to_owned()))
+                    .collect(),
+            ),
+        },
+        value: match key.kind {
+            KeyKind::Toggle => Value::On(settings.on(key.name)),
+            _ => Value::Text(settings.shown(key)),
+        },
+        here: settings.0.contains_key(key.name),
+        from: None,
+        needs: None,
+    }
+}
+
+/// A memory's row: a choice with blank for unknown first, or a room's
+/// number; set when the memory is written.
+fn memory_row(memory: &travel::Memory, memories: &BTreeMap<String, String>) -> Row {
+    let value = memories.get(memory.name).cloned().unwrap_or_default();
+    Row {
+        key: memory.name.to_owned(),
+        label: memory.label.to_owned(),
+        help: memory.help.to_owned(),
+        kind: match memory.kind {
+            travel::MemoryKind::Choice(choices) => RowKind::Choice(
+                std::iter::once((String::new(), "not known".to_owned()))
+                    .chain(
+                        choices
+                            .iter()
+                            .map(|(value, said)| ((*value).to_owned(), (*said).to_owned())),
+                    )
+                    .collect(),
+            ),
+            travel::MemoryKind::Room => RowKind::Text,
+        },
+        value: Value::Text(value),
+        here: memories.contains_key(memory.name),
+        from: None,
+        needs: None,
+    }
+}
+
+/// A memory changed from the page: written to the travel file as a crossing
+/// would write it, or forgotten when set blank.
+fn memory_change(
+    dir: &Path,
+    (instance, name): (&str, &str),
+    memory: &travel::Memory,
+    to: Option<&str>,
+) -> Result<String, String> {
+    let value = memory.accept(to)?;
+    let mut memories = hydra_travel::file::load(dir, instance, name)
+        .map_err(|why| format!("Nothing was changed: {why}"))?
+        .memories;
+    let said = match &value {
+        Some(value) => format!("{} is {}.", memory.label, memory.called(value)),
+        None => format!("{} is not known.", memory.label),
+    };
+    match value {
+        Some(value) => memories.insert(memory.name.to_owned(), value),
+        None => memories.remove(memory.name),
+    };
+    hydra_travel::file::save_memories(dir, instance, name, &memories)
+        .map_err(|why| format!("Not saved: {why}"))?;
+    Ok(said)
 }
 
 /// `character`'s command symbols: Hydra's, and its Lich's.
@@ -288,33 +733,28 @@ fn toggle(key: &str, label: &str, help: &str, set: Option<bool>, default: bool) 
         value: Value::On(set.unwrap_or(default)),
         here: set.is_some(),
         from: None,
+        needs: None,
     }
 }
 
-fn general_rows(
-    shown: &ShownIn,
-    commands: &claimant::Settings,
-    tags: &Shown,
-    sorting: &Sorting,
-    kept: &Kept,
-) -> Vec<Row> {
-    let shown_in = Row {
+/// The General page's *Shown in* row, as `shown` says.
+fn shown_in_row(shown: &ShownIn) -> Row {
+    Row {
         key: SHOWN_IN.to_owned(),
         label: "Shown in".to_owned(),
         help: "How this character is shown as it starts on its own, from its next start: its \
                play window; the web page served for it, with no play window; a terminal opened \
                on it, in a console window of its own; or nothing, its card opening a play \
-               window when asked. A team it starts with shows it as the team says. Unless                chosen, a terminal's hub that starts it shows it there, and anything else as                Hydra's hub is set on the Window page: the windows, or a terminal."
+               window when asked. A team it starts with shows it as the team says. Unless \
+               chosen, a terminal's hub that starts it shows it there, and anything else as \
+               Hydra's hub is set on Hydra's General page: the windows, or a terminal."
             .to_owned(),
         kind: RowKind::Choice({
             let mut choices: Vec<(String, String)> = SHOWN
                 .iter()
                 .map(|(mode, said)| (mode_word(*mode), (*said).to_owned()))
                 .collect();
-            choices.insert(
-                3,
-                (OWN_TERMINAL.0.to_owned(), OWN_TERMINAL.1.to_owned()),
-            );
+            choices.insert(3, (OWN_TERMINAL.0.to_owned(), OWN_TERMINAL.1.to_owned()));
             choices
         }),
         value: Value::Text(if shown.own_terminal == Some(true) {
@@ -324,7 +764,18 @@ fn general_rows(
         }),
         here: shown.mode.is_some(),
         from: None,
-    };
+        needs: None,
+    }
+}
+
+fn general_rows(
+    shown: &ShownIn,
+    commands: &claimant::Settings,
+    tags: &Shown,
+    sorting: &Sorting,
+    (kept, scrollback): (&Kept, &Scrollback),
+) -> Vec<Row> {
+    let shown_in = shown_in_row(shown);
     let symbol = Row {
         key: "symbol".to_owned(),
         label: "Command symbol".to_owned(),
@@ -334,6 +785,7 @@ fn general_rows(
         value: Value::Text(commands.symbol().to_string()),
         here: commands.symbol.is_some(),
         from: None,
+        needs: None,
     };
     let lich = Row {
         key: "lich_symbol".to_owned(),
@@ -345,6 +797,7 @@ fn general_rows(
         value: Value::Text(commands.lich_symbol().to_string()),
         here: commands.lich_symbol.is_some(),
         from: None,
+        needs: None,
     };
     let tags = toggle(
         "targetid",
@@ -375,31 +828,196 @@ fn general_rows(
         value: Value::Text(sorting.width.unwrap_or(0).to_string()),
         here: sorting.width.is_some(),
         from: None,
+        needs: None,
+    };
+    // How a sorted look is laid out: nothing to set while none is sorted.
+    let unsorted = (!sorting.enabled.unwrap_or(false))
+        .then(|| "Turn on Sort container looks first.".to_owned());
+    let width = Row {
+        needs: unsorted.clone(),
+        ..width
     };
     let long = toggle(
         SORTER_LONG,
         "Sorted looks' long names",
-        "Each thing in a sorted look named in full, its article and what follows its name, as          the game lists it; off, by its name alone.",
+        "Each thing in a sorted look named in full, its article and what follows its name, as \
+         the game lists it; off, by its name alone.",
         sorting.long_names,
         true,
     );
-    let history = Row {
-        key: HISTORY_MIN.to_owned(),
-        label: "Shortest line kept in the history".to_owned(),
-        help: format!(
-            "A line typed with fewer characters than this is sent and not kept, so `n` and \
-             `l` do not fill what up and down walk; {} unless chosen, 0 keeps every line.",
-            Kept::MIN_LENGTH
-        ),
-        kind: RowKind::Whole { min: 0, max: 200 },
-        value: Value::Text(kept.min_length().to_string()),
-        here: kept.min_length.is_some(),
-        from: None,
+    let long = Row {
+        needs: unsorted,
+        ..long
     };
-    vec![shown_in, symbol, lich, tags, sorter, width, long, history]
+    let mut rows = vec![
+        heading("Starting"),
+        shown_in,
+        heading("Commands"),
+        symbol,
+        lich,
+        heading("The room"),
+        tags,
+        sorter,
+        width,
+        long,
+        heading("History and scrollback"),
+    ];
+    rows.extend(history_rows(kept));
+    rows.extend(scrollback_rows(scrollback));
+    rows
 }
 
-fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
+/// A heading over the rows after it.
+fn heading(label: &str) -> Row {
+    Row {
+        key: format!("heading:{}", label.to_lowercase().replace(' ', "_")),
+        label: label.to_owned(),
+        help: String::new(),
+        kind: RowKind::Heading,
+        value: Value::Unset,
+        here: false,
+        from: None,
+        needs: None,
+    }
+}
+
+/// The General page's rows for the scrollback: how many lines the story
+/// keeps, and how many each stream does.
+fn scrollback_rows(scrollback: &Scrollback) -> [Row; 2] {
+    let row = |key: &str, label: &str, help: String, (value, here): (usize, bool)| Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help,
+        kind: RowKind::Whole {
+            min: Scrollback::FEWEST,
+            max: Scrollback::MOST,
+        },
+        value: Value::Text(value.to_string()),
+        here,
+        from: None,
+        needs: None,
+    };
+    [
+        row(
+            STORY_LINES,
+            "Story lines kept",
+            format!(
+                "How many lines the story keeps to scroll back through, in the window and \
+                 on the web page; {} unless chosen. Fewer lets the oldest go at once.",
+                hydra_ui::story::MAX_STORY
+            ),
+            (scrollback.story(), scrollback.story.is_some()),
+        ),
+        row(
+            STREAM_LINES,
+            "Stream lines kept",
+            format!(
+                "How many lines each stream -- Thoughts, Speech and the rest -- keeps; {} \
+                 unless chosen.",
+                hydra_ui::story::MAX_STREAM
+            ),
+            (scrollback.streams(), scrollback.streams.is_some()),
+        ),
+    ]
+}
+
+/// The General page's scrollback row `key` -- the story's lines or each
+/// stream's -- set to `to`, or back to its own.
+fn scrollback_change(
+    file: &mut SettingsFile,
+    key: &str,
+    to: Option<&str>,
+) -> Result<String, String> {
+    let mut scrollback: Scrollback = section(file, Scrollback::SECTION)?;
+    let lines = to
+        .map(str::trim)
+        .map(|typed| {
+            typed
+                .parse::<u32>()
+                .ok()
+                .filter(|n| (Scrollback::FEWEST..=Scrollback::MOST).contains(n))
+                .ok_or_else(|| {
+                    format!(
+                        "`{typed}` is not a number of lines from {} to {}.",
+                        Scrollback::FEWEST,
+                        Scrollback::MOST
+                    )
+                })
+        })
+        .transpose()?;
+    let said = if key == STORY_LINES {
+        scrollback.story = lines;
+        format!("The story keeps the newest {} lines.", scrollback.story())
+    } else {
+        scrollback.streams = lines;
+        format!(
+            "Each stream keeps the newest {} lines.",
+            scrollback.streams()
+        )
+    };
+    put(file, Scrollback::SECTION, &scrollback)?;
+    Ok(said)
+}
+
+/// The General page's rows for the history: the shortest and longest line
+/// it keeps, and how many lines.
+fn history_rows(kept: &Kept) -> [Row; 3] {
+    let row = |key: &str, label: &str, help: String, (min, max): (u32, u32)| Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help,
+        kind: RowKind::Whole { min, max },
+        value: Value::Unset,
+        here: false,
+        from: None,
+        needs: None,
+    };
+    let shortest = Row {
+        value: Value::Text(kept.min_length().to_string()),
+        here: kept.min_length.is_some(),
+        ..row(
+            HISTORY_MIN,
+            "Shortest line kept in the history",
+            format!(
+                "A line typed with fewer characters than this is sent and not kept, so `n` \
+                 and `l` do not fill what up and down walk; {} unless chosen, 0 keeps every \
+                 line.",
+                Kept::MIN_LENGTH
+            ),
+            (0, 200),
+        )
+    };
+    let longest = Row {
+        value: Value::Text(kept.max_length().unwrap_or(0).to_string()),
+        here: kept.max_length.is_some(),
+        ..row(
+            HISTORY_MAX,
+            "Longest line kept in the history",
+            "A line typed with more characters than this is sent and not kept, so a long \
+             pasted line does not crowd what up and down walk; 0, unless chosen, keeps a line \
+             of any length."
+                .to_owned(),
+            (0, u32::from(Kept::LONGEST)),
+        )
+    };
+    let lines = Row {
+        value: Value::Text(kept.lines().to_string()),
+        here: kept.lines.is_some(),
+        ..row(
+            HISTORY_LINES,
+            "Lines kept in the history",
+            format!(
+                "How many lines up and down walk back through, the newest; {} unless chosen. \
+                 Fewer lets the oldest go at once.",
+                hydra_ui::history::MAX_HISTORY
+            ),
+            (u32::from(Kept::FEWEST_LINES), u32::from(Kept::MOST_LINES)),
+        )
+    };
+    [shortest, longest, lines]
+}
+
+fn log_rows(log: &LogSettings, character: &str, kept: bool) -> Vec<Row> {
     let keep_days = log.keep_days.unwrap_or(0);
     let keep = Row {
         key: KEEP.to_owned(),
@@ -428,6 +1046,7 @@ fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
         value: Value::Text(keep_days.to_string()),
         here: log.keep_days.is_some(),
         from: None,
+        needs: None,
     };
     let archive = Row {
         key: ARCHIVE.to_owned(),
@@ -451,40 +1070,20 @@ fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
         value: Value::Text(log.archive.unwrap_or_default().word().to_owned()),
         here: log.archive.is_some(),
         from: None,
+        needs: None,
     };
-    let default = Capture::default();
-    let readouts = READOUTS.iter().map(|feed| {
-        (
-            *feed,
-            "a readout the game rewrites whole, written when it changes",
-        )
-    });
-    let named = log
-        .feeds
-        .keys()
-        .filter(|feed| {
-            TEXT_FEEDS.iter().all(|(known, _)| known != feed) && !READOUTS.contains(&feed.as_str())
-        })
-        .map(|feed| (feed.as_str(), "a stream the file names"));
-    [archive, keep]
-        .into_iter()
-        .chain(
-            TEXT_FEEDS
-                .iter()
-                .copied()
-                .chain(readouts)
-                .chain(named)
-                .map(|(feed, what)| {
-                    toggle(
-                        feed,
-                        &format!("Log {feed}"),
-                        &format!("Write {what} to the player log."),
-                        log.feeds.get(feed).copied(),
-                        default.wants(feed),
-                    )
-                }),
-        )
-        .collect()
+    // Nothing is written, archived or removed while Hydra keeps no logs.
+    let needs = (!kept).then(|| "Turn on Player log on Hydra's General page first.".to_owned());
+    let (archive, keep) = (
+        Row {
+            needs: needs.clone(),
+            ..archive
+        },
+        Row { needs, ..keep },
+    );
+    // No choice of what is written: every feed a player reads is, and the
+    // log window chooses what is shown.
+    vec![heading("Keeping logs"), archive, keep]
 }
 
 /// The *Theme* page's rows: the theme, Hydra's own unless chosen, and the
@@ -496,13 +1095,14 @@ fn theme_rows(chosen: &Chosen, themes: &[String]) -> Vec<Row> {
         Row {
             key: "theme".to_owned(),
             label: "Theme".to_owned(),
-            help: "The theme this character's window wears; Hydra's, chosen on the Window page, \
+            help: "The theme this character's window wears; Hydra's, chosen on Hydra's Hub page, \
                    unless one is chosen here."
                 .to_owned(),
             kind: RowKind::Choice(choice),
             value: Value::Text(chosen.theme.clone().unwrap_or_default()),
             here: chosen.theme.is_some(),
             from: None,
+            needs: None,
         },
         Row {
             key: "accent".to_owned(),
@@ -514,6 +1114,7 @@ fn theme_rows(chosen: &Chosen, themes: &[String]) -> Vec<Row> {
             value: Value::Text(chosen.accent.clone().unwrap_or_default()),
             here: chosen.accent.is_some(),
             from: None,
+            needs: None,
         },
     ]
 }
@@ -709,20 +1310,14 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             symbols = Some((commands.symbol(), commands.lich_symbol()));
             format!("Lich's command symbol is {}.", commands.lich_symbol())
         }
-        (GENERAL, "targetid") => {
-            let mut tags: Shown = section(&file, Shown::SECTION)?;
-            tags.enabled = switch("targetid", to)?;
-            put(&mut file, Shown::SECTION, &tags)?;
-            if tags.enabled.unwrap_or(false) {
-                "Creature tags are shown.".to_owned()
-            } else {
-                "Creature tags are not shown.".to_owned()
-            }
-        }
+        (GENERAL, "targetid") => tags_change(&mut file, to)?,
         (GENERAL, key @ (SORTER | SORTER_WIDTH | SORTER_LONG)) => {
             sorter_change(&mut file, key, to)?
         }
-        (GENERAL, HISTORY_MIN) => history_change(&mut file, to)?,
+        (GENERAL, key @ (HISTORY_MIN | HISTORY_MAX | HISTORY_LINES)) => {
+            history_change(&mut file, key, to)?
+        }
+        (GENERAL, key @ (STORY_LINES | STREAM_LINES)) => scrollback_change(&mut file, key, to)?,
         (LOG, key) => {
             let mut log: LogSettings = section(&file, LOG_SECTION)?;
             let said = log_change(&mut log, key, to)?;
@@ -734,6 +1329,12 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             let said = theme_change(&mut chosen, name, key, to)?;
             put(&mut file, Chosen::SECTION, &chosen)?;
             said
+        }
+        (MACROS, key) => macros_change(dir, (instance, name), key, to)?,
+        (REWARDS, key) => rewards_change(dir, key, to)?,
+        (TRAVEL, key) if travel::memory(key).is_some() => {
+            let memory = travel::memory(key).ok_or_else(|| format!("No memory {key}."))?;
+            memory_change(dir, (instance, name), memory, to)?
         }
         (TRAVEL, key) => {
             let mut settings: TravelSettings = section(&file, travel::SECTION)?;
@@ -783,31 +1384,68 @@ fn shown_in_change(
             format!("{name} is served on the web page as it starts, with no play window.")
         }
         TeamMode::Tui if shown.own_terminal == Some(true) => format!(
-            "{name} opens a terminal of its own as it starts, whoever starts it, with no play              window."
+            "{name} opens a terminal of its own as it starts, whoever starts it, with no play \
+               window."
         ),
         TeamMode::Tui => format!("{name} opens a terminal as it starts, with no play window."),
         TeamMode::Headless => format!("{name} starts headless: its card opens a play window."),
     })
 }
 
-/// The General page's shortest-line-kept set to `to`, or back to its own.
-fn history_change(file: &mut SettingsFile, to: Option<&str>) -> Result<String, String> {
+/// A change to the sorter's switch, width or long names, made to `file`'s
+/// section.
+/// What was done.
+/// The General page's creature tags switched as `to` says.
+fn tags_change(file: &mut SettingsFile, to: Option<&str>) -> Result<String, String> {
+    let mut tags: Shown = section(file, Shown::SECTION)?;
+    tags.enabled = switch("targetid", to)?;
+    put(file, Shown::SECTION, &tags)?;
+    Ok(if tags.enabled.unwrap_or(false) {
+        "Creature tags are shown.".to_owned()
+    } else {
+        "Creature tags are not shown.".to_owned()
+    })
+}
+
+/// The General page's history row `key` -- the shortest line kept, the
+/// longest, or how many lines -- set to `to`, or back to its own.
+fn history_change(file: &mut SettingsFile, key: &str, to: Option<&str>) -> Result<String, String> {
     let mut kept: Kept = section(file, Kept::SECTION)?;
-    kept.min_length = match to.map(str::trim) {
-        None => None,
-        Some(typed) => Some(
-            typed
-                .parse::<u16>()
-                .ok()
-                .filter(|n| *n <= 200)
-                .ok_or_else(|| format!("`{typed}` is not a count of characters from 0 to 200."))?,
-        ),
+    let count = |(least, most): (u16, u16), what: &str| -> Result<Option<u16>, String> {
+        to.map(str::trim)
+            .map(|typed| {
+                typed
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|n| (least..=most).contains(n))
+                    .ok_or_else(|| format!("`{typed}` is not {what} from {least} to {most}."))
+            })
+            .transpose()
+    };
+    let said = match key {
+        HISTORY_MAX => {
+            kept.max_length = count((0, Kept::LONGEST), "a count of characters")?;
+            match kept.max_length() {
+                None => "A line of any length is kept in the history.".to_owned(),
+                Some(n) => {
+                    format!("A line of more than {n} characters is not kept in the history.")
+                }
+            }
+        }
+        HISTORY_LINES => {
+            kept.lines = count((Kept::FEWEST_LINES, Kept::MOST_LINES), "a number of lines")?;
+            format!("The history keeps the newest {} lines.", kept.lines())
+        }
+        _ => {
+            kept.min_length = count((0, 200), "a count of characters")?;
+            match kept.min_length() {
+                0 => "Every line typed is kept in the history.".to_owned(),
+                n => format!("A line of fewer than {n} characters is not kept in the history."),
+            }
+        }
     };
     put(file, Kept::SECTION, &kept)?;
-    Ok(match kept.min_length() {
-        0 => "Every line typed is kept in the history.".to_owned(),
-        n => format!("A line of fewer than {n} characters is not kept in the history."),
-    })
+    Ok(said)
 }
 
 /// A change to the sorter's switch, width or long names, made to `file`'s
@@ -876,18 +1514,7 @@ fn log_change(log: &mut LogSettings, key: &str, to: Option<&str>) -> Result<Stri
                 days => format!("Logs are kept {days} days, from the next login."),
             }
         }
-        feed => {
-            let on = switch(feed, to)?;
-            match on {
-                Some(on) => log.feeds.insert(feed.to_owned(), on),
-                None => log.feeds.remove(feed),
-            };
-            let written = on.unwrap_or_else(|| Capture::default().wants(feed));
-            format!(
-                "{feed} is {}written to the player log, from the next login.",
-                if written { "" } else { "not " }
-            )
-        }
+        other => return Err(format!("The Player log page has no setting {other}.")),
     })
 }
 
@@ -922,6 +1549,220 @@ mod tests {
         assert_eq!(who("GS3:Ashryn"), Ok(("Prime", "Ashryn")));
         assert!(who("Ashryn").is_err());
         assert!(who("XX:Ashryn").is_err());
+    }
+
+    /// Settings an earlier Hydra kept in travel.json come onto the page the
+    /// first time it is read, once, and are gone from travel.json.
+    #[test]
+    fn old_travel_json_settings_come_onto_the_page_once() {
+        let dir = scratch("carried");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        std::fs::write(
+            hydra_travel::file::travel_path(&dir),
+            r#"{"schema_version":3,"targets":{},"characters":{"prime_ashryn":{
+                "settings":{"fwi_trinket":"scarab","get_silvers":"true","premium":"true"},
+                "memories":{}}}}"#,
+        )
+        .expect("written");
+        let kept = travel_settings(&dir, "GS3:Ashryn");
+        assert_eq!(
+            kept.0.get("fwi_trinket").map(String::as_str),
+            Some("scarab")
+        );
+        assert!(kept.on("get_silvers"));
+        let text = std::fs::read_to_string(hydra_travel::file::travel_path(&dir)).expect("read");
+        assert!(!text.contains("scarab"), "{text}");
+        apply(&dir, &change(TRAVEL, "fwi_trinket", None));
+        let kept = travel_settings(&dir, "GS3:Ashryn");
+        assert_eq!(kept.0.get("fwi_trinket"), None, "not carried twice");
+        assert!(kept.on("get_silvers"));
+    }
+
+    /// The Login rewards page makes `rewards.toml`, changes it, and takes it
+    /// away; nothing but the first row works while there is none.
+    #[test]
+    fn the_rewards_page_keeps_two_separate_switches_in_rewards_toml() {
+        use hydra_rewards::schedule::{FILE, Settings};
+        let dir = scratch("rewards");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        let value = |dir: &Path, key: &str| {
+            let pages = pages(dir, "GS3:Ashryn").expect("pages");
+            row(&pages, REWARDS, key).map(|r| r.value.clone())
+        };
+        let needs = |dir: &Path, key: &str| {
+            let pages = pages(dir, "GS3:Ashryn").expect("pages");
+            row(&pages, REWARDS, key).and_then(|r| r.needs.clone())
+        };
+        // Nothing is claimed until a switch is turned on. The time and the
+        // skip list rest on the login reward; the two switches do not.
+        assert_eq!(value(&dir, "claim"), Some(Value::On(false)));
+        assert_eq!(value(&dir, "store"), Some(Value::On(false)));
+        for key in ["claim", "store"] {
+            assert_eq!(needs(&dir, key), None, "{key}");
+        }
+        for key in ["time", "skip"] {
+            assert_eq!(
+                needs(&dir, key).as_deref(),
+                Some("Turn on Claim the login reward first."),
+                "{key}"
+            );
+        }
+        let refused = apply(&dir, &change(REWARDS, "time", Some("20")));
+        assert_eq!(refused.said, "Turn on Claim the login reward first.");
+
+        // The store alone: no time, so no login for a reward.
+        let done = apply(&dir, &change(REWARDS, "store", Some("on")));
+        assert_eq!(done.said, "The store's Simucoins are claimed.");
+        let settings = Settings::read(&dir).expect("reads").expect("on");
+        assert_eq!((settings.minute, settings.store), (None, true));
+        assert_eq!(value(&dir, "claim"), Some(Value::On(false)));
+        assert_eq!(value(&dir, "store"), Some(Value::On(true)));
+
+        // The login reward on top of it, the store untouched.
+        let done = apply(&dir, &change(REWARDS, "claim", Some("on")));
+        assert_eq!(done.said, "Login rewards are claimed at 19:07.");
+        let done = apply(&dir, &change(REWARDS, "time", Some("20.25")));
+        assert_eq!(done.said, "Login rewards are claimed at 20:15.");
+        apply(&dir, &change(REWARDS, "skip", Some("GS3:Dicate, Nerten")));
+        let settings = Settings::read(&dir).expect("reads").expect("on");
+        assert_eq!(settings.minute, Some(20 * 60 + 15));
+        assert_eq!(settings.skip, ["GS3:Dicate", "Nerten"]);
+        assert!(settings.store);
+        assert_eq!(
+            needs(&dir, "time"),
+            None,
+            "free once the login reward is on"
+        );
+        let late = apply(&dir, &change(REWARDS, "time", Some("25")));
+        assert_eq!(late.said, "The time is within the day.");
+
+        // The login reward off leaves the store on.
+        let done = apply(&dir, &change(REWARDS, "claim", Some("off")));
+        assert_eq!(done.said, "Login rewards are not claimed.");
+        let settings = Settings::read(&dir)
+            .expect("reads")
+            .expect("store still on");
+        assert_eq!((settings.minute, settings.store), (None, true));
+
+        // Neither on: no file.
+        apply(&dir, &change(REWARDS, "store", Some("off")));
+        assert!(!dir.join(FILE).exists());
+        assert_eq!(value(&dir, "store"), Some(Value::On(false)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The Macros page writes the character's own macros file: the table of
+    /// macros, a macro's condition kept as it was.
+    #[test]
+    fn the_macros_page_writes_the_characters_own_macros_file() {
+        let dir = scratch("macros");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        let rows = r#"[["barrage","stance off, rt, weapon barrage","F5","1","wb"],["flee","stance def, hide","","",""]]"#;
+        let done = apply(&dir, &change(MACROS, MACROS_TABLE, Some(rows)));
+        assert_eq!(done.said, "2 macros kept.");
+        let path = hydra_board::macros_paths(&dir, Some("Prime"), "Ashryn")[1].clone();
+        let mut kept = hydra_ui::macros::MacroFile::load(&path).expect("reads");
+        kept.macros[0].when = Some(hydra_ui::condition::Condition::RtActive);
+        hydra_board::keep_macro(&path, &kept.macros[0], Some("barrage")).expect("kept");
+        let rows = r#"[["barrage","stance off, rt, weapon barrage","F5","1","wb"],["flee","stance def, hide","","",""]]"#;
+        let done = apply(&dir, &change(MACROS, MACROS_TABLE, Some(rows)));
+        assert_eq!(done.said, "2 macros kept.");
+        let (file, problems) = hydra_board::macros_for(&dir, Some("Prime"), "Ashryn");
+        assert!(problems.is_empty(), "{problems:?}");
+        let barrage = file.named("barrage").expect("kept");
+        assert_eq!(
+            (
+                barrage.key.as_deref(),
+                barrage.set,
+                barrage.alias.as_deref()
+            ),
+            (Some("F5"), Some(1), Some("wb"))
+        );
+        assert_eq!(
+            barrage.when,
+            Some(hydra_ui::condition::Condition::RtActive),
+            "the condition is the editor's, kept through the table"
+        );
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages, MACROS, MACROS_TABLE).expect("row");
+        assert!(matches!(&shown.kind, RowKind::Table(columns) if columns[1].heading == "Commands"));
+        // Commands that read wrong are refused; a set past 9 is refused.
+        let refused = apply(
+            &dir,
+            &change(MACROS, MACROS_TABLE, Some(r#"[["bad","s1, rt","","",""]]"#)),
+        );
+        assert!(refused.said.contains("commands"), "{}", refused.said);
+        let refused = apply(
+            &dir,
+            &change(MACROS, MACROS_TABLE, Some(r#"[["x","look","F1","12",""]]"#)),
+        );
+        assert!(refused.said.contains("0 to 9"), "{}", refused.said);
+    }
+
+    /// A memory on the Travel page is the travel file's own: set from the
+    /// page it is what a crossing wrote, shown by name, and blank forgets it.
+    /// A travel setting set under another rests on it: greyed while that
+    /// one is off, free once it is on; one under a word rests on the word.
+    #[test]
+    fn a_travel_setting_under_another_rests_on_it() {
+        let dir = scratch("travel-under");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        let needs = |key: &str| {
+            let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+            row(&pages, TRAVEL, key).and_then(|r| r.needs.clone())
+        };
+        assert_eq!(needs("use_day_pass"), None, "the switch itself is free");
+        assert!(
+            needs("day_pass_sack").is_some(),
+            "greyed with day passes off"
+        );
+        assert!(needs("key_sack").is_some(), "greyed with no key named");
+        apply(&dir, &change(TRAVEL, "use_day_pass", Some("on")));
+        assert_eq!(needs("day_pass_sack"), None, "free once they are on");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_memory_on_the_page_is_the_travel_files_own() {
+        let dir = scratch("memory");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        let done = apply(
+            &dir,
+            &change(TRAVEL, "hinterwilds_location", Some("Icemule Trace")),
+        );
+        assert_eq!(done.said, "Hinterwilds side is Icemule Trace.");
+        let notes = hydra_travel::file::load(&dir, "Prime", "Ashryn").expect("loads");
+        assert_eq!(
+            notes
+                .memories
+                .get("hinterwilds_location")
+                .map(String::as_str),
+            Some("IM")
+        );
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages, TRAVEL, "hinterwilds_location").expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text("IM".to_owned()), true)
+        );
+        assert!(matches!(&shown.kind, RowKind::Choice(choices) if choices[0].0.is_empty()));
+        let refused = apply(&dir, &change(TRAVEL, "hinterwilds_location", Some("WL")));
+        assert!(refused.said.contains("one of"), "{}", refused.said);
+        let done = apply(&dir, &change(TRAVEL, "hinterwilds_location", None));
+        assert_eq!(done.said, "Hinterwilds side is not known.");
+        let notes = hydra_travel::file::load(&dir, "Prime", "Ashryn").expect("loads");
+        assert!(notes.memories.is_empty());
+        // The page's groups: each heading once, the properties folded.
+        let shown = super::pages(&dir, "GS3:Ashryn").expect("pages");
+        let travel = shown.iter().find(|page| page.id == TRAVEL).expect("travel");
+        let folds: Vec<&str> = travel
+            .rows
+            .iter()
+            .filter(|row| row.kind == RowKind::Fold)
+            .map(|row| row.label.as_str())
+            .collect();
+        assert_eq!(folds, ["Private properties"]);
+        assert!(travel.rows.iter().all(|row| row.key != "premium"));
     }
 
     /// Words the settings menu sends in quotes are kept without them: the
@@ -1066,6 +1907,67 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The history's shortest and longest line and how many lines are
+    /// kept, shown on the General page; one out of its range refused, and
+    /// each put back to its own.
+    #[test]
+    fn the_historys_limits_are_kept_and_checked() {
+        let dir = scratch("history");
+        let kept = |dir: &Path| read::<Kept>(dir, "GS3:Ashryn", Kept::SECTION);
+        let done = apply(&dir, &change(GENERAL, HISTORY_MAX, Some("200")));
+        assert!(done.said.contains("more than 200"), "{}", done.said);
+        let done = apply(&dir, &change(GENERAL, HISTORY_LINES, Some("250")));
+        assert!(done.said.contains("newest 250"), "{}", done.said);
+        assert_eq!(kept(&dir).max_length(), Some(200));
+        assert_eq!(kept(&dir).lines(), 250);
+        for (key, refused) in [
+            (HISTORY_LINES, "5"),
+            (HISTORY_LINES, "5000"),
+            (HISTORY_MAX, "words"),
+        ] {
+            let done = apply(&dir, &change(GENERAL, key, Some(refused)));
+            assert!(done.said.contains("is not"), "{refused}: {}", done.said);
+        }
+        assert_eq!(kept(&dir).lines(), 250, "kept");
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages, GENERAL, HISTORY_LINES).expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text("250".to_owned()), true)
+        );
+        apply(&dir, &change(GENERAL, HISTORY_MAX, Some("0")));
+        assert_eq!(kept(&dir).max_length(), None, "0 is any length");
+        apply(&dir, &change(GENERAL, HISTORY_LINES, None));
+        assert_eq!(kept(&dir).lines(), hydra_ui::history::MAX_HISTORY);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The scrollback's two numbers, shown on the General page; one out of
+    /// its range refused, and each put back to its own.
+    #[test]
+    fn the_scrollback_is_kept_and_checked() {
+        let dir = scratch("scrollback");
+        let kept = |dir: &Path| read::<Scrollback>(dir, "GS3:Ashryn", Scrollback::SECTION);
+        let done = apply(&dir, &change(GENERAL, STORY_LINES, Some("5000")));
+        assert!(done.said.contains("newest 5000"), "{}", done.said);
+        apply(&dir, &change(GENERAL, STREAM_LINES, Some("800")));
+        assert_eq!((kept(&dir).story(), kept(&dir).streams()), (5000, 800));
+        for refused in ["50", "50000", "lots"] {
+            let done = apply(&dir, &change(GENERAL, STORY_LINES, Some(refused)));
+            assert!(done.said.contains("is not"), "{refused}: {}", done.said);
+        }
+        assert_eq!(kept(&dir).story(), 5000, "kept");
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages, GENERAL, STORY_LINES).expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text("5000".to_owned()), true)
+        );
+        apply(&dir, &change(GENERAL, STORY_LINES, None));
+        assert_eq!(kept(&dir).story(), hydra_ui::story::MAX_STORY);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Lich's symbol beside Hydra's: `;` until chosen, never Hydra's, and
     /// put back to its default.
     #[test]
@@ -1103,25 +2005,42 @@ mod tests {
     #[test]
     fn the_player_logs_choices_are_kept() {
         let dir = scratch("log");
-        apply(&dir, &change(LOG, "room", Some("on")));
-        apply(&dir, &change(LOG, "thoughts", Some("off")));
         apply(&dir, &change(LOG, KEEP, Some("30")));
         apply(&dir, &change(LOG, ARCHIVE, Some("weekly")));
         let log = log_settings(&dir, "GS3:Ashryn");
         assert_eq!(log.keep_days, Some(30));
         assert_eq!(log.archive, Some(Archive::Weekly));
-        let capture = Capture::default().with(&log);
-        assert!(capture.wants("room") && !capture.wants("thoughts") && capture.wants(MAIN));
         assert!(
             apply(&dir, &change(LOG, KEEP, Some("soon")))
                 .said
                 .contains("not a whole")
         );
-        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
-        assert_eq!(
-            row(&pages, LOG, "room").map(|row| &row.value),
-            Some(&Value::On(true))
+        // What is written is no choice: every feed is.
+        assert!(
+            apply(&dir, &change(LOG, "thoughts", Some("off")))
+                .said
+                .contains("no setting thoughts")
         );
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        assert!(row(&pages, LOG, "thoughts").is_none());
+        assert!(row(&pages, LOG, KEEP).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A settings file that still names feeds, as players once chose them,
+    /// is read without them, and its other choices kept.
+    #[test]
+    fn a_file_that_names_feeds_is_read_without_them() {
+        let dir = scratch("log-feeds");
+        let (instance, name) = who("GS3:Ashryn").expect("a roster name");
+        let mut file = settings_store::load(&dir, instance, name).expect("the file");
+        file.set_section(
+            LOG_SECTION,
+            &serde_json::json!({ "feeds": { "thoughts": false, "room": true }, "keep_days": 30 }),
+        )
+        .expect("a section");
+        settings_store::save(&dir, &file).expect("saved");
+        assert_eq!(log_settings(&dir, "GS3:Ashryn").keep_days, Some(30));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1165,7 +2084,20 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("dir");
         std::fs::write(&path, "{").expect("written");
         let pages = pages(&dir, "GS3:Ashryn").expect("pages");
-        assert!(pages.iter().all(|page| page.problem.is_some()));
+        // The pages of the character's file; the Login rewards page is
+        // `rewards.toml`'s, and does not depend on it.
+        assert!(
+            pages
+                .iter()
+                .filter(|page| page.id != REWARDS)
+                .all(|page| page.problem.is_some())
+        );
+        assert!(
+            pages
+                .iter()
+                .find(|page| page.id == REWARDS)
+                .is_some_and(|page| page.problem.is_none())
+        );
         assert!(
             apply(&dir, &change(GENERAL, "symbol", Some("/")))
                 .symbols

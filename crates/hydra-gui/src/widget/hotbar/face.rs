@@ -80,6 +80,32 @@ pub(super) fn icon(
     label
 }
 
+/// `icon` drawn in `place` keeping its shape, grey when it says or `grey`,
+/// at `opacity`, with its border: `false` when its picture is not there to
+/// draw yet, or at all.
+pub(crate) fn paint_icon(
+    painter: &egui::Painter,
+    place: Rect,
+    icon: &Icon,
+    icons: &Icons,
+    (grey, opacity): (bool, f32),
+) -> bool {
+    let Some((texture, uv)) = texture(painter.ctx(), icon, icons, grey) else {
+        return false;
+    };
+    let size = texture.size_vec2() * uv.size();
+    let scale = (place.width() / size.x).min(place.height() / size.y);
+    let drawn = Rect::from_center_size(place.center(), size * scale);
+    painter.image(
+        texture.id(),
+        drawn,
+        uv,
+        Color32::WHITE.gamma_multiply(opacity),
+    );
+    border(painter, drawn, icon, opacity);
+    true
+}
+
 /// The texture `icon` is drawn from, grey when it says or `dim`, and the
 /// part of it that is the icon.
 fn texture(

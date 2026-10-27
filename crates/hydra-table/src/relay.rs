@@ -7,8 +7,11 @@
 //!
 //! Two words, kept apart, so a character named All is never a broadcast.
 //! The line goes on each character as if typed there: its own command line
-//! first (`.to Baelor .highlight list` runs on Baelor's), then the game, a
-//! leading command symbol made that character's own. A
+//! first (`.to Baelor .highlight list` runs on Baelor's), then its Lich while
+//! one runs, for Lich's aliases and hooks, then the game, a leading command
+//! symbol made that character's own. Its Hydra aliases are not expanded on
+//! it, so two characters' aliases cannot pass a line back and forth without
+//! end. A
 //! character is named in full, or by the start of its name when only one
 //! fits; one whose name is on two games is named with its game, `.to
 //! GSF:Baelor look`, and the name alone is refused rather than sent to
@@ -26,7 +29,6 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
 
 use hydra_session::claimant::Claimed;
 use hydra_session::{Notice, NoticeKind, Origin, Outcome, SessionHandle};
@@ -63,9 +65,6 @@ impl Running {
         }
     }
 }
-
-/// How long a relayed line waits for its answer, as a typed one does.
-const DEADLINE: Duration = Duration::from_secs(10);
 
 /// A relay, as typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,7 +217,7 @@ async fn relay_on(told: &SessionHandle, relay: &Relay, running: &[Running]) {
         let (name, target) = (target.label(running), target.handle);
         let line = in_its_symbols(line, from, (target.symbol(), target.lich_symbol()));
         sending.spawn(async move {
-            let outcome = target.send(&line, Origin::Player, DEADLINE).await;
+            let outcome = target.send_as_typed(&line).await;
             (name, outcome)
         });
     }

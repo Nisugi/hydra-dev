@@ -9,9 +9,10 @@
 //! each file kept.
 
 mod button;
-mod icon;
+pub(crate) mod icon;
 mod said;
 
+pub(crate) use button::{Caught, caught, countdown_ui, optional};
 pub(crate) use icon::{Adding, Folder};
 
 use std::collections::BTreeSet;
@@ -35,12 +36,22 @@ pub(crate) enum Asked {
     Remove { name: String, own: bool },
     /// Copy a file into the icons folder: a sheet, named so, or an image.
     CopyIn(Adding),
+    /// Lift a button's command into a macro of this name, in the
+    /// character's own macros file, which the button then names.
+    Lift {
+        /// The macro's name: the button's id.
+        name: String,
+        /// Its chain: the button's command.
+        chain: String,
+    },
 }
 
 /// What the editor is drawn over: the character's bars, each with whether
 /// it is the character's own; the character, and its state now.
 pub(crate) struct View<'a, 'w> {
     pub(crate) bars: Vec<(Bar, bool)>,
+    /// The macros a button may name, by name.
+    pub(crate) macros: Vec<String>,
     /// The character, by name; none while no character is in Hydra.
     pub(crate) character: Option<&'a str>,
     pub(crate) world: Option<&'a World<'w>>,
@@ -189,8 +200,7 @@ impl Editor {
             return asked;
         }
         self.bar_fields(ui, view);
-        ui.separator();
-        ui.label("As it looks now:");
+        crate::form::section(ui, "As it looks now");
         let shown = crate::widget::hotbar::Shown {
             bar: Some(self.draft.clone()),
             ..crate::widget::hotbar::Shown::default()
@@ -204,9 +214,16 @@ impl Editor {
             false,
             egui::Id::new("hotbar-editor-preview"),
         );
-        ui.separator();
-        self.button
-            .show(ui, &mut self.draft, view.world, (&self.names, &view.folder));
+        crate::form::section(ui, "Buttons");
+        if let Some((name, chain)) = self.button.show(
+            ui,
+            &mut self.draft,
+            view.world,
+            (&self.names, &view.folder),
+            &view.macros,
+        ) {
+            asked.push(Asked::Lift { name, chain });
+        }
         ui.separator();
         ui.horizontal(|ui| {
             let changed = self.changed();
@@ -221,7 +238,7 @@ impl Editor {
                 });
             }
             if changed {
-                ui.weak("unsaved changes");
+                crate::form::hint(ui, "unsaved changes");
             }
             if let Some((name, own)) = &self.chosen
                 && ui.button("Remove bar").clicked()
@@ -236,8 +253,26 @@ impl Editor {
             ui.label(notice);
         }
         ui.separator();
-        if let Some(adding) = icon::folder_ui(ui, &view.folder, &mut self.adding) {
+        // The icons folder is shared with the indicators: kept on a page of
+        // its own.
+        ui.horizontal(|ui| {
+            ui.weak("Icon sheets and pictures are kept on the Icons page.");
+            if ui.button("Icons page").clicked() {
+                crate::editors_menu::ask_editor(ui.ctx(), crate::editors_menu::Editor::Icons);
+            }
+        });
+        asked
+    }
+
+    /// The Icons page: the icons folder `folder`, its sheets, a sheet or an
+    /// image copied in, and what the last copy did. What it asked.
+    pub(crate) fn icons(&mut self, ui: &mut egui::Ui, folder: &Folder) -> Vec<Asked> {
+        let mut asked = Vec::new();
+        if let Some(adding) = icon::folder_ui(ui, folder, &mut self.adding) {
             asked.push(Asked::CopyIn(adding));
+        }
+        if let Some(notice) = &self.notice {
+            ui.label(notice);
         }
         asked
     }
@@ -278,12 +313,12 @@ impl Editor {
                     let mut columns = self.draft.columns.unwrap_or(grid.columns);
                     ui.add(
                         egui::DragValue::new(&mut rows)
-                            .range(1..=20)
+                            .range(1..=hydra_ui::hotbar::MOST_ROWS)
                             .suffix(" rows"),
                     );
                     ui.add(
                         egui::DragValue::new(&mut columns)
-                            .range(1..=40)
+                            .range(1..=hydra_ui::hotbar::MOST_COLUMNS)
                             .suffix(" columns"),
                     );
                     if Some(rows) != self.draft.rows.or(Some(grid.rows)) {
@@ -292,7 +327,7 @@ impl Editor {
                     if Some(columns) != self.draft.columns.or(Some(grid.columns)) {
                         self.draft.columns = Some(columns);
                     }
-                    ui.weak("grows rows when its buttons need more slots");
+                    crate::form::hint(ui, "grows rows when its buttons need more slots");
                 });
                 ui.end_row();
                 ui.label("Each button");
@@ -311,7 +346,7 @@ impl Editor {
                         };
                     size(ui, &mut self.draft.button_width, 72, " wide");
                     size(ui, &mut self.draft.button_height, 28, " high");
-                    ui.weak("points, whatever a button shows");
+                    crate::form::hint(ui, "points, whatever a button shows");
                 });
                 ui.end_row();
                 ui.label("Icons");
@@ -328,7 +363,7 @@ impl Editor {
                         self.draft.icon_size = Some(edge);
                     } else {
                         self.draft.icon_size = None;
-                        ui.weak("as big as a button allows, scaled to fit");
+                        crate::form::hint(ui, "as big as a button allows, scaled to fit");
                     }
                 });
                 ui.end_row();

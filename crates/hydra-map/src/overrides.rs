@@ -49,7 +49,7 @@ impl Overrides {
     /// The file cannot be written.
     pub fn save(&self, data: &Path) -> Result<(), String> {
         let text = serde_json::to_string_pretty(self).map_err(|why| why.to_string())?;
-        std::fs::write(data.join(FILE), text).map_err(|why| why.to_string())
+        written(&data.join(FILE), text.as_bytes()).map_err(|why| why.to_string())
     }
 
     /// Whether anything is corrected.
@@ -112,9 +112,24 @@ impl Overrides {
             .collect();
         let path = data.join(EXPORT);
         let text = serde_json::to_string_pretty(&rooms).map_err(|why| why.to_string())?;
-        std::fs::write(&path, text).map_err(|why| why.to_string())?;
+        written(&path, text.as_bytes()).map_err(|why| why.to_string())?;
         Ok(path)
     }
+}
+
+/// `bytes` written to `path` whole: to a file beside it, synced, then
+/// renamed over it, so a crash part way leaves the corrections as they
+/// were, never half of them.
+fn written(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut file = std::fs::File::create(&temp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&temp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temp);
+    })
 }
 
 /// One correction as exported: the room by its numbers and title, and the

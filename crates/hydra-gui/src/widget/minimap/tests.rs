@@ -79,12 +79,19 @@ fn town() -> MapScene {
         }],
         min: (0, 0),
         max: (30, 4),
+        by_id: hydra_map::ById::default(),
     }
 }
 
-fn drawn(view: MinimapView) -> Harness<'static, ()> {
+pub(crate) fn drawn(view: MinimapView) -> Harness<'static, ()> {
+    drawn_at(view, 1.0)
+}
+
+/// [`drawn`], each point `pixels_per_point` pixels.
+pub(crate) fn drawn_at(view: MinimapView, pixels_per_point: f32) -> Harness<'static, ()> {
     Harness::builder()
         .with_size((260.0, 200.0))
+        .with_pixels_per_point(pixels_per_point)
         .build_ui(move |ui| {
             minimap(ui, Some(&view), Id::new("minimap"), true, still());
         })
@@ -100,7 +107,7 @@ fn still() -> MinimapLook {
 }
 
 /// You in the town at `room`.
-fn here(room: u32) -> MinimapView {
+pub(crate) fn here(room: u32) -> MinimapView {
     MinimapView::Here {
         scene: Arc::new(town()),
         room,

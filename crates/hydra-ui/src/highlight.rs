@@ -14,9 +14,9 @@
 //! [categories]
 //! "Wrayth ignores" = false
 //!
-//! [highlight."Nisugi"]
+//! [highlight."Friends"]
 //! category = "Friends"
-//! text = "Nisugi"
+//! text = "Nisugi | Ashryn"   # words; `|` between several
 //! color = "#ecc013"
 //! background = "#311c1c"
 //! case_sensitive = true
@@ -29,6 +29,14 @@
 //! characters = ["GS3:Ashryn"]   # whose; none, everyone's
 //! ```
 //!
+//! # Moving a line
+//!
+//! A line is sent to another stream by the stream rules
+//! (`hydra_session::stream_rules`), never by a highlight. A highlight's
+//! `redirect`, from a file written before or an import, is made a stream
+//! rule when Hydra reads the file ([`HighlightFile::redirects`]) and taken
+//! off the highlight.
+//!
 //! # Where it is applied
 //!
 //! Once, as each line of the game's is finished in a character's story
@@ -39,9 +47,11 @@ mod edit;
 mod file;
 mod matcher;
 pub mod sound;
+mod vellum;
 mod wrayth;
 
 pub use edit::change;
 pub use file::{FILE, HighlightFile, Mark, Rule, Say};
-pub use matcher::{Fired, Matcher, Response, Timing};
+pub use matcher::{Compiled, Fired, Matcher, Response, Timing, caught};
+pub use vellum::{FromVellum, VellumFile, import_vellum};
 pub use wrayth::{Imported, import_wrayth};

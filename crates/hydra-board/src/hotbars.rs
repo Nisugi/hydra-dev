@@ -5,10 +5,20 @@ use std::path::{Path, PathBuf};
 
 use hydra_ui::condition::World;
 use hydra_ui::hotbar::{Bar, FILE, HotbarFile};
+use hydra_ui::macros::{MacroFile, Runs};
 
 /// What `.hotbar` says when it is not given a bar and a button.
 pub const HELP: &str = "hotbar <bar> <button>: press a hotbar's button, by its id or its \
                         nickname: it sends what a click would.";
+
+/// Whether `rest`, after `macro`, names a macro to run, rather than one of
+/// the words the command line answers itself (`hydra-table`'s `.macro`).
+#[must_use]
+pub fn is_macro_run(rest: &str) -> bool {
+    let first = rest.split_whitespace().next().unwrap_or_default();
+    !first.is_empty()
+        && !["help", "list", "show", "alias"].contains(&first.to_ascii_lowercase().as_str())
+}
 
 /// The file of the character `name` on `instance`, beside its layout.
 #[must_use]
@@ -22,13 +32,28 @@ pub fn character_path(layouts: &Path, instance: Option<&str>, name: &str) -> Pat
 /// # Errors
 ///
 /// No such bar or button, or a button that sends nothing.
-pub fn press(file: &HotbarFile, bar: &str, key: &str, world: &World<'_>) -> Result<String, String> {
+pub fn press(
+    file: &HotbarFile,
+    (macros, runs): (&MacroFile, &mut Runs),
+    bar: &str,
+    key: &str,
+    world: &World<'_>,
+) -> Result<String, String> {
     let found: &Bar = file
         .bar(bar)
         .ok_or_else(|| format!("There is no hotbar {bar}."))?;
     let button = found
         .button(key)
         .ok_or_else(|| format!("The hotbar {} has no button {key}.", found.name))?;
+    // A button that names a macro runs the macro: its chain, its states.
+    if let Some(name) = button
+        .macro_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        return crate::macros::macro_chain(macros, name, world, (runs, std::time::Instant::now()));
+    }
     let command = button.look(world).command;
     if command.trim().is_empty() {
         return Err(format!("The button {} sends nothing.", button.id));
@@ -156,11 +181,12 @@ fn edit_bars(
 /// another.
 pub fn hotbar_command(
     file: &HotbarFile,
+    macros: (&MacroFile, &mut Runs),
     (bar, key): (&str, &str),
     world: &World<'_>,
     symbol: char,
 ) -> Result<String, String> {
-    let command = press(file, bar, key, world)?;
+    let command = press(file, macros, bar, key, world)?;
     if presses_another(&command, symbol) {
         return Err("Not sent: a hotbar button never presses another.".to_owned());
     }
@@ -169,7 +195,8 @@ pub fn hotbar_command(
 
 /// Whether `command` is `.hotbar …`, `symbol` being the character's command
 /// symbol: a button that would press a hotbar.
-fn presses_another(command: &str, symbol: char) -> bool {
+#[must_use]
+pub fn presses_another(command: &str, symbol: char) -> bool {
     command
         .trim()
         .strip_prefix(symbol)

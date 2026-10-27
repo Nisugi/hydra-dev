@@ -42,6 +42,12 @@ use crate::state::lines::{Chunk, ChunkLine};
 /// Bank note nouns.
 pub const NOTE_NOUNS: [&str; 3] = ["note", "scrip", "chit"];
 
+/// The town a bank serves, for the banks whose name does not say it.
+pub const TOWN_OF_BANK: [(&str, &str); 1] = [("First Elanith Secured Bank", "Wehnimer's Landing")];
+
+/// Words of a bank's name that name no town.
+const BANK_WORDS: [&str; 5] = ["bank", "of", "the", "secured", "first"];
+
 /// One town's balance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BankBalance {
@@ -185,8 +191,11 @@ impl Account {
 
     /// The bank serving a town, by the room's location.
     ///
-    /// Two passes: an exact prefix first, then a looser containment either
-    /// way. An empty location matches nothing.
+    /// Three passes: an exact prefix first, then a looser containment
+    /// either way, then the town's own word in the location (`Solhaven` of
+    /// `the free port of Solhaven`, for `Vornavis Bank of Solhaven`). A bank
+    /// whose name says no town is known by [`TOWN_OF_BANK`]. An empty
+    /// location matches nothing.
     #[must_use]
     pub fn local(&self, location: &str) -> Option<&BankBalance> {
         let location = location.trim();
@@ -207,6 +216,22 @@ impl Account {
                 self.balances.iter().find(|b| {
                     let town = town_of(&b.bank);
                     location.contains(town) || town.contains(location)
+                })
+            })
+            .or_else(|| {
+                let lower = location.to_lowercase();
+                self.balances.iter().find(|b| {
+                    let town = TOWN_OF_BANK
+                        .iter()
+                        .find_map(|(bank, town)| (*bank == b.bank).then_some(*town));
+                    match town {
+                        Some(town) => lower.contains(&town.to_lowercase()),
+                        None => b
+                            .bank
+                            .split_whitespace()
+                            .filter(|word| !BANK_WORDS.contains(&word.to_lowercase().as_str()))
+                            .any(|word| lower.contains(&word.to_lowercase())),
+                    }
                 })
             })
     }

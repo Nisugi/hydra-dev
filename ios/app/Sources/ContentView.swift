@@ -8,7 +8,9 @@ final class Model: ObservableObject {
         case list
         /// Hydra starting on this phone.
         case starting
-        case page(HydraStore.Saved)
+        /// A connection's page; with a character to open, a push tapped,
+        /// and which tap it was.
+        case page(HydraStore.Saved, opening: String? = nil, tap: Int = 0)
     }
 
     @Published private(set) var shown: Shown = .list
@@ -16,11 +18,28 @@ final class Model: ObservableObject {
     @Published var trouble: String?
     @Published private(set) var saved: [HydraStore.Saved] = HydraStore.list()
     let browser = HydraBrowser()
+    /// Pushes tapped so far: each opens its character, though the page
+    /// may already show the address the last one did.
+    private var taps = 0
 
     /// Show `hydra`'s page.
     func open(_ hydra: HydraStore.Saved) {
         guard hydra.pageURL != nil else { return }
         shown = .page(hydra)
+        // Asked once a connection is in use, not at the first start.
+        Push.ask()
+    }
+
+    /// A push tapped: its desktop's page, opening its character; the list
+    /// when the desktop is not one saved here.
+    func openPushed(_ opened: [String: String]) {
+        guard let desktop = opened["desktop"], let hydra = Push.saved(for: desktop) else {
+            showList()
+            return
+        }
+        let character = "\(opened["game"] ?? ""):\(opened["character"] ?? "")"
+        taps += 1
+        shown = .page(hydra, opening: character, tap: taps)
     }
 
     /// Keep `hydra`, and show its page.
@@ -87,15 +106,19 @@ struct ContentView: View {
             case .starting:
                 ProgressView("Starting Hydra…")
                     .tint(PickerView.accent)
-            case let .page(hydra):
-                if let url = hydra.pageURL {
+            case let .page(hydra, opening, tap):
+                if let url = hydra.pageURL(opening: opening, tap: tap) {
                     WebViewContainer(url: url, host: hydra.host, onAppLink: { model.appLink($0) })
                         .ignoresSafeArea()
                 }
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { stayAwake() }
+        .onAppear {
+            stayAwake()
+            takePushed()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Push.opened)) { _ in takePushed() }
         .onChange(of: model.shown) { _ in stayAwake() }
         .onChange(of: keepScreenOn) { _ in stayAwake() }
         .alert(
@@ -106,6 +129,13 @@ struct ContentView: View {
         } message: {
             Text(model.trouble ?? "")
         }
+    }
+
+    /// A push tapped, taken once: its character opened.
+    private func takePushed() {
+        guard let opened = Push.pending else { return }
+        Push.pending = nil
+        model.openPushed(opened)
     }
 
     /// The screen kept on while a page shows and the setting says so; left

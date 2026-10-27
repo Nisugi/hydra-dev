@@ -1,0 +1,34 @@
+[package]
+name = "hydra-update"
+description = "Hydra updating itself: a newer release found, fetched, its signature checked, and put in place"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The checksums' signature, checked against the release key. No
+# dependencies of its own.
+minisign-verify = "0.3"
+# Release versions compared, betas below their release:
+# 0.1.0-beta.1 < 0.1.0-beta.2 < 0.1.0.
+semver = "1"
+# The releases, as GitHub's API lists them.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# A release file's hash, against the signed checksums.
+sha2 = "0.11"
+# The Windows release is a zip around hydra.exe, deflated; the deflate the
+# rest of the tree already builds.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# The listing and the files, over the client and TLS stack the rest of
+# Hydra uses (`hydra-net` says why these features).
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
+# The file checked, unpacked and written off the async threads.
+tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+# A key of the tests' own, signing checksums as the release job does.
+minisign = "0.10"
+
+[lints]
+workspace = true

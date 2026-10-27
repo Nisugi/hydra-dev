@@ -201,7 +201,7 @@ attack	relentless_assault		199		group=maneuver	You assault (?<target>.+?) with a
 attack	sonic_disruption		200		group=maneuver	(?<target>.+?) reels under the force of the sonic vibrations!
 attack	hamstring		201		group=maneuver	You lunge forward and try to hamstring (?<target>.+?) with your .+?!
 attack	tremors		202		group=maneuver	As (?:you|(?<attacker>.+?)) stomps? (?:your|his|her|its) foot sharply, the (?:ground|floor) shakes wildly!
-attack	tremors		203		group=maneuver	(?<attacker>.+?) slams a gigantic foot down, sending tremors rippling outward
+attack	tremors		203		group=maneuver	The ground begins to shake violently, making it hard to stand\.
 attack	cripple		204		group=weapon	You reverse your grip on your .+? and dart toward (?<target>.+?) at an angle!
 attack	flurry		205		group=weapon	Flowing with deadly grace, you smoothly reverse the direction of your blades? and slash again!
 attack	flurry		206		group=weapon	With fluid motion, you guide your .+?, \w+ing toward (?<target>.+?) at the apex of (?:their|its) deadly arc!
@@ -367,6 +367,15 @@ attack_class	howl	room_targeted	3
 attack_class	trumpet	room_targeted	4			
 attack_class	shrapnel_spray	room_targeted	5			
 attack_class	rift_tentacles	room_targeted	6			
+attack_class	fear	room_targeted	7			
+attack_class	tremors	room_targeted	8			
+attack_class	wing_thunder	room_targeted	9			
+attack_class	cold_wave	room_targeted	10			
+attack_class	dive	room_targeted	11			
+attack_class	prismatic_spray	room_targeted	12			
+attack_class	sigil	room_targeted	13			
+attack_class	area_cast	room_targeted	14			
+attack_class	hidden_fire	anothers	15			
 coup_kill	neck		1			You stiffen your fingers and drive them into .+? neck, tearing out a handful of dripping trachea!
 ambush_prefix	ambush		1			\AYou leap from hiding to (?:attack|strike)!
 ambush_prefix	ambush		2			\AYou quickly leap from hiding to deliver your attack!
@@ -375,3 +384,23 @@ ambush_prefix	waylay		4			\AYou step out of hiding to waylay
 ambush_prefix	ambush		5			\A(?<attacker>.+?) leaps from hiding to (?:attack|strike)!
 reaction_prefix	reverse_strike		1			\ASpotting an opening in .+? defenses, you quickly reverse the direction of your .+? and strike from a different angle!
 redirect_prefix	guardian		1			\A(?:Gritting (?:her|his|its) teeth with determination, )?(?<interceptor>.+?) raises (?:her|his|its) \S+ and throws (?:herself|himself|itself) between you and the (?<intended>[^!]+?) to intercept your attack!
+attack	fear		363		group=third_person	The horrific nature of (?<attacker>.+?) startles you
+attack	cast		364		group=third_person_spell	(?<attacker>.+?) completes (?:his|her|its) silent incantation and, without so much as a glance, flicks a finger at (?<target>[^!]+)!
+attack	shield_bash		365		group=third_person	(?<attacker>.+?) launches a quick bash with (?:his|her|its) .+? at (?<target>[^!]+)!
+attack	shield_push		366		group=third_person	(?<attacker>.+?) dips (?:his|her|its) shoulder and rushes towards (?<target>[^!]+)!
+attack	grab		367		group=third_person	Stooping down from (?:his|her|its) vast height, (?<attacker>.+?) reaches toward you with a gigantic fist!
+attack	attack		368		group=third_person	(?:[^,]+, )?(?<attacker>.+?) lashes out at (?<target>you|.+?) with (?:his|her|its) (?<weapon>[^!]+)!
+attack	despair		369		group=maneuver	(?<attacker>.+?) locks eyes with (?<target>you|.+?), and a wave of crushing sorrow and despair washes over
+attack	disarm		370		group=maneuver	(?<attacker>.+?) chooses an opening, and attempts to disarm (?<target>you|.+?) barehanded!
+attack	dive		371		group=maneuver	(?<attacker>.+?) hurtles down from on high, hooves outstretched!
+attack	wing_thunder		372		group=maneuver	(?<attacker>.+?) spreads (?:his|her|its) wings wide and beats them together in a powerful crash of thunder
+attack	prismatic_spray		373		group=maneuver	(?<attacker>.+?) spreads (?:his|her|its) wings wide to their fullest, glorious span\.
+attack	sigil		374		group=maneuver	(?<attacker>.+?)'s eyes roll up into (?:his|her|its) head, showing only their milky whites
+attack	charge		375		group=maneuver	(?<attacker>.+?) scrapes the ground with one forehoof before lowering (?:his|her|its) huge head\.  .+? barrels into a mighty charge, hooves pounding across the ground as (?:he|she|it) races toward (?<target>[^.]+)\.
+attack	energy_whip		376		group=maneuver	(?<attacker>.+?) impatiently shakes out (?:his|her|its) arm, a crackling whip of multicolored energy forming in .+? waiting hand\.  Snarling, (?:he|she|it) lashes it toward (?<target>[^!]+)!
+attack	cold_wave		377		group=maneuver	Intense light begins to bleed from within (?<attacker>.+?), shimmering blue and unsavory scarlet
+attack	cast		378		group=third_person_spell	(?<attacker>.+?) raises a glowing palm toward (?<target>[^!]+)!
+attack	cast		379		group=third_person_spell	(?<attacker>.+?) brings (?:his|her|its) fists together in a martial gesture toward (?<target>[^!]+)!
+attack	area_cast		380		group=third_person_spell	(?<attacker>.+?) turns both palms skyward, the glow about (?:him|her|it) almost blinding!
+attack	area_cast		381		group=third_person_spell	(?<attacker>.+?) releases an ululating note!
+attack	hidden_fire		382		group=third_person	An? .+? arrow flies out of the shadows toward (?<target>[^!]+)!

@@ -68,6 +68,13 @@ pub struct CombatTracker {
     pub(super) held_pre_flares: Vec<FlareEvent>,
     /// The open single-target multi-round attack.
     pub(super) active_assault: Option<ActiveAssault>,
+    /// The volley under way: how many hails have fallen since it was
+    /// loosed, which is the round its arrows are in. `None` between
+    /// volleys.
+    pub(super) volley_round: Option<u8>,
+    /// The last creature stomp: when, and who. Every shake of the ground
+    /// within its tremor is that creature's warding roll on the room.
+    pub(super) tremors: Option<(u32, Actor)>,
     /// The crit tables, when the session has provided them.
     crit: Option<Arc<CritTables>>,
     /// Facts not yet drained by a consumer, oldest first.
@@ -86,6 +93,8 @@ impl std::fmt::Debug for CombatTracker {
             .field("held_cast", &self.held_cast)
             .field("held_pre_flares", &self.held_pre_flares)
             .field("active_assault", &self.active_assault)
+            .field("volley_round", &self.volley_round)
+            .field("tremors", &self.tremors)
             .field("crit_tables", &self.crit.is_some())
             .field("pending", &self.pending.len())
             .field("dropped", &self.dropped)
@@ -207,5 +216,7 @@ impl CombatTracker {
         self.held_cast = None;
         self.held_pre_flares.clear();
         self.active_assault = None;
+        self.volley_round = None;
+        self.tremors = None;
     }
 }

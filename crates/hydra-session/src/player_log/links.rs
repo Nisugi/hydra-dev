@@ -28,7 +28,9 @@ pub const MARK: char = '\u{1f}';
 pub struct LogLink {
     /// Where it starts and ends in the line's text, in bytes.
     pub from: usize,
+    /// The byte after its last, in the line's text.
     pub to: usize,
+    /// What a click on it does.
     #[serde(flatten)]
     pub does: Does,
 }
@@ -39,15 +41,25 @@ pub struct LogLink {
 pub enum Does {
     /// A game object: its menu asked for, or the command `coord` names.
     Object {
+        /// The game's id for the object.
         exist: String,
+        /// The object's noun.
         noun: String,
+        /// The link's `coord`, a key into the game's command dictionary,
+        /// when the link carries one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         coord: Option<String>,
     },
     /// A command sent.
-    Command { command: String },
+    Command {
+        /// The command, as the game sends it.
+        command: String,
+    },
     /// A web address opened.
-    Url { href: String },
+    Url {
+        /// The address.
+        href: String,
+    },
 }
 
 impl Does {

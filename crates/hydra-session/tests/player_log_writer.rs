@@ -407,3 +407,27 @@ async fn a_line_waits_in_memory_until_the_timer() {
     drop(log);
     task.await.expect("the writer ends");
 }
+
+/// A log closed as its session ends: its writer writes what was queued and
+/// ends, though a clone of the log is still held -- a window, a page, a
+/// task -- so Hydra is not held up waiting for it as it exits.
+#[tokio::test]
+async fn a_closed_log_s_writer_ends_though_a_clone_is_still_held() {
+    let dir = temp_dir("closed");
+    let (log, sink) = PlayerLog::new();
+    let held = log.clone();
+    let writer = tokio::spawn(PlayerWriter::new(&dir, "Nisugi").run_reporting(sink));
+    log.record(line("main", "You see a rock."));
+    log.notice("The session has ended.");
+    log.close();
+    let lost = tokio::time::timeout(std::time::Duration::from_secs(5), writer)
+        .await
+        .expect("ended, though a clone is held")
+        .expect("ran");
+    assert_eq!(lost, 0);
+    let (_, text) = only_file(&dir, "Nisugi").expect("read the log");
+    assert!(text.contains("You see a rock."), "{text}");
+    assert!(text.contains("The session has ended."), "{text}");
+    drop(held);
+    let _ = fs::remove_dir_all(&dir);
+}

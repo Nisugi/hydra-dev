@@ -24,7 +24,6 @@ use winit::keyboard::KeyCode;
 
 use super::App;
 use crate::PlayWindow as _;
-use crate::keys::binding::Step;
 use crate::keys::page::{KeyChange, Place};
 use crate::keys::{self, Action, EguiKeys, KeyFile, Macro, Whose};
 use crate::play::{Asked, Play};
@@ -185,6 +184,21 @@ impl App {
         self.catch_again = true;
     }
 
+    /// The character's keys file at `path` read now, when it has not been
+    /// read yet: an import writes into a character whose window is not
+    /// open. A read off the window's thread that comes after replaces it
+    /// as [`Self::load_mine`] says.
+    pub(super) fn mine_now(&mut self, path: &Path) {
+        if path == self.keys_file || self.key_texts.contains_key(path) {
+            return;
+        }
+        let text = std::fs::read_to_string(path).ok();
+        let mine = KeyFile::read(text.as_deref().unwrap_or_default(), Whose::Character);
+        self.mine.insert(path.to_owned(), mine);
+        self.key_texts.insert(path.to_owned(), text);
+        self.catch_again = true;
+    }
+
     /// The text Hydra holds of the keys file at `path`, nothing for none;
     /// a character's asked for when it has not been.
     ///
@@ -270,24 +284,14 @@ impl App {
         }
     }
 
-    /// `made`, a send macro, on `seat` from `now`: its commands before any
-    /// wait sent at once, the rest kept until their waits are over.
-    pub(super) fn send_macro(&mut self, seat: &Seat, made: &Macro, now: Instant) {
+    /// `made`, a send macro, on `seat`: its chain run by the session, which
+    /// sleeps its waits, waits out its `rt` and `ct` on the clock, and
+    /// carries out its behaviours.
+    pub(super) fn send_macro(seat: &Seat, made: &Macro) {
         let Ok(steps) = made.steps() else {
             return;
         };
-        let mut at = now;
-        for step in steps {
-            match step {
-                Step::Wait(wait) => at += wait,
-                Step::Line(line) if at <= now => seat.send(&line),
-                Step::Line(line) => self.later.push(Later {
-                    at,
-                    session: seat.id,
-                    line,
-                }),
-            }
-        }
+        seat.run_steps(steps);
     }
 
     /// The kept commands whose wait is over by `now`, sent in the order
@@ -308,9 +312,9 @@ impl App {
             .min()
     }
 
-    /// Whether the Keys page is waiting for a key to be pressed.
+    /// Whether the Keybinds page is waiting for a key to be pressed.
     fn page_waiting(&self) -> bool {
-        self.settings.waiting_for_key()
+        self.editors.waiting_for_key()
     }
 
     /// Tell the fork which keys to catch, when that has changed: the Keys

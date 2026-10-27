@@ -99,6 +99,9 @@ fn slice_table(slice: &Slice) -> InlineTable {
     if let Some(fire) = &slice.fire_type {
         table.insert("fire_type", Value::from(fire.as_str()));
     }
+    if let Some(start) = slice.start {
+        table.insert("start", Value::from(f64::from(start)));
+    }
     if !slice.slices.is_empty() {
         let mut inner = Array::new();
         for child in &slice.slices {
@@ -131,10 +134,42 @@ pub(crate) enum Tuned {
 /// # Errors
 ///
 /// Why it cannot be made.
+#[cfg(test)]
 pub(crate) fn changed(old: &str, change: &ControllerChange) -> Result<(String, String), String> {
+    changed_over(old, None, change)
+}
+
+/// [`changed`], `old` being a character's own file over everyone's,
+/// `beneath`. A table the change touches that the character's file does
+/// not have yet is taken whole from beneath first: the page showed
+/// everyone's values, and a character's table replaces everyone's whole
+/// (`Binds::of`), so one key written alone would reset the rest.
+///
+/// # Errors
+///
+/// Why it cannot be made.
+pub(crate) fn changed_over(
+    old: &str,
+    beneath: Option<&str>,
+    change: &ControllerChange,
+) -> Result<(String, String), String> {
     let mut document: DocumentMut = old
         .parse()
         .map_err(|why| format!("Nothing was changed while the file does not read: {why}"))?;
+    let table_touched = match change {
+        ControllerChange::Tune { .. } => Some("controller_tuning"),
+        ControllerChange::RumbleOn(_)
+        | ControllerChange::Moment { .. }
+        | ControllerChange::Pattern { .. } => Some("controller_rumble"),
+        _ => None,
+    };
+    if let (Some(key), Some(beneath)) = (table_touched, beneath)
+        && !document.contains_key(key)
+        && let Ok(beneath) = beneath.parse::<DocumentMut>()
+        && let Some(table) = beneath.get(key)
+    {
+        document.insert(key, table.clone());
+    }
     let done = make(&mut document, change)?;
     let text = document.to_string();
     let (_, problems) = ControllerFile::read(&text);
@@ -458,6 +493,57 @@ command = "look"
         assert_eq!(ControllerFile::read(&text).0.overlay, Some(Vec::new()));
     }
 
+    /// A character's own file with no tuning or rumble of its own: a change
+    /// to one key takes the table from everyone's file first, so the rest
+    /// of what the page showed stays as it was for that character.
+    #[test]
+    fn a_characters_change_keeps_the_table_it_was_shown() {
+        let every = "[controller_tuning]\ndeadzone = 20\nfire_mode = \"edge\"\n\n\
+                     [controller_rumble]\nenabled = true\ndeath = \"knock\"\n";
+        let own = "[controller]\nsouth = { macro_text = \"look\\r\" }\n";
+        let (text, _) = changed_over(
+            own,
+            Some(every),
+            &ControllerChange::Tune {
+                key: "deadzone".into(),
+                to: Tuned::Number(40),
+            },
+        )
+        .expect("changed");
+        let (file, problems) = ControllerFile::read(&text);
+        assert!(problems.is_empty(), "{problems:?}");
+        let tuning = file.tuning.expect("tuning");
+        assert_eq!(tuning.deadzone, 40);
+        assert_eq!(
+            tuning.fire_mode,
+            super::super::wheel::FireMode::Edge,
+            "everyone's, kept"
+        );
+        let (text, _) =
+            changed_over(&text, Some(every), &ControllerChange::RumbleOn(false)).expect("changed");
+        let rumble = ControllerFile::read(&text).0.rumble.expect("rumble");
+        assert!(!rumble.enabled);
+        assert_eq!(rumble.death, "knock", "everyone's, kept");
+        // A table the character has already is its own, untouched beneath.
+        let (text, _) = changed_over(
+            &text,
+            Some("[controller_tuning]\ndeadzone = 5\n"),
+            &ControllerChange::Tune {
+                key: "deadzone".into(),
+                to: Tuned::Number(41),
+            },
+        )
+        .expect("changed");
+        assert_eq!(
+            ControllerFile::read(&text)
+                .0
+                .tuning
+                .expect("tuning")
+                .deadzone,
+            41
+        );
+    }
+
     /// A file that does not read is not changed.
     #[test]
     fn a_file_that_does_not_read_is_left() {
@@ -535,5 +621,24 @@ command = "look"
         let (file, _) = ControllerFile::read(&text);
         assert!(file.wheels.level("combat", &[]).is_none());
         assert!(!file.wheels.meta.contains_key("combat"));
+    }
+
+    /// A folder's own turn is written with it, and read back as it was.
+    #[test]
+    fn a_folders_turn_is_written_and_read_back() {
+        let folder = Slice {
+            label: "spells".to_owned(),
+            start: Some(30.0),
+            slices: vec![Slice {
+                label: "look".to_owned(),
+                command: "look".to_owned(),
+                ..Slice::default()
+            }],
+            ..Slice::default()
+        };
+        let written = format!("folder = {}", slice_table(&folder));
+        let read: std::collections::BTreeMap<String, Slice> =
+            toml::from_str(&written).expect("reads");
+        assert_eq!(read["folder"], folder, "{written}");
     }
 }

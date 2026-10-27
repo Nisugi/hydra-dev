@@ -175,8 +175,12 @@ pub enum Happening {
 
 /// The file name of a run: `survey-<character>-<stamp>.jsonl`.
 #[must_use]
-pub fn file_name(character: &str, stamp: &str) -> String {
-    format!("survey-{}-{stamp}.jsonl", character.to_lowercase())
+pub fn file_name(server: &str, character: &str, stamp: &str) -> String {
+    format!(
+        "survey-{}-{}-{stamp}.jsonl",
+        server.to_lowercase(),
+        character.to_lowercase()
+    )
 }
 
 /// A stamp for a run starting now: `YYYYMMDD-HHMMSS`.
@@ -200,27 +204,34 @@ pub fn time_now() -> String {
     jiff::Timestamp::now().to_string()
 }
 
-/// The newest run file of `character` in `dir`, if any.
+/// The newest run file of `character` on `server` in `dir`, if any: one
+/// named for both, or one named for the character alone, as runs were
+/// named before the game was in the name. The newest is by the stamp,
+/// which ends either name.
 #[must_use]
-pub fn newest(dir: &Path, character: &str) -> Option<PathBuf> {
-    let prefix = format!("survey-{}-", character.to_lowercase());
-    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+pub fn newest(dir: &Path, server: &str, character: &str) -> Option<PathBuf> {
+    let character = character.to_lowercase();
+    let prefixes = [
+        format!("survey-{}-{character}-", server.to_lowercase()),
+        format!("survey-{character}-"),
+    ];
+    let stamp_of = |path: &Path| -> Option<String> {
+        let name = path.file_name()?.to_str()?;
+        let stem = name.strip_suffix(".jsonl")?;
+        prefixes
+            .iter()
+            .find_map(|prefix| stem.strip_prefix(prefix.as_str()))
+            .filter(|stamp| stamp.len() == 15)
+            .map(str::to_owned)
+    };
+    let mut found: Vec<(String, PathBuf)> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| {
-                    name.starts_with(&prefix)
-                        && std::path::Path::new(name)
-                            .extension()
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
-                })
-        })
+        .filter_map(|path| stamp_of(&path).map(|stamp| (stamp, path)))
         .collect();
     found.sort();
-    found.pop()
+    found.pop().map(|(_, path)| path)
 }
 
 /// The records of a run file, in order. A line that does not parse is
@@ -259,11 +270,20 @@ impl Log {
         server: String,
         character: String,
     ) -> Result<Self, String> {
-        let file = OpenOptions::new()
+        // A file cut off mid-record ends without a newline: the next record
+        // would join the fragment and be lost with it.
+        let ends_open = std::fs::read(&path)
+            .ok()
+            .is_some_and(|bytes| bytes.last().is_some_and(|&last| last != b'\n'));
+        let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&path)
             .map_err(|why| format!("{}: {why}", path.display()))?;
+        if ends_open {
+            file.write_all(b"\n")
+                .map_err(|why| format!("{}: {why}", path.display()))?;
+        }
         Ok(Self {
             file,
             path,
@@ -319,7 +339,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hydra-survey-log-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("made");
-        let path = dir.join(file_name("Nisugi", "20261008-120000"));
+        let path = dir.join(file_name("GST", "Nisugi", "20261008-120000"));
         let mut log = Log::open(
             path.clone(),
             "20261008-120000".to_owned(),
@@ -379,7 +399,39 @@ mod tests {
         let text = std::fs::read_to_string(&path).expect("text");
         assert!(text.contains("\"kind\":\"edge\""), "{text}");
         assert!(text.contains("\"char\":\"Nisugi\""), "{text}");
-        assert_eq!(newest(&dir, "nisugi"), Some(path));
+        assert_eq!(newest(&dir, "GST", "nisugi"), Some(path.clone()));
+        // An older run, named for the character alone, is found too; the
+        // newest of either naming is by its stamp.
+        let older = dir.join("survey-nisugi-20261001-090000.jsonl");
+        std::fs::write(&older, "").expect("older");
+        assert_eq!(newest(&dir, "GST", "nisugi"), Some(path.clone()));
+        let newer = dir.join("survey-nisugi-20261009-090000.jsonl");
+        std::fs::write(&newer, "").expect("newer");
+        assert_eq!(newest(&dir, "GST", "Nisugi"), Some(newer.clone()));
+        // Another game's run, named for its game, is not this game's; one
+        // named for the character alone is anyone's, as runs once were.
+        let other = dir.join("survey-gs3-nisugi-20261010-090000.jsonl");
+        std::fs::write(&other, "").expect("other");
+        assert_eq!(newest(&dir, "GST", "nisugi"), Some(newer));
+        assert_eq!(newest(&dir, "GS3", "nisugi"), Some(other));
+
+        // Opened again after the cut, the next record starts on a line of
+        // its own, so it is read back.
+        let mut log = Log::open(
+            path.clone(),
+            "20261008-120000".to_owned(),
+            "GST".to_owned(),
+            "Nisugi".to_owned(),
+        )
+        .expect("opened again");
+        log.write(Body::Event(EventRecord {
+            sid: "s3".to_owned(),
+            what: Happening::Stopped,
+        }))
+        .expect("written");
+        drop(log);
+        let records = read(&path).expect("read");
+        assert_eq!(records.len(), 5, "{records:#?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

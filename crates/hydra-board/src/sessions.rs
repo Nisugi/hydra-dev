@@ -24,6 +24,10 @@
 //! player with no character to tell it to -- a file that would not write,
 //! highlights that cannot be used -- is said here ([`Sessions::tell`]),
 //! and every hub shows what it has not shown yet.
+//!
+//! And where an update of Hydra is ([`Update`]): the binary looks for one
+//! and fetches it, the hub and the tray say where it is, and either asks
+//! for it to be fetched ([`Sessions::fetch_update`]).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -56,6 +60,8 @@ pub struct Sessions {
     board: Arc<Mutex<Board>>,
     wake: Wake,
     highlights: Highlights,
+    /// The stream rules every character's session sorts its lines by.
+    stream_rules: hydra_session::stream_rules::StreamRules,
     /// The shared streams merged across every character, for the hub's
     /// Chat card: each seat's feed offers what it hears.
     merged: Merged,
@@ -66,6 +72,8 @@ pub struct Sessions {
     closing: watch::Sender<bool>,
     /// Hydra's own settings, one for every front end.
     own: Arc<Mutex<Own>>,
+    /// The hub or the tray asked for the update out to be fetched.
+    update_asked: Arc<tokio::sync::Notify>,
 }
 
 impl Default for Sessions {
@@ -104,6 +112,31 @@ pub enum WebAt {
     Failed(String),
 }
 
+/// A newer release of Hydra, and how far it has come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Update {
+    /// Its version.
+    pub version: String,
+    /// Its page on the releases site, where its notes are.
+    pub page: String,
+    /// How far it has come.
+    pub fetch: Fetch,
+}
+
+/// How far an update has come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fetch {
+    /// Out, not fetched.
+    Out,
+    /// Being fetched: the bytes so far, and how many there are.
+    Fetching(u64, u64),
+    /// Fetched, checked and in place: Hydra is this release from its next
+    /// start.
+    Ready,
+    /// Fetching it failed, and why; it may be asked for again.
+    Failed(String),
+}
+
 #[derive(Default)]
 struct Board {
     seats: Vec<Arc<Seat>>,
@@ -134,6 +167,8 @@ struct Board {
     /// The characters terminals asked to start or show, each by the name
     /// asked with, and when.
     awaited: Vec<(String, Instant)>,
+    /// A newer release, once one is found.
+    update: Option<Update>,
 }
 
 /// What the hub draws from, this frame: the web page's hub too.
@@ -155,6 +190,8 @@ pub struct Glance {
     pub settings: Option<(String, Vec<Page>)>,
     /// Where the web page's server is, while it is wanted.
     pub web_at: Option<WebAt>,
+    /// A newer release, once one is found, and how far it has come.
+    pub update: Option<Update>,
 }
 
 impl std::fmt::Debug for Sessions {
@@ -171,10 +208,12 @@ impl Sessions {
             board: Arc::default(),
             wake,
             highlights: Highlights::default(),
+            stream_rules: hydra_session::stream_rules::StreamRules::default(),
             merged: Merged::default(),
             web: watch::Sender::new(None),
             closing: watch::Sender::new(false),
             own: Arc::default(),
+            update_asked: Arc::default(),
         }
     }
 
@@ -231,6 +270,24 @@ impl Sessions {
     #[must_use]
     pub fn highlights(&self) -> Highlights {
         self.highlights.clone()
+    }
+
+    /// The stream rules every character's session sorts its lines by: the
+    /// same rules, set by whoever reads their file.
+    #[must_use]
+    pub fn stream_rules(&self) -> hydra_session::stream_rules::StreamRules {
+        self.stream_rules.clone()
+    }
+
+    /// The streams of Hydra's own, offered beside the game's wherever a
+    /// stream is picked: those the stream rules make, and the lookout's.
+    #[must_use]
+    pub fn own_streams(&self) -> Vec<String> {
+        let mut streams = self.stream_rules.current().streams();
+        if !streams.iter().any(|stream| stream == hydra_lookout::STREAM) {
+            streams.push(hydra_lookout::STREAM.to_owned());
+        }
+        streams
     }
 
     /// The window to wake, for a seat's feed.
@@ -340,7 +397,7 @@ impl Sessions {
     /// The colours the window wears, once it wears some.
     #[must_use]
     pub fn palette(&self) -> Option<Palette> {
-        self.board().palette
+        self.board().palette.clone()
     }
 
     /// The web page's setting wants it on `port`, or not (`None`). A team
@@ -373,6 +430,13 @@ impl Sessions {
     }
 
     /// The page's server follows `port`.
+    /// The page listened for again on the port it is wanted on, whatever
+    /// wants it: the listener may have been lost while the app on a phone
+    /// was frozen. Nothing changes when the page is not wanted.
+    pub fn listen_again(&self) {
+        self.web.send_modify(|_| {});
+    }
+
     fn serve_on(&self, port: Option<u16>) {
         self.web.send_if_modified(|wanted| {
             let changed = *wanted != port;
@@ -405,6 +469,24 @@ impl Sessions {
     pub fn web_at(&self, at: Option<WebAt>) {
         self.board().web_at = at;
         self.wake.hub();
+    }
+
+    /// Where an update is now: the binary says as it finds and fetches one.
+    pub fn update(&self, update: Option<Update>) {
+        self.board().update = update;
+        self.wake.hub();
+    }
+
+    /// Ask the binary to fetch the update out: the hub's *Update* and the
+    /// tray's. Asked before it waits, it fetches as soon as it does.
+    pub fn fetch_update(&self) {
+        self.update_asked.notify_one();
+    }
+
+    /// What the binary waits on for an update to be asked for.
+    #[must_use]
+    pub fn update_asked(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.update_asked)
     }
 
     /// The run is over: the window closes, if it is open.
@@ -462,6 +544,7 @@ impl Sessions {
                 .map(|(said, _)| said.clone()),
             settings: board.settings.clone(),
             web_at: board.web_at.clone(),
+            update: board.update.clone(),
         }
     }
 }
@@ -537,5 +620,18 @@ mod tests {
         sessions.tell("three".to_owned());
         assert_eq!(sessions.told_since(seen).1, ["three"]);
         assert_eq!(sessions.told_since(0).1.len(), 3, "another hub sees it all");
+    }
+
+    /// Listened for again, the server is told so though the port it is
+    /// wanted on is the same: a team's wish does not hide it.
+    #[test]
+    fn a_page_listened_for_again_is_told_on_the_same_port() {
+        let sessions = Sessions::default();
+        sessions.serve_web(8_040);
+        let mut wanted = sessions.web_wanted();
+        wanted.borrow_and_update();
+        sessions.listen_again();
+        assert!(wanted.has_changed().expect("open"), "told again");
+        assert_eq!(*wanted.borrow_and_update(), Some(8_040));
     }
 }

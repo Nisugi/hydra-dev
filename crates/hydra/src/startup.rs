@@ -7,10 +7,19 @@
 //! logs are found from: at sign-in the system starts Hydra elsewhere. The
 //! sign-in entry is the user's Run key, holding the command that starts
 //! Hydra here, in the directory it ran in when the entry was made.
+//!
+//! On a Mac, Hydra started from its app runs in the user's Application
+//! Support folder, `Hydra` in it ([`in_the_apps_home`]): the system starts
+//! an app at the disk's root, where nothing can be made, and an app's
+//! files belong there. Hydra started as a program alone, not from an app,
+//! runs where it is started, as everywhere else.
 
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+
+use crate::table::Resume;
 
 /// Hydra's own log while it rests with no console, in the data folder.
 pub(crate) const LOG: &str = "hydra.log";
@@ -18,16 +27,37 @@ pub(crate) const LOG: &str = "hydra.log";
 /// How long the log may grow before a start begins it afresh.
 const LOG_MOST: u64 = 8 * 1024 * 1024;
 
+/// The program running, as it was found when Hydra started.
+static EXE: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+
+/// The program running, as it was found when Hydra started: taken first
+/// thing in `main` and kept. An update renames the running program aside,
+/// and some systems then name it by the name it was given, which is no
+/// longer the program to start again.
+///
+/// # Errors
+///
+/// Hydra cannot find itself: why.
+pub(crate) fn exe() -> Result<PathBuf, String> {
+    EXE.get_or_init(|| {
+        std::env::current_exe().map_err(|why| format!("Hydra cannot find itself: {why}"))
+    })
+    .clone()
+}
+
 /// `serve`'s arguments read: whether to detach, the directory said with
-/// `--in`, whether Hydra starting fresh started this process (`--again`), the
-/// port a team started for the web had the page on (`--web`), and the rest,
-/// the characters to start.
+/// `--in`, whether the process before started this one (`--again`), the
+/// port a team started for the web had the page on (`--web`), whether the
+/// hub opens at once (`--open`), each character a restart starts again
+/// (`--resume`), and the rest, the characters to start.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Serve {
     pub(crate) detach: bool,
     pub(crate) dir: Option<PathBuf>,
     pub(crate) again: bool,
     pub(crate) web: Option<u16>,
+    pub(crate) open: bool,
+    pub(crate) resume: Vec<Resume>,
     pub(crate) rest: Vec<String>,
 }
 
@@ -42,6 +72,10 @@ impl Serve {
                 "--in" => serve.dir = args.next().map(PathBuf::from),
                 "--again" => serve.again = true,
                 "--web" => serve.web = args.next().and_then(|port| port.parse().ok()),
+                "--open" => serve.open = true,
+                "--resume" => serve
+                    .resume
+                    .extend(args.next().map(|arg| Resume::read(arg))),
                 _ => serve.rest.push(arg.clone()),
             }
         }
@@ -57,6 +91,12 @@ impl Serve {
         }
         if let Some(port) = self.web {
             args.extend(["--web".to_owned(), port.to_string()]);
+        }
+        if self.open {
+            args.push("--open".to_owned());
+        }
+        for resume in &self.resume {
+            args.extend(["--resume".to_owned(), resume.arg()]);
         }
         args
     }
@@ -76,7 +116,7 @@ pub(crate) fn detach(args: &[String]) -> Result<(), String> {
     let path = data.join(LOG);
     let log =
         open_log(&path).map_err(|why| format!("{} cannot be opened: {why}", path.display()))?;
-    let exe = std::env::current_exe().map_err(|why| format!("Hydra cannot find itself: {why}"))?;
+    let exe = exe()?;
     let mut command = Command::new(exe);
     command
         .arg("serve")
@@ -107,7 +147,7 @@ pub(crate) fn detach(args: &[String]) -> Result<(), String> {
 }
 
 /// The log, to add to; begun afresh once it has grown past [`LOG_MOST`].
-fn open_log(path: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn open_log(path: &Path) -> std::io::Result<std::fs::File> {
     let long = std::fs::metadata(path).is_ok_and(|kept| kept.len() > LOG_MOST);
     let mut options = OpenOptions::new();
     options.create(true);
@@ -169,8 +209,7 @@ pub(crate) fn start_at_sign_in(on: bool) -> Result<String, String> {
         .create(RUN)
         .map_err(|why| format!("The sign-in entry cannot be changed: {why}"))?;
     if on {
-        let exe =
-            std::env::current_exe().map_err(|why| format!("Hydra cannot find itself: {why}"))?;
+        let exe = exe()?;
         let dir = std::env::current_dir()
             .map_err(|why| format!("Hydra cannot find where it runs: {why}"))?;
         key.set_string(ENTRY, sign_in_command(&exe, &dir))
@@ -185,9 +224,68 @@ pub(crate) fn start_at_sign_in(on: bool) -> Result<String, String> {
     }
 }
 
+/// Whether `exe` is an app's own program, `<Name>.app/Contents/MacOS/<exe>`.
+fn in_an_app(exe: &Path) -> bool {
+    let named = |dir: Option<&Path>, name: &str| {
+        dir.and_then(Path::file_name).is_some_and(|dir| dir == name)
+    };
+    let mut up = exe.ancestors().skip(1);
+    let (macos, contents, app) = (up.next(), up.next(), up.next());
+    named(macos, "MacOS")
+        && named(contents, "Contents")
+        && app
+            .and_then(Path::extension)
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+}
+
+/// Started from its app, Hydra runs in `~/Library/Application Support/Hydra`,
+/// made if it is not there yet; a program started alone stays where it is.
+/// Only a Mac's program is ever inside an app, so this is asked everywhere.
+///
+/// # Errors
+///
+/// Hydra cannot find itself or the home folder, or that folder cannot be
+/// made or entered: why.
+pub(crate) fn in_the_apps_home() -> Result<(), String> {
+    let exe = exe()?;
+    if !in_an_app(&exe) {
+        return Ok(());
+    }
+    let home =
+        std::env::var_os("HOME").ok_or("Hydra cannot find the home folder: HOME is not set")?;
+    let dir = Path::new(&home)
+        .join("Library")
+        .join("Application Support")
+        .join("Hydra");
+    std::fs::create_dir_all(&dir)
+        .map_err(|why| format!("{} cannot be made: {why}", dir.display()))?;
+    std::env::set_current_dir(&dir)
+        .map_err(|why| format!("Hydra cannot run in {}: {why}", dir.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program inside an app's bundle is told from one standing alone,
+    /// and from another file of the bundle.
+    #[test]
+    fn a_program_in_an_app_is_told_from_one_alone() {
+        assert!(in_an_app(Path::new(
+            "/Applications/Hydra.app/Contents/MacOS/hydra"
+        )));
+        assert!(in_an_app(Path::new(
+            "/Users/me/Hydra.APP/Contents/MacOS/hydra"
+        )));
+        assert!(!in_an_app(Path::new("/Users/me/Hydra/hydra")));
+        assert!(!in_an_app(Path::new(
+            "/Applications/Hydra.app/Contents/Resources/hydra"
+        )));
+        assert!(!in_an_app(Path::new(
+            "/Applications/Hydra/Contents/MacOS/hydra"
+        )));
+        assert!(!in_an_app(Path::new("hydra")));
+    }
 
     fn args(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
@@ -212,6 +310,26 @@ mod tests {
         };
         assert_eq!(Serve::read(&args("--again --web 8040")), fresh);
         assert_eq!(Serve::read(&fresh.args()), fresh, "passed on as read");
+        let restarted = Serve {
+            again: true,
+            open: true,
+            resume: vec![
+                Resume {
+                    character: "GS3:Nisugi".to_owned(),
+                    team: Some("Night hunt".to_owned()),
+                },
+                Resume {
+                    character: "GS3:Ashryn".to_owned(),
+                    team: None,
+                },
+            ],
+            ..Serve::default()
+        };
+        assert_eq!(
+            Serve::read(&restarted.args()),
+            restarted,
+            "a restart's characters passed on as read, a team's name whole"
+        );
     }
 
     #[test]

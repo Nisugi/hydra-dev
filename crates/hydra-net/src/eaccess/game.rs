@@ -19,12 +19,17 @@ use crate::live::LiveSource;
 /// the [`LaunchPayload`] names. The eaccess socket is already closed by the
 /// time this is called.
 ///
-/// The handshake is key, then banner, then two `<c>` ready signals:
+/// The handshake is key, then banner, then two `<c>` ready signals once the
+/// game is ready for them:
 ///
 /// 1. `{key}\n` -- the one-shot key from `L`.
 /// 2. [`CLIENT_BANNER`] -- which selects the **extended feed**. See that
 ///    constant: it is not cosmetic.
-/// 3. Two `<c>` signals, ~300ms apart.
+/// 3. Wait for the game's `<settingsInfo>`, which says it is ready.
+/// 4. Two `<c>` signals, ~300ms apart.
+///
+/// What the game sent while the handshake waited is not lost: the
+/// [`GameSource`] returned reads it first, as if it had just arrived.
 ///
 /// # The `<c>` signals, and why they are sent
 ///
@@ -40,6 +45,18 @@ use crate::live::LiveSource;
 /// runs "connect"; only one produces a session worth having. Connected is not
 /// working, which is why the pass criterion is game text, not a TCP accept.
 ///
+/// # Waiting for `<settingsInfo>` before sending them
+///
+/// Sent on a timer from the banner, the signals can arrive before the game
+/// is listening for them, and are lost: the game stops at `<settingsInfo>`
+/// as if they were never sent, and waits for the player's first command.
+/// Recorded: a team of four logged in within one second, and three stopped
+/// there; on another day, two of three. Every team whose logins were a
+/// second or more apart got through. The game takes longer to validate
+/// logins that arrive together, and `<settingsInfo>` is its word that it is
+/// ready. Should it never come, the signals go after 30 seconds
+/// (`READY_WAIT`), as they did before.
+///
 /// # The endpoint fallback
 ///
 /// The connect is tried twice when the endpoint has a known second spelling:
@@ -49,7 +66,7 @@ use crate::live::LiveSource;
 /// # Errors
 ///
 /// [`EaccessError`] with stage `game_connect` or `game_handshake`.
-pub async fn connect_game(payload: &LaunchPayload) -> Result<LiveSource, EaccessError> {
+pub async fn connect_game(payload: &LaunchPayload) -> Result<GameSource, EaccessError> {
     let mut sock = connect_with_fallback(&payload.gamehost, payload.gameport)
         .await
         .map_err(|e| err("game_connect", e))?;
@@ -69,6 +86,10 @@ pub async fn connect_game(payload: &LaunchPayload) -> Result<LiveSource, Eaccess
         .await
         .map_err(|e| err("game_handshake", e))?;
 
+    let early = until_ready(&mut sock)
+        .await
+        .map_err(|e| err("game_handshake", e))?;
+
     for _ in 0..2 {
         sock.write_all(b"<c>\n")
             .await
@@ -76,7 +97,74 @@ pub async fn connect_game(payload: &LaunchPayload) -> Result<LiveSource, Eaccess
         tokio::time::sleep(READY_SIGNAL_GAP).await;
     }
 
-    Ok(sock)
+    Ok(GameSource { early, sock })
+}
+
+/// What the game says when it is ready for the client's `<c>` signals.
+const READY: &[u8] = b"<settingsInfo";
+
+/// The longest the handshake waits to hear [`READY`] before sending the
+/// signals anyway: well past a slow validation, and only ever waited out by
+/// a game that never says it.
+const READY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Read `sock` until the game says it is ready ([`READY`]), it closes, or
+/// [`READY_WAIT`] passes: what it sent meanwhile.
+///
+/// # Errors
+///
+/// A read that failed.
+async fn until_ready(sock: &mut LiveSource) -> std::io::Result<Vec<u8>> {
+    let deadline = tokio::time::Instant::now() + READY_WAIT;
+    let mut early = Vec::new();
+    let mut buf = [0u8; 4096];
+    while !early.windows(READY.len()).any(|window| window == READY) {
+        match tokio::time::timeout_at(deadline, sock.read(&mut buf)).await {
+            // Waited long enough, or closed: the session finds the rest out.
+            Err(_) | Ok(Ok(0)) => break,
+            Ok(Ok(read)) => early.extend_from_slice(&buf[..read]),
+            Ok(Err(e)) => return Err(e),
+        }
+    }
+    Ok(early)
+}
+
+/// The game socket as the handshake leaves it: what the game sent while
+/// the handshake waited for it to be ready is read first, as if it had just
+/// arrived, then the socket.
+pub struct GameSource {
+    /// What the game sent before it said it was ready, not yet read.
+    early: Vec<u8>,
+    /// The socket.
+    sock: LiveSource,
+}
+
+impl std::fmt::Debug for GameSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GameSource")
+            .field("early", &self.early.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ByteSource for GameSource {
+    async fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.early.is_empty() {
+            return self.sock.read(buf).await;
+        }
+        let read = self.early.len().min(buf.len());
+        buf[..read].copy_from_slice(&self.early[..read]);
+        self.early.drain(..read);
+        Ok(read)
+    }
+
+    async fn write_all(&mut self, message: &[u8]) -> std::io::Result<()> {
+        self.sock.write_all(message).await
+    }
+
+    async fn shutdown(&mut self) -> std::io::Result<()> {
+        self.sock.shutdown().await
+    }
 }
 
 /// The gap between the two `<c>` ready signals.

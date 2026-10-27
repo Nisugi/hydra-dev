@@ -253,6 +253,47 @@ pub fn save_memories(
     })
 }
 
+/// The travel settings an earlier Hydra kept in `character`'s spot, taken
+/// out of the file: what is on the Travel page now lived here once, under
+/// `settings`. Empty when there were none; the file is then not written.
+///
+/// # Errors
+///
+/// As [`save_last_room`].
+pub fn take_settings(
+    dir: &Path,
+    instance: &str,
+    character: &str,
+) -> io::Result<BTreeMap<String, String>> {
+    let mut taken = BTreeMap::new();
+    let name = spot_name(instance, character)?;
+    let shared = read(dir)?;
+    let Some(key) = key_in(&shared.characters, &name) else {
+        return Ok(taken);
+    };
+    if !shared.characters[&key].rest.contains_key("settings") {
+        return Ok(taken);
+    }
+    change(dir, |shared| {
+        let settings = spot_in(shared, instance, character)?
+            .rest
+            .remove("settings");
+        if let Some(serde_json::Value::Object(settings)) = settings {
+            taken = settings
+                .into_iter()
+                .filter_map(|(name, value)| match value {
+                    serde_json::Value::String(value) => Some((name, value)),
+                    serde_json::Value::Bool(on) => Some((name, on.to_string())),
+                    serde_json::Value::Number(number) => Some((name, number.to_string())),
+                    _ => None,
+                })
+                .collect();
+        }
+        Ok(())
+    })?;
+    Ok(taken)
+}
+
 /// The instabilities seen lately on `instance`, as the file keeps them.
 ///
 /// # Errors
@@ -396,6 +437,45 @@ mod tests {
         assert_eq!(listed.get("shop"), Some(&vec![7]));
         fs::write(travel_path(&dir), "{ not json").expect("written");
         assert!(places(&dir, "GS3", "Nerten").is_empty(), "unreadable");
+    }
+
+    /// Settings an earlier Hydra kept in the spot come out once, and the
+    /// rest of the spot stays.
+    #[test]
+    fn old_settings_are_taken_out_of_the_spot_once() {
+        let dir = dir("old-settings");
+        fs::write(
+            travel_path(&dir),
+            r#"{"schema_version":3,"targets":{},"characters":{"GS3_Nerten":{
+                "settings":{"fwi_trinket":"scarab","get_silvers":"true","delay":2},
+                "memories":{"duskruin_origin":"228"},"last_room":228}}}"#,
+        )
+        .expect("written");
+        let taken = take_settings(&dir, "GS3", "nerten").expect("taken");
+        assert_eq!(taken.get("fwi_trinket").map(String::as_str), Some("scarab"));
+        assert_eq!(taken.get("get_silvers").map(String::as_str), Some("true"));
+        assert_eq!(taken.get("delay").map(String::as_str), Some("2"));
+        let kept = load(&dir, "GS3", "Nerten").expect("loads");
+        assert_eq!(kept.last_room, Some(228));
+        assert_eq!(
+            kept.memories.get("duskruin_origin").map(String::as_str),
+            Some("228")
+        );
+        assert!(
+            take_settings(&dir, "GS3", "Nerten")
+                .expect("taken")
+                .is_empty()
+        );
+        assert!(
+            !fs::read_to_string(travel_path(&dir))
+                .expect("read")
+                .contains("settings")
+        );
+        assert!(
+            take_settings(&dir, "GS3", "Ashryn")
+                .expect("taken")
+                .is_empty()
+        );
     }
 
     /// One room is replaced, several are added to.

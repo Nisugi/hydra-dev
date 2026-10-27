@@ -175,12 +175,9 @@ fn save(dir: &Path, mut file: File) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let text = serde_json::to_string_pretty(&file)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let path = dir.join(FILENAME);
-    let temp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    std::fs::write(&temp, text)?;
-    std::fs::rename(&temp, &path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
+    // Synced before it is renamed in: a power loss cannot leave an empty
+    // file under the name.
+    hydra_session::store::save_bytes(dir, &dir.join(FILENAME), text.as_bytes())
 }
 
 #[cfg(test)]

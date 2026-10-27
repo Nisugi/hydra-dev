@@ -1,26 +1,114 @@
 name: ci
 
+# fmt, clippy and the tests, on a tag and on demand: every commit is checked
+# on the author's machine before it is made, and a private repository's
+# Actions minutes are few. A release builds the tag without checking it, so
+# this is the tag's independent check.
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags:
+      - "v*"
+  workflow_dispatch:
 
+env:
+  RUST_BACKTRACE: 1
+
+# All three run on the author's own machines, registered as runners: their
+# libraries, their GPUs and their cargo targets are there to stay, so the
+# steps that fit out one of GitHub's machines are skipped. The Mac checks
+# what only a Mac builds: the clippy and the tests of its own code, and the
+# GUI's snapshots drawn through Metal.
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - name: linux
+            runs-on: [self-hosted, Linux]
+          - name: windows
+            runs-on: [self-hosted, Windows]
+          - name: macos
+            runs-on: [self-hosted, macOS]
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 90
+    # A step with no shell of its own runs under PowerShell on Windows,
+    # whose default policy on the author's machine refuses script files:
+    # bash on both systems, Git's on Windows once it is on the PATH.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+      # The runner service on the author's Windows machine has Git's
+      # commands on its PATH but not Git's bash, which the toolchain action
+      # and every bash step run under: put on the job's PATH here, whatever
+      # the machine's says.
+      - name: Git's bash on the PATH
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: echo C:\Program Files\Git\bin>>%GITHUB_PATH%
       # rust-toolchain.toml pins the version; rustup's file override wins.
       - uses: dtolnay/rust-toolchain@stable
+      # The author's machine keeps its target folder between runs.
       - uses: Swatinem/rust-cache@v2
-      # ALSA for the audio crate, udev for the gamepad crate, clang for bindgen.
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev libclang-dev
-        if: runner.os == 'Linux'
+        if: runner.environment == 'github-hosted'
+
+      # The Linux runner has some fourteen gigabytes free, and the
+      # workspace's debug test binaries are more: the toolchains Hydra never
+      # uses make room.
+      - name: Free disk space
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      # ALSA for the audio crate, udev for the gamepad crate, speech-dispatcher
+      # for text to speech, clang for bindgen. The GUI's snapshot tests draw
+      # through wgpu, and the runner has no GPU: Mesa's lavapipe is a Vulkan
+      # device on the CPU, which egui_kittest prefers when it is there.
+      - name: Install libraries
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libudev-dev libspeechd-dev libclang-dev \
+            libvulkan1 mesa-vulkan-drivers
+
+      # The same lavapipe for GitHub's Windows runner, which has no GPU
+      # driver of its own; the author's machine has a real one, so the
+      # snapshot tests draw on it directly.
+      - name: Install a Vulkan device on the CPU
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: bash
+        env:
+          VULKAN_SDK_VERSION: "1.4.357.0"
+          MESA_VERSION: "26.2.4"
+        run: |
+          set -euo pipefail
+          curl.exe -L --retry 5 "https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/windows/vulkansdk-windows-X64-${VULKAN_SDK_VERSION}.exe" -o vulkan-sdk-installer.exe
+          ./vulkan-sdk-installer.exe --accept-licenses --default-answer --confirm-command install
+          curl.exe -L --retry 5 "https://github.com/pal1000/mesa-dist-win/releases/download/${MESA_VERSION}/mesa3d-${MESA_VERSION}-release-msvc.7z" -o mesa.7z
+          7z.exe e mesa.7z -omesa x64/vulkan_lvp.dll x64/lvp_icd.x86_64.json
+          echo "VK_DRIVER_FILES=$(cygpath --windows "$PWD/mesa/lvp_icd.x86_64.json")" >> "$GITHUB_ENV"
+
       - run: cargo fmt --check
-        if: matrix.os == 'ubuntu-latest'
+        if: runner.os == 'Linux'
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The API reference builds, and every doc link resolves.
+      - run: cargo doc --workspace --no-deps
+        if: runner.os == 'Linux'
+        env:
+          RUSTDOCFLAGS: -D warnings
       - run: cargo test --workspace
+
+      # A snapshot that no longer matches leaves its new picture and the
+      # difference beside it; both are kept so the failure can be seen.
+      - name: Keep the snapshot differences
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-diffs-${{ matrix.name }}
+          path: |
+            crates/hydra-gui/tests/snapshots/*.diff.png
+            crates/hydra-gui/tests/snapshots/*.new.png
+          if-no-files-found: ignore

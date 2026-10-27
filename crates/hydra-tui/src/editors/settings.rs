@@ -1,10 +1,10 @@
-//! The settings, over a terminal's screen: Hydra's own *Window* page, and,
+//! The settings, over a terminal's screen: Hydra's own pages, and,
 //! over a character's screen, that character's pages from the binary, each
 //! drawn as a form (`form.rs`); and the keys, which open their own editor.
 //!
 //! The pages are listed down the left. Up and Down choose one; Enter or
 //! Tab goes into it, and Escape or Tab comes back out to the list. A change
-//! to the Window page is made here, at once; a character's is asked of the
+//! to Hydra's pages is made here, at once; a character's is asked of the
 //! binary, which makes it through the writer that page's file has and
 //! gives the pages again. What a change did is said at the foot.
 
@@ -46,8 +46,8 @@ pub fn open(seat: Option<u32>, context: &Context) -> Next {
 /// A page of the list, by what it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Pick {
-    /// Hydra's own *Window* page.
-    Window,
+    /// One of Hydra's own pages, by its id.
+    Hydra(String),
     /// The keys: the character's, or every character's.
     Keys,
     /// One of the character's pages, by its id.
@@ -77,7 +77,7 @@ pub struct Settings {
     asked: Option<Instant>,
     /// The character's pages have come, or none were asked for.
     arrived: bool,
-    /// The themes the Window page offers, and why the one chosen is not
+    /// The themes Hydra's Hub page offers, and why the one chosen is not
     /// worn.
     themes: (Vec<String>, Option<String>),
     /// The page shown.
@@ -85,7 +85,7 @@ pub struct Settings {
     /// The keys go to the page, not the list.
     in_form: bool,
     form: Form,
-    /// What the last change to the Window page did, or why not.
+    /// What the last change to Hydra's pages did, or why not.
     said: Option<String>,
     /// Where each page of the list was drawn last, for a click.
     list: Vec<(u16, Pick)>,
@@ -116,7 +116,7 @@ impl Settings {
             whose,
             asked,
             themes: themes(context),
-            picked: Pick::Window,
+            picked: Pick::Hydra(hydra_board::own::PAGE.to_owned()),
             in_form: false,
             form: Form::default(),
             said: None,
@@ -136,12 +136,21 @@ impl Settings {
             .map(|(_, pages)| pages.as_slice())
     }
 
-    /// The list: Hydra's pages, then the character's.
-    fn items(&self, theirs: Option<&[Page]>) -> Vec<Item> {
-        let mut items = vec![
-            Item::Heading("Hydra".to_owned()),
-            Item::Page(Pick::Window, "Window".to_owned()),
-        ];
+    /// Hydra's own pages, as they are now.
+    fn own_pages(&self, context: &Context) -> Vec<Page> {
+        let (names, problem) = &self.themes;
+        let mut pages = context.sessions.own().pages(names, problem.as_deref());
+        hydra_board::lookout::with_trigger_row(&mut pages, &context.sessions.highlights());
+        pages
+    }
+
+    /// The list: Hydra's pages, `own`, then the character's.
+    fn items(&self, own: &[Page], theirs: Option<&[Page]>) -> Vec<Item> {
+        let mut items = vec![Item::Heading("Hydra".to_owned())];
+        items.extend(
+            own.iter()
+                .map(|page| Item::Page(Pick::Hydra(page.id.clone()), page.title.clone())),
+        );
         let Some((_, name)) = &self.whose else {
             items.push(Item::Page(Pick::Keys, "Keys".to_owned()));
             return items;
@@ -172,10 +181,11 @@ impl Settings {
     /// or a page of the character's not come yet.
     fn page(&self, context: &Context, theirs: Option<&[Page]>) -> Option<(Page, bool)> {
         match &self.picked {
-            Pick::Window => {
-                let (names, problem) = &self.themes;
-                Some((context.sessions.own().page(names, problem.as_deref()), true))
-            }
+            Pick::Hydra(id) => self
+                .own_pages(context)
+                .into_iter()
+                .find(|page| page.id == *id)
+                .map(|page| (page, true)),
             Pick::Theirs(id) => theirs?
                 .iter()
                 .find(|page| page.id == *id)
@@ -202,7 +212,7 @@ impl Settings {
         Next::Stay
     }
 
-    /// `change` made: to the Window page here (`own`), or asked of the
+    /// `change` made: to Hydra's pages here (`own`), or asked of the
     /// binary for the character's.
     fn apply(&mut self, change: Change, own: bool, context: &Context) -> Next {
         if own {
@@ -291,7 +301,7 @@ impl Settings {
     }
 }
 
-/// The themes the Window page offers, and why the one Hydra wears is not,
+/// The themes Hydra's Hub page offers, and why the one Hydra wears is not,
 /// when it is not.
 fn themes(context: &Context) -> (Vec<String>, Option<String>) {
     let themes = Themes::load(&context.data.join("themes"));
@@ -337,7 +347,7 @@ impl Overlay for Settings {
                 }
             };
         }
-        let picks = picks(&self.items(theirs));
+        let picks = picks(&self.items(&self.own_pages(context), theirs));
         let last = picks.len().saturating_sub(1);
         let at = picks
             .iter()
@@ -432,10 +442,10 @@ impl Overlay for Settings {
             self.asked = Some(Instant::now());
         }
         self.arrived |= theirs.is_some();
-        let items = self.items(theirs);
+        let items = self.items(&self.own_pages(context), theirs);
         let picks = picks(&items);
         if !picks.contains(&self.picked) {
-            self.pick(Pick::Window);
+            self.pick(Pick::Hydra(hydra_board::own::PAGE.to_owned()));
         }
         let body = area.height - 1;
         let list_width = self.draw_list(
@@ -527,7 +537,7 @@ mod tests {
         dir
     }
 
-    /// Over the hub, the Window page is Hydra's own: a theme chosen on it
+    /// Over the hub, Hydra's Hub page is Hydra's own: a theme chosen on it
     /// is worn, and what it did said.
     #[test]
     fn the_window_page_is_changed_here() {
@@ -544,12 +554,16 @@ mod tests {
         let on = |settings: &mut Settings, name: &str| {
             let _ = settings.key(&Key::named(name), &context);
         };
+        settings.pick(Pick::Hydra(hydra_board::own::HUB_PAGE.to_owned()));
         on(&mut settings, "Enter");
         assert!(settings.in_form);
         let theme = context
             .sessions
             .own()
-            .page(&settings.themes.0, None)
+            .pages(&settings.themes.0, None)
+            .iter()
+            .find(|page| page.id == hydra_board::own::HUB_PAGE)
+            .expect("the hub page")
             .rows
             .iter()
             .position(|row| row.key == "theme")
@@ -562,8 +576,7 @@ mod tests {
         assert_eq!(settings.said.as_deref(), Some("The theme is Light."));
         on(&mut settings, "Escape");
         assert!(!settings.in_form, "back to the list");
-        on(&mut settings, "ArrowDown");
-        assert_eq!(settings.picked, Pick::Keys);
+        settings.pick(Pick::Keys);
         let opened = settings.key(&Key::named("Enter"), &context);
         assert!(matches!(opened, Next::Open(_)), "the keys open over it");
         let _ = std::fs::remove_dir_all(&dir);
@@ -603,6 +616,7 @@ mod tests {
                 value: Value::On(false),
                 here: false,
                 from: None,
+                needs: None,
             }],
         };
         context
@@ -613,7 +627,8 @@ mod tests {
         let colors = Colors::default();
         settings.draw(&mut buf, area, (&context, &colors, &mut Hits::default()));
         assert!(settings.arrived);
-        for name in ["ArrowDown", "Enter", "Space"] {
+        settings.pick(Pick::Theirs("general".to_owned()));
+        for name in ["Enter", "Space"] {
             let _ = settings.key(&Key::named(name), &context);
         }
         assert_eq!(settings.picked, Pick::Theirs("general".to_owned()));

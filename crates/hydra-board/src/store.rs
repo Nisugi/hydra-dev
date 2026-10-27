@@ -150,6 +150,30 @@ pub fn pending(path: &Path) -> bool {
     state.waiting.contains_key(path) || state.writing.contains(path)
 }
 
+/// Whether a change to any of `character`'s files waits to be written, or
+/// is being: those named from its layout file (`kept::file`), `.json`,
+/// `.history.txt`, `.hotbars.toml` and the rest.
+#[must_use]
+pub fn pending_for(character: &Path) -> bool {
+    let Some(stem) = character.file_stem().and_then(|stem| stem.to_str()) else {
+        return false;
+    };
+    let dir = character.parent();
+    let of_character = |path: &Path| {
+        path.parent() == dir
+            && path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.strip_prefix(stem)
+                        .is_some_and(|rest| rest.starts_with('.'))
+                })
+    };
+    let state = lock(&saves().state);
+    state.waiting.keys().any(|path| of_character(path))
+        || state.writing.iter().any(|path| of_character(path))
+}
+
 /// Why the last write of `path` failed, while it has.
 #[must_use]
 pub fn failed(path: &Path) -> Option<String> {
@@ -248,6 +272,13 @@ impl Saves {
         state.flush = true;
         self.wake.notify_all();
         while !state.waiting.is_empty() || !state.writing.is_empty() {
+            // A change made while a batch is written is waited for too: the
+            // batch the flush asked for taken, it asks again for this one,
+            // or the change would wait out the next batch's whole time.
+            if !state.waiting.is_empty() && !state.flush {
+                state.flush = true;
+                self.wake.notify_all();
+            }
             state = self
                 .wake
                 .wait(state)
@@ -420,6 +451,8 @@ mod tests {
             reads: None,
         };
         saves.change(&dir, &path, whole("one"));
+        let began = lock(&saves.state).since;
+        assert!(began.is_some(), "the first change starts the batch");
         std::thread::sleep(Duration::from_millis(100));
         saves.change(
             &dir,
@@ -432,21 +465,69 @@ mod tests {
             text(Box::new(|text| Ok(format!("{text} three")))),
         );
         assert_eq!(read(&path), None, "nothing before the batch ends");
-        assert!(lock(&saves.state).waiting.contains_key(&path));
+        {
+            let state = lock(&saves.state);
+            assert!(state.waiting.contains_key(&path));
+            // Not pushed back: the batch began when the first change was
+            // made, whatever came after. Read from the state rather than
+            // the clock, which a loaded machine makes no test of.
+            assert_eq!(state.since, began, "a later change moved the batch");
+        }
         while read(&path).is_none() {
             std::thread::sleep(Duration::from_millis(10));
         }
         let ended = start.elapsed();
         assert!(ended >= Duration::from_millis(300), "{ended:?}");
-        assert!(
-            ended < Duration::from_millis(390),
-            "not pushed back: {ended:?}"
-        );
         assert_eq!(read(&path).as_deref(), Some("one two three"));
         // The next change: a batch of its own.
         saves.change(&dir, &path, whole("four"));
         saves.flush();
         assert_eq!(read(&path).as_deref(), Some("four"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A flush asked while a batch is being written also has written what
+    /// comes meanwhile: it does not wait out the next batch's whole time.
+    #[test]
+    fn a_flush_writes_what_comes_while_it_waits() {
+        let dir = folder("flush-meanwhile");
+        let (first, second) = (dir.join("first.txt"), dir.join("second.txt"));
+        let saves = Saves::start(Duration::from_mins(1), false);
+        // The first file's write held until it is let go.
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        saves.change(
+            &dir,
+            &first,
+            text(Box::new(move |text| {
+                let _ = held.recv();
+                Ok(format!("{text}one"))
+            })),
+        );
+        let (done, flushed) = std::sync::mpsc::channel();
+        let flushing = Arc::clone(&saves);
+        std::thread::spawn(move || {
+            flushing.flush();
+            let _ = done.send(());
+        });
+        while !lock(&saves.state).writing.contains(&first) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // While the first is written, a change to the second.
+        saves.change(
+            &dir,
+            &second,
+            Change::Whole {
+                bytes: b"two".to_vec(),
+                reads: None,
+            },
+        );
+        go.send(()).expect("let go");
+        assert!(
+            flushed.recv_timeout(Duration::from_secs(10)).is_ok(),
+            "the flush waited out the batch"
+        );
+        assert_eq!(read(&first).as_deref(), Some("one"));
+        assert_eq!(read(&second).as_deref(), Some("two"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

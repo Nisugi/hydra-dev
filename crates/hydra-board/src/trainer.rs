@@ -4,9 +4,10 @@
 //! `goals` typed asks the game for the skill manager's one-time link, and
 //! the link it answers with (`<LaunchURL>`) is the trainer's: Hydra reads
 //! the page itself and the Skill trainer widget shows it. `goals web` asks
-//! the same and opens the link in the browser, the website's own trainer.
-//! A link nothing asked for opens in the browser too, as the game means,
-//! and only when it is play.net's.
+//! the same and opens the link in the browser, the website's own trainer:
+//! typed on the web page, the page's browser, where the page offers it for
+//! a tap. A link nothing asked for opens in the browser too, as the game
+//! means, and only when it is play.net's.
 //!
 //! **Profiles.** A set of goals saved under a name (`normal`, `ensorcell`)
 //! and loaded again later, each goal stepped to its ranks as the website
@@ -26,6 +27,8 @@ pub enum Asked {
     Trainer,
     /// The browser.
     Web,
+    /// The browser of the web page it was typed on: the page offers it.
+    Page,
 }
 
 /// Where the trainer is.
@@ -45,8 +48,13 @@ pub enum Status {
 /// What the trainer shows: where it is, and the skill manager read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrainerView {
+    /// Where the trainer is.
     pub status: Status,
+    /// The skill manager as it was read; none until it is.
     pub goals: Option<SkillGoals>,
+    /// The last apply saved the goals: what a window opened for them
+    /// closes on.
+    pub saved: bool,
 }
 
 impl TrainerView {
@@ -101,6 +109,9 @@ pub fn points(goals: &SkillGoals) -> [String; 2] {
 pub struct Trainer {
     /// What the next link is for, when `goals` was typed.
     asked: Option<Asked>,
+    /// The link for a page that typed `goals web`, until a page takes it.
+    for_page: Option<String>,
+    /// What the trainer shows.
     pub view: TrainerView,
     /// The website's session the page was read in, which applying needs.
     pub session: Option<hydra_net::trainer::Trainer>,
@@ -127,6 +138,8 @@ pub enum Link {
     Read(String),
     /// Open it in the browser.
     Open(String),
+    /// Offer it on the web page that asked.
+    Page(String),
     /// Nothing: not play.net's.
     Refused,
 }
@@ -161,7 +174,9 @@ pub enum Ask {
 pub enum Profiled {
     /// The goals now, saved as `name`.
     Save {
+        /// The profile's name.
         name: String,
+        /// Each goal, by the skill's id.
         goals: BTreeMap<u32, i64>,
     },
     /// The profile `name` loaded into the trainer.
@@ -174,12 +189,21 @@ pub enum Profiled {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     /// `id` up or down `times` ranks.
-    Step { id: u32, up: bool, times: u32 },
+    Step {
+        /// The skill's id.
+        id: u32,
+        /// Up rather than down.
+        up: bool,
+        /// How many ranks.
+        times: u32,
+    },
     /// Every goal back to the ranks it has.
     Reset,
     /// Every goal stepped to the profile `name`'s.
     Aim {
+        /// The profile's name.
         name: String,
+        /// The profile's goals, by the skill's id.
         goals: BTreeMap<u32, i64>,
     },
 }
@@ -191,6 +215,7 @@ const VERSION: u32 = 1;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GoalProfiles {
     version: u32,
+    /// Each profile's goals, by the skill's id, by the profile's name.
     #[serde(default)]
     pub profiles: BTreeMap<String, BTreeMap<u32, i64>>,
 }
@@ -239,6 +264,45 @@ impl GoalProfiles {
     }
 }
 
+impl GoalProfiles {
+    /// The profile `name` kept as `goals`, or deleted for none, in the file
+    /// `character` on `instance` keeps in `dir`: made to the file as it
+    /// stands when it is written, so what the window and a web page each
+    /// change of it is kept, neither writing over the other. A file that
+    /// does not read is left as it is, and the change not made.
+    pub fn change(
+        dir: &Path,
+        instance: Option<&str>,
+        character: &str,
+        (name, goals): (&str, Option<BTreeMap<u32, i64>>),
+    ) {
+        let name = name.to_owned();
+        crate::store::edit(
+            dir,
+            &file(dir, instance, character),
+            Box::new(move |text: &str| {
+                let mut kept = if text.trim().is_empty() {
+                    Self::default()
+                } else {
+                    serde_json::from_str::<Self>(text)
+                        .ok()
+                        .filter(|kept| kept.version == VERSION)
+                        .ok_or_else(|| "the goal profiles do not read".to_owned())?
+                };
+                match goals {
+                    Some(goals) => {
+                        kept.profiles.insert(name, goals);
+                    }
+                    None => {
+                        kept.profiles.remove(&name);
+                    }
+                }
+                serde_json::to_string_pretty(&kept).map_err(|why| why.to_string())
+            }),
+        );
+    }
+}
+
 /// The file `character` on `instance` keeps its profiles in.
 fn file(dir: &Path, instance: Option<&str>, character: &str) -> PathBuf {
     let layout = crate::kept::file(dir, instance, character);
@@ -261,6 +325,7 @@ impl Trainer {
     /// The goals were applied, or why not. Saved, they are the ranks the
     /// character is to have: the trainer starts from them.
     pub fn applied(&mut self, applied: Result<hydra_net::trainer::Applied, String>) {
+        self.view.saved = applied.is_ok();
         let said = match applied {
             Ok(applied) => {
                 if let Some(goals) = &mut self.view.goals {
@@ -309,6 +374,17 @@ impl Trainer {
         }
     }
 
+    /// A link for the page that typed `goals web`, kept until a page takes
+    /// it ([`Trainer::page_link`]).
+    pub fn offer(&mut self, url: String) {
+        self.for_page = Some(url);
+    }
+
+    /// The link a page's `goals web` brought, taken: none once taken.
+    pub fn page_link(&mut self) -> Option<String> {
+        self.for_page.take()
+    }
+
     /// `goals` was typed, for `asked`.
     pub fn ask(&mut self, asked: Asked) {
         self.asked = Some(asked);
@@ -328,6 +404,7 @@ impl Trainer {
         };
         match asked {
             Some(Asked::Trainer) => Link::Read(url),
+            Some(Asked::Page) => Link::Page(url),
             Some(Asked::Web) | None => Link::Open(url),
         }
     }
@@ -373,12 +450,18 @@ mod tests {
     }
 
     /// The link after `goals` is read; after `goals web`, or asked by none,
-    /// it is opened; one not play.net's is neither.
+    /// it is opened, or offered on the page that asked; one not play.net's
+    /// is neither.
     #[test]
     fn a_link_goes_where_it_was_asked_for() {
         let link = "/gs4/play/cm/loader.asp?hmac=x";
         let whole = "https://www.play.net/gs4/play/cm/loader.asp?hmac=x".to_owned();
         let mut trainer = Trainer::default();
+        trainer.ask(Asked::Page);
+        assert_eq!(trainer.launched(link), Link::Page(whole.clone()));
+        trainer.offer(whole.clone());
+        assert_eq!(trainer.page_link(), Some(whole.clone()));
+        assert_eq!(trainer.page_link(), None, "taken once");
         trainer.ask(Asked::Trainer);
         assert_eq!(trainer.view.status, Status::Loading);
         assert_eq!(trainer.launched(link), Link::Read(whole.clone()));
@@ -397,6 +480,30 @@ mod tests {
         trainer.ask(Asked::Trainer);
         assert_eq!(trainer.launched("javascript:alert(1)"), Link::Refused);
         assert!(matches!(trainer.view.status, Status::Said(_)));
+    }
+
+    /// A profile saved or deleted is made to the file as it stands: two
+    /// changed one after another, as a window and a page may, are both
+    /// kept, and a delete takes only its own.
+    #[test]
+    fn a_profile_change_keeps_the_others() {
+        let dir = std::env::temp_dir().join(format!("hydra-goals-change-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let who = (dir.as_path(), Some("GS3"), "Ashryn");
+        let change = |name: &str, goals: Option<BTreeMap<u32, i64>>| {
+            GoalProfiles::change(who.0, who.1, who.2, (name, goals));
+        };
+        change("normal", Some(BTreeMap::from([(0, 3)])));
+        change("ensorcell", Some(BTreeMap::from([(1, 5)])));
+        crate::store::flush();
+        let read = GoalProfiles::load(who.0, who.1, who.2);
+        assert_eq!(read.names(), ["ensorcell", "normal"]);
+        change("normal", None);
+        crate::store::flush();
+        let read = GoalProfiles::load(who.0, who.1, who.2);
+        assert_eq!(read.names(), ["ensorcell"]);
+        assert_eq!(read.profiles["ensorcell"], BTreeMap::from([(1, 5)]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Profiles are kept beside the layout and read back; a profile's goals

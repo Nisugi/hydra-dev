@@ -48,7 +48,7 @@ pub fn field_experience(state: &GameState) -> Option<Vital> {
 pub fn blood_points(state: &GameState) -> Option<Vital> {
     let panel = state.dialogs.get("BetrayerPanel")?;
     let points = panel.parts.iter().find_map(|(id, part)| match part {
-        Part::Label(text) if id == "lblBPs" => text
+        Part::Label { text, .. } if id == "lblBPs" => text
             .strip_prefix("Blood Points:")?
             .trim()
             .parse::<u64>()

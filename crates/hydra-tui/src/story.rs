@@ -28,7 +28,7 @@ pub fn notice_lines(notice: &Notice, colors: &Colors) -> Vec<Line> {
     let token = notice_token(notice.kind);
     let style = colors.text(token);
     match &notice.body {
-        Body::Lines(lines) | Body::Mono(lines) => lines
+        Body::Lines(lines) | Body::Mono(lines) | Body::Help { lines, .. } => lines
             .iter()
             .map(|line| vec![Piece::new(line.clone(), style)])
             .collect(),
@@ -106,6 +106,8 @@ pub fn lines(
                     colors.text(Token::Hydra),
                 )],
             )),
+            // A picture a script placed: the terminal draws none.
+            Shown::Picture(_) => {}
             Shown::Said(notice) => {
                 for line in notice_lines(notice, colors) {
                     drawn.push((number, line));

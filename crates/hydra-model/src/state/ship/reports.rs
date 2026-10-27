@@ -39,6 +39,44 @@ pub struct ShipInfo {
 }
 
 impl ShipInfo {
+    /// How the ship looks from the pier, as the report's customization has
+    /// it: its hull colour and material, `shadowy black mistwood`; `None`
+    /// when neither is set, the ship being a plain one.
+    #[must_use]
+    pub fn look(&self) -> Option<String> {
+        let set = |label: &str| {
+            self.field(label)
+                .map(str::trim)
+                .filter(|value| !value.is_empty() && *value != "Not Set")
+        };
+        let words: Vec<&str> = [set("Hull Color"), set("Hull Material")]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!words.is_empty()).then(|| words.join(" "))
+    }
+
+    /// Whether `text`, a ship as a room names it (`shadowy black mistwood
+    /// sloop flying an obsidian cendal flag`), is this ship: its hull, and
+    /// its look when it has one; a plain ship is one named by its hull
+    /// alone.
+    #[must_use]
+    pub fn is_mine(&self, text: &str) -> bool {
+        let text = text.trim().to_lowercase();
+        let hull = self.hull.to_lowercase();
+        if hull.is_empty() || !text.contains(&hull) {
+            return false;
+        }
+        match self.look() {
+            Some(look) => look
+                .split_whitespace()
+                .all(|word| text.contains(&word.to_lowercase())),
+            None => {
+                text == hull || text.ends_with(&format!(" {hull}")) && text.len() < hull.len() + 5
+            }
+        }
+    }
+
     /// The value under `label`.
     #[must_use]
     pub fn field(&self, label: &str) -> Option<&str> {
@@ -168,10 +206,22 @@ impl super::Ship {
     pub(super) fn read_reports(&mut self, texts: &[String]) {
         let texts: Vec<&str> = texts.iter().map(|text| text.trim()).collect();
         let opens = |opener: &str| texts.iter().position(|text| *text == opener);
+        // Keyed as the listing keys it, `Sloop`, so one ship is one entry;
+        // what the listing said of where it lies is kept when the report
+        // does not say.
         if let Some(from) = opens("SHIP INFO")
-            && let Some(info) = ship_info(texts.get(from + 1..).unwrap_or_default())
+            && let Some(mut info) = ship_info(texts.get(from + 1..).unwrap_or_default())
         {
-            self.owned.insert(info.hull.clone(), info);
+            let key = super::HULLS
+                .iter()
+                .find(|known| known.eq_ignore_ascii_case(&info.hull))
+                .map_or_else(|| info.hull.clone(), |known| (*known).to_owned());
+            if info.docked_at.is_none()
+                && let Some(was) = self.owned.get(&key)
+            {
+                info.docked_at.clone_from(&was.docked_at);
+            }
+            self.owned.insert(key, info);
         }
         if let Some(from) = opens("Ships you own:") {
             self.read_owned(texts.get(from + 1..).unwrap_or_default());

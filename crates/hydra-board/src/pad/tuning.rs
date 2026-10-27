@@ -32,16 +32,29 @@ pub struct Tuning {
     /// Where Back sits in a folder: `down`, `up-left` and the rest, or
     /// `none`.
     pub back_slice: String,
+    /// How far a stick is pushed, in percent, before a slice is aimed.
     pub deadzone: u8,
+    /// Held on a leaf this long, in milliseconds, it is committed.
     pub aim_dwell_ms: u32,
+    /// Held on a folder or Back this long, in milliseconds, the wheel goes
+    /// in or out.
     pub nav_dwell_ms: u32,
+    /// A fire this soon after the last, in milliseconds, is not sent.
     pub fire_debounce_ms: u32,
+    /// The walking stick is stilled this long, in milliseconds, after a
+    /// wheel closes.
     pub release_grace_ms: u32,
+    /// How a leaf fires, for a slice that does not say.
     pub fire_mode: FireMode,
+    /// How far out, in percent, an edge leaf fires.
     pub edge_threshold: u8,
+    /// How far back from its furthest, in percent, a retract leaf fires.
     pub retract_delta: u8,
+    /// How far an analog trigger is pulled, in percent, to open its wheel.
     pub trigger_open_pct: u8,
+    /// How far an analog trigger falls under, in percent, to let its wheel go.
     pub trigger_close_pct: u8,
+    /// A wheel stays open at least this long, in milliseconds.
     pub wheel_min_open_ms: u32,
 }
 

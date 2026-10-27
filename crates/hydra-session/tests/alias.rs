@@ -70,33 +70,30 @@ async fn what_an_alias_makes_is_never_expanded_again() {
 /// the rest of the alias when its wait is over.
 #[tokio::test(start_paused = true)]
 async fn a_wait_holds_only_its_alias() {
-    let dir = data("wait", &[("hit", "stance offensive\\rs2\\rattack")]);
+    let dir = data("wait", &[("hit", "prep 901\\rs2\\rattack")]);
     let (handle, game) = session(&dir);
     handle.send_typed("hit").await;
-    assert_eq!(game.lines(), ["stance offensive"]);
+    assert_eq!(game.lines(), ["prep 901"]);
     handle.send_typed("look").await;
-    assert_eq!(game.lines(), ["stance offensive", "look"], "not held");
+    assert_eq!(game.lines(), ["prep 901", "look"], "not held");
     tokio::time::sleep(Duration::from_millis(2100)).await;
-    assert_eq!(game.lines(), ["stance offensive", "look", "attack"]);
+    assert_eq!(game.lines(), ["prep 901", "look", "attack"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Stopping the queue stops an alias still waiting: the rest is never sent.
 #[tokio::test(start_paused = true)]
 async fn stopping_the_queue_stops_a_waiting_alias() {
-    let dir = data("stop", &[("hit", "stance offensive\\rs2\\rattack")]);
+    let dir = data("stop", &[("hit", "prep 901\\rs2\\rattack")]);
     let (handle, game) = session(&dir);
     handle.send_typed("hit").await;
     handle.clear_queue().await;
     tokio::time::sleep(Duration::from_secs(5)).await;
-    assert_eq!(game.lines(), ["stance offensive"]);
+    assert_eq!(game.lines(), ["prep 901"]);
     // The next alias waits and sends as ever.
     handle.send_typed("hit").await;
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(
-        game.lines(),
-        ["stance offensive", "stance offensive", "attack"]
-    );
+    assert_eq!(game.lines(), ["prep 901", "prep 901", "attack"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

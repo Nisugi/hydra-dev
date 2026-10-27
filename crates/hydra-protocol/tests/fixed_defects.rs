@@ -158,6 +158,31 @@ fn a_named_pop_stream_closes_the_stream_it_names() {
     );
 }
 
+/// The game's help text writes its placeholders in angle brackets. They are
+/// words the player must read, not tags: a line of them is one line of text,
+/// nothing unknown or malformed about it.
+#[test]
+fn help_text_in_angle_brackets_reaches_the_player_as_text() {
+    let mut parser = Parser::new();
+    let line =
+        "To change a skill, enter this command:  <skill#> +/- <#ranks> or <stat name> +/- <#>";
+    let frames = parser.parse_line(line);
+    let text: String = frames
+        .iter()
+        .filter_map(|f| match f {
+            Frame::Text(t) => Some(t.content.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(text, line);
+    assert!(
+        !frames
+            .iter()
+            .any(|f| matches!(f, Frame::UnknownTag { .. } | Frame::MalformedTag { .. })),
+        "{frames:#?}"
+    );
+}
+
 #[test]
 fn prose_containing_an_angle_bracket_is_not_eaten_as_markup() {
     // If any `<` started a tag that ran to the next `>`, this line would reach

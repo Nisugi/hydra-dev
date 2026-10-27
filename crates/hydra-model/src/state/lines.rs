@@ -205,6 +205,82 @@ impl super::GameState {
             })
         };
         self.ship.prompted();
+        // Counted before the chunk's kills land: what its flares could reach.
+        facts.room_targets = self.creatures.targets().count();
+        // The gemstones go with the first chunk after they move; the worn
+        // list likewise.
+        let generation = self.character.gemstones.generation;
+        if generation != self.gemstones_published {
+            self.gemstones_published = generation;
+            facts.gemstones = Some(std::sync::Arc::new(self.character.gemstones.clone()));
+        }
+        if self.worn.generation != self.worn_published
+            && let Some(items) = self.worn.items()
+        {
+            self.worn_published = self.worn.generation;
+            facts.worn = Some(std::sync::Arc::new(items.to_vec()));
+        }
+        // The effects up go with the first chunk after the set changes. The
+        // bark shows no bar while up, so it is listed from its lines.
+        let mut effects = self.effects.snapshot();
+        if self.bark_up {
+            effects.push(super::effects::ActiveEffect {
+                category: "Active Spells".to_owned(),
+                id: "605".to_owned(),
+                text: "Barkskin".to_owned(),
+            });
+        }
+        if self.effects_published.as_deref() != Some(&effects) {
+            let effects = std::sync::Arc::new(effects);
+            self.effects_published = Some(std::sync::Arc::clone(&effects));
+            facts.effects = Some(effects);
+        }
+        // Every creature is named as its record names it, by id: a line
+        // that shortens the name (the thorns' block says "the giant warg"
+        // of a niveous giant warg) must not make a second creature of it.
+        for ev in &mut facts.events {
+            if let Some(actor) = &mut ev.attacker {
+                self.creatures.rename_actor(actor);
+            }
+            if let super::combat::event::EventTarget::Creature(actor) = &mut ev.target {
+                self.creatures.rename_actor(actor);
+            }
+            for flare in &mut ev.flares {
+                if let Some(actor) = &mut flare.attacker {
+                    self.creatures.rename_actor(actor);
+                }
+                if let Some(actor) = &mut flare.target {
+                    self.creatures.rename_actor(actor);
+                }
+            }
+        }
+        // Our swings are stamped with the hands as the chunk closed: the
+        // tags come with every change, so a swap lands before the swing
+        // after it.
+        let held = super::combat::event::Held {
+            right: held_item(&self.right_hand),
+            left: held_item(&self.left_hand),
+        };
+        // A creature's attack is stamped with the barriers up as it came.
+        let barriers = super::combat::event::Barriers {
+            thorns: self.spell_is_up("Wall of Thorns"),
+            bark: self.bark_up,
+        };
+        // The game rolls nothing against the dead: a creature's attack
+        // while we lie dead has no result of ours, and any roll under it
+        // is a living companion's.
+        let dead = self.status.dead();
+        for ev in &mut facts.events {
+            if ev.inbound {
+                ev.barriers = Some(barriers);
+                if dead && ev.outcomes.is_empty() && ev.hits.is_empty() {
+                    ev.outcomes.push(crate::OutcomeKind::AlreadyDead);
+                    ev.resolutions.clear();
+                }
+            } else {
+                ev.hands = Some(held.clone());
+            }
+        }
         self.creatures.apply_chunk(&mut facts, at);
         self.combat.publish(facts);
     }
@@ -213,6 +289,19 @@ impl super::GameState {
     fn read_chunk_line(&mut self, line: &ChunkLine, text: &str, at: Option<u32>) {
         // The bounty task and the guild's answers.
         self.bounty.read_line(text);
+        // Barkskin, from the line that forms it to the one that ends it:
+        // worn off, crumbled on an absorb, or never there.
+        let text_trim = text.trim();
+        if text_trim == BARK_FORMS {
+            self.bark_up = true;
+        } else if text_trim == BARK_FAILS
+            || text_trim == BARK_WEARS_OFF
+            || text_trim.ends_with(BARK_CRUMBLES)
+        {
+            self.bark_up = false;
+        }
+        // Experience absorbed at once, and the brooch rubbed for it.
+        self.character.experience.read_line(text);
         // The character's own stun, in rounds.
         self.read_stun(text, at);
         // The six statuses that arrive only as prose, never as an indicator.
@@ -234,9 +323,48 @@ impl super::GameState {
         {
             self.record_cooldown(&landing, now);
         }
+        // A timer effect the game never lists, up or down by its message
+        // alone: kept among the buffs by its number, as a dialog would.
+        match crate::spells::timer_change(text) {
+            Some(crate::spells::TimerChange::Up { spell, name, secs }) => {
+                let effect = super::effects::Effect {
+                    category: "Buffs".to_owned(),
+                    text: name,
+                    ends_at: None,
+                    percent: 100,
+                };
+                self.effects
+                    .insert_by_message(spell.to_string(), effect, secs, at);
+            }
+            Some(crate::spells::TimerChange::Down { spell }) => {
+                self.effects.remove(&spell.to_string());
+            }
+            None => {}
+        }
         // The stow and ready lists.
         if let Some(event) = super::containers::classify_text(line, text) {
             self.containers.apply(&event);
         }
     }
 }
+
+/// A hand as a swing's record keeps it: the item when holding one.
+fn held_item(hand: &super::hands::Hand) -> Option<super::combat::event::HeldItem> {
+    match hand {
+        super::hands::Hand::Holding { id, name, .. } => Some(super::combat::event::HeldItem {
+            id: id.as_deref().and_then(|id| id.parse().ok()),
+            name: name.clone(),
+        }),
+        super::hands::Hand::Unknown | super::hands::Hand::Empty => None,
+    }
+}
+
+/// Barkskin formed.
+const BARK_FORMS: &str = "A knobby layer of bark swiftly forms on you.";
+/// Barkskin failed to form.
+const BARK_FAILS: &str = "A knobby layer of bark begins to form on you, but rapidly crumbles away.";
+/// Barkskin wore off.
+const BARK_WEARS_OFF: &str =
+    "The knobby layer of bark on you creaks and twists briefly before disintegrating.";
+/// The bark absorbed and crumbled: gone.
+const BARK_CRUMBLES: &str = "The bark crackles as it crumbles to dust.";

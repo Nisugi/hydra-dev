@@ -632,7 +632,10 @@ impl Solver for DayPass {
                 self.at = At::Ending(true);
                 Next::Put(put)
             }
-            At::Clerk | At::ToBank(_) | At::FromBank(_) if !seen.ok => self.end(true),
+            // A move of the bank walk failed: the walker is on the way,
+            // at neither end of the exit. Failed, so the exit is banned,
+            // rather than Done, which would only plan the trip again.
+            At::Clerk | At::ToBank(_) | At::FromBank(_) if !seen.ok => self.end(false),
             At::Clerk => self.arrive(seen),
             At::Unhidden => self.ask(0),
             // The first asking is only quoted a price.

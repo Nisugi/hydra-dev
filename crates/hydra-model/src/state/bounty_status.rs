@@ -16,6 +16,7 @@
 //! | `Come back in about N minutes if you want another task.` | the guild is on a timer |
 //! | `I have removed you from your current assignment` | the task is gone |
 //! | `You have N expedited task reassignment vouchers remaining` | how many skips are left |
+//! | `All done with that assignment?  Good job, ...` | the task was turned in; its reward follows |
 //!
 //! The wait is **minutes, as the guild states them**, not an absolute time.
 //! The line says "about", so converting it to a deadline here would invent a
@@ -61,6 +62,14 @@ pub struct BountyStatus {
     pub refusal: Option<Refusal>,
     /// `You have N expedited task reassignment vouchers remaining`.
     pub vouchers: Option<u32>,
+    /// Tasks the guild has taken as done since login: counted up at each
+    /// `All done with that assignment?` line. A reader that watches it rise
+    /// knows the next experience to arrive is the task's reward.
+    pub finished: u32,
+    /// The bounty stream's lines since the game last cleared it, as it
+    /// said them: what a Lich that starts late is handed, since it reads
+    /// the task from the game's own words.
+    said: Vec<String>,
 }
 
 impl BountyStatus {
@@ -89,7 +98,27 @@ impl BountyStatus {
             self.vouchers = Some(vouchers);
             return changed;
         }
+        if task_finished(text) {
+            self.finished = self.finished.saturating_add(1);
+            return true;
+        }
         false
+    }
+
+    /// The game cleared the bounty stream: what it says next is the task.
+    pub fn stream_cleared(&mut self) {
+        self.said.clear();
+    }
+
+    /// A line the game said on the bounty stream, kept as it said it.
+    pub fn stream_said(&mut self, line: &str) {
+        self.said.push(line.to_owned());
+    }
+
+    /// The bounty stream's lines since the game last cleared it.
+    #[must_use]
+    pub fn stream_lines(&self) -> &[String] {
+        &self.said
     }
 
     /// The current task. `None`: nobody has asked.
@@ -119,6 +148,14 @@ impl BountyStatus {
     pub fn clear(&mut self) {
         *self = Self::default();
     }
+}
+
+/// The guild taking a task as done: `... says, "All done with that
+/// assignment?  Good job, ..."`. The clerk's name and the praise after vary;
+/// the question does not.
+#[must_use]
+pub fn task_finished(line: &str) -> bool {
+    line.contains("says, \"All done with that assignment?")
 }
 
 /// `You have N expedited task reassignment vouchers remaining`. The count may

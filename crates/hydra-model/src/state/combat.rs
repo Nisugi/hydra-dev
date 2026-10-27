@@ -98,6 +98,7 @@ pub mod damage;
 pub mod defs;
 pub mod event;
 pub mod flare;
+pub mod marks;
 pub mod outcome;
 pub mod parse;
 pub mod resolution;
@@ -108,5 +109,6 @@ pub mod tracker;
 pub mod ucs;
 
 pub use event::{AttackEvent, ChunkFacts, Fact};
+pub use marks::{LineMark, MarkKind};
 pub use target::Actor;
 pub use tracker::CombatTracker;

@@ -225,6 +225,11 @@ impl Ocean {
         &self.rooms
     }
 
+    /// Where the room the game numbers `uid` sits among [`Self::rooms`].
+    pub(crate) fn index_of(&self, uid: i64) -> Option<usize> {
+        self.by_uid.get(&uid).copied()
+    }
+
     /// The room the game numbers `uid`.
     #[must_use]
     pub fn room(&self, uid: i64) -> Option<&OceanRoom> {
@@ -530,8 +535,9 @@ mod tests {
             .port_of_pier_titled("Talon Isle, Docks")
             .expect("a pier");
         assert_eq!(
-            (grief.name.as_str(), grief.uid),
-            ("Sailor's Grief", 7_116_648)
+            (grief.name.as_str(), grief.uid, grief.handler),
+            ("Sailor's Grief", 7_116_648, Some(7_150_106)),
+            "its warden stands at the docks' foot"
         );
     }
 

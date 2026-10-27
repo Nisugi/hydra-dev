@@ -10,14 +10,15 @@
 <meta name="theme-color" content="#0d1115">
 <title>Hydra</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg">
-<link rel="stylesheet" href="/workspace.css">
+<link rel="icon" href="/icon.png" type="image/png">
+<link rel="apple-touch-icon" href="/touch.png">
+<link rel="stylesheet" href="/wide.css">
 <link rel="stylesheet" href="/app.css">
 <style id="stream-style"></style>
 </head>
 <body>
 <div id="banner" hidden></div>
+<div id="alerts" hidden title="Tap to take it away"></div>
 
 <section id="hub" hidden>
   <header class="bar">
@@ -119,15 +120,18 @@
     <section data-part="cooldowns"><h2>Cooldowns</h2><div id="drawer-cooldowns" class="effect-list"></div></section>
     <section data-part="injuries"><h2>Injuries</h2><div id="drawer-injuries" class="injuries-body"></div></section>
     <section data-part="known-spells"><h2>Known spells</h2><div id="drawer-known-spells" class="spell-list"></div></section>
+    <section data-part="eg-merchants"><h2>Ebon Gate merchants</h2><div id="drawer-eg-merchants" class="merchant-list"></div></section>
     <section data-part="inventory"><h2>Inventory</h2><button id="drawer-inventory" class="drawer-link" type="button">Open the inventory ›</button></section>
     <section data-part="tasks"><h2>Tasks</h2><button id="drawer-tasks" class="drawer-link" type="button">Open the tasks ›</button></section>
+    <section data-part="trainer"><h2>Skill trainer</h2><button id="drawer-trainer" class="drawer-link" type="button">Open the skill trainer ›</button></section>
+    <section data-part="notes"><h2>Notes</h2><button id="drawer-notes" class="drawer-link" type="button">Open the notes ›</button></section>
   </div>
 </section>
 
 
 
-<!-- A wide screen's play page: the workspace's five zones of modules. Where
-     each module sits is the workspace's; this is only where it starts. -->
+<!-- A wide screen's play page: the wide layout's five zones of modules. Where
+     each module sits is the wide layout's; this is only where it starts. -->
 <div id="desktop" class="desktop-shell" hidden>
   <header class="application-header">
     <nav class="menu-bar" aria-label="Menu">
@@ -136,23 +140,25 @@
       <button id="desktop-view" class="menu-button" type="button">Settings</button>
       <button id="desktop-inventory" class="menu-button" type="button">Inventory</button>
       <button id="desktop-tasks" class="menu-button" type="button">Tasks</button>
-      <div class="workspace-menu-control">
-        <button id="workspace-menu-button" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu">Workspace</button>
-        <div id="workspace-menu" class="module-menu" role="menu" aria-labelledby="workspace-menu-button" hidden></div>
+      <button id="desktop-trainer" class="menu-button" type="button">Trainer</button>
+      <button id="desktop-notes" class="menu-button" type="button">Notes</button>
+      <div class="wide-menu-control">
+        <button id="wide-menu-button" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="wide-menu">Layout</button>
+        <div id="wide-menu" class="module-menu" role="menu" aria-labelledby="wide-menu-button" hidden></div>
       </div>
     </nav>
     <div class="title-bar">
       <h1 id="desktop-name">Hydra</h1>
       <div class="header-status">
-        <output id="workspace-status" class="workspace-status" role="status" aria-live="polite">Default workspace</output>
-        <output id="desktop-said" class="workspace-status" aria-live="polite"></output>
+        <output id="wide-status" class="wide-status" role="status" aria-live="polite">Default layout</output>
+        <output id="desktop-said" class="wide-status" aria-live="polite"></output>
         <output id="desktop-state" class="connection-status" aria-live="polite"></output>
       </div>
     </div>
   </header>
 
-  <main id="workspace" class="workspace" aria-label="Character workspace">
-    <section class="workspace-zone zone-top" data-zone="top" aria-label="Top workspace zone">
+  <main id="wide" class="wide" aria-label="Character layout">
+    <section class="wide-zone zone-top" data-zone="top" aria-label="Top layout zone">
       <section class="pane" data-module="thoughts" aria-labelledby="thoughts-heading">
         <header class="pane-header"><h2 id="thoughts-heading">Thoughts</h2></header>
         <div id="thoughts-output" class="pane-output text-output" data-module-body role="log"></div>
@@ -163,8 +169,8 @@
       </section>
     </section>
 
-    <div class="workspace-middle">
-      <section class="workspace-zone zone-left" data-zone="left" aria-label="Left workspace zone">
+    <div class="wide-middle">
+      <section class="wide-zone zone-left" data-zone="left" aria-label="Left layout zone">
         <section class="pane" data-module="active-spells" aria-labelledby="spells-heading">
           <header class="pane-header"><h2 id="spells-heading">Active Spells</h2></header>
           <div id="spells-output" class="pane-output effect-list" data-module-body></div>
@@ -175,7 +181,7 @@
         </section>
       </section>
 
-      <section class="workspace-zone zone-center" data-zone="center" aria-label="Centre workspace zone">
+      <section class="wide-zone zone-center" data-zone="center" aria-label="Centre layout zone">
         <section class="pane room-pane" data-module="room" aria-labelledby="room-heading">
           <header class="pane-header"><h2 id="room-heading">Room</h2></header>
           <div id="room-output" class="room-content" data-module-body></div>
@@ -198,7 +204,7 @@
         </section>
       </section>
 
-      <section class="workspace-zone zone-right" data-zone="right" aria-label="Right workspace zone">
+      <section class="wide-zone zone-right" data-zone="right" aria-label="Right layout zone">
         <section class="pane" data-module="hotbars" aria-labelledby="hotbars-heading">
           <header class="pane-header"><h2 id="hotbars-heading">Hotbars</h2></header>
           <div id="hotbars-output" class="pane-output" data-module-body></div>
@@ -207,6 +213,10 @@
           <header class="pane-header"><h2 id="known-spells-heading">Known Spells</h2></header>
           <div id="known-spells-output" class="pane-output spell-list" data-module-body></div>
         </section>
+        <section class="pane" data-module="eg-merchants" aria-labelledby="eg-merchants-heading">
+          <header class="pane-header"><h2 id="eg-merchants-heading">Ebon Gate Merchants</h2></header>
+          <div id="eg-merchants-output" class="pane-output merchant-list" data-module-body></div>
+        </section>
         <section class="pane compass-pane" data-module="compass" aria-labelledby="compass-heading">
           <header class="pane-header"><h2 id="compass-heading">Compass</h2></header>
           <div id="compass-output" class="compass-grid" data-module-body role="group" aria-label="Ways out"></div>
@@ -214,7 +224,7 @@
       </section>
     </div>
 
-    <section class="workspace-zone zone-bottom" data-zone="bottom" aria-label="Bottom workspace zone">
+    <section class="wide-zone zone-bottom" data-zone="bottom" aria-label="Bottom layout zone">
       <section class="hands-strip" data-module="hands" aria-label="Hands and prepared spell">
         <div id="hands-output" class="hands-body" data-module-body></div>
       </section>
@@ -244,7 +254,7 @@
 
 <div id="wheel-layer" class="wheel-layer" hidden></div>
 
-<button id="hl-from" class="hl-from" type="button" hidden>✦ Highlight</button>
+<button id="hl-from" class="hl-from" type="button" hidden>✦ Trigger</button>
 
 <div id="tasks" class="settings inventory tasks" role="dialog" aria-modal="true" aria-label="Tasks" hidden>
   <div class="settings-body">
@@ -258,6 +268,63 @@
     <div id="tasks-bounty" class="task-bounty"></div>
     <h2>Objectives</h2>
     <div id="tasks-objectives"></div>
+  </div>
+</div>
+
+<div id="notes" class="settings inventory notes" role="dialog" aria-modal="true" aria-label="Notes" hidden>
+  <div class="settings-body">
+    <header class="drawer-head">
+      <strong>Notes</strong>
+      <button id="notes-close" class="ghost" type="button" aria-label="Close">✕</button>
+    </header>
+    <div class="notes-panes">
+      <div class="notes-side">
+        <div id="notes-list" class="notes-list"></div>
+        <div class="notes-make">
+          <input id="notes-new-name" type="text" placeholder="new note" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button id="notes-new" class="inv-refresh" type="button">New</button>
+        </div>
+      </div>
+      <div class="notes-main">
+        <div class="notes-head">
+          <strong id="notes-head"></strong>
+          <button id="notes-edit" class="inv-refresh" type="button" hidden>Edit</button>
+          <button id="notes-save" class="inv-refresh" type="button" hidden>Save</button>
+          <button id="notes-forget" class="ghost" type="button" title="Take this note out" hidden>Forget</button>
+        </div>
+        <div id="notes-body" class="notes-body"></div>
+        <textarea id="notes-text" class="notes-text" rows="10" spellcheck="false" hidden></textarea>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="trainer" class="settings inventory trainer" role="dialog" aria-modal="true" aria-label="Skill trainer" hidden>
+  <div class="settings-body">
+    <header class="drawer-head">
+      <strong>Skill trainer</strong>
+      <button id="trainer-load" class="inv-refresh" type="button" title="Read your skills from play.net: sends goals">Load</button>
+      <button id="trainer-web" class="inv-refresh" type="button" title="Open play.net's skill manager instead: sends goals web">Website</button>
+      <button id="trainer-close" class="ghost" type="button" aria-label="Close">✕</button>
+    </header>
+    <p id="trainer-said" class="muted" hidden></p>
+    <div id="trainer-controls" class="trainer-controls" hidden>
+      <div class="trainer-row">
+        <button id="trainer-apply" type="button" title="Save these goals on play.net, and tell the game">Apply</button>
+        <button id="trainer-reset" type="button" title="Every goal back to the ranks it has">Reset</button>
+        <span class="muted small">Step</span>
+        <span id="trainer-steps" class="trainer-steps"></span>
+      </div>
+      <div class="trainer-row">
+        <select id="trainer-profiles" aria-label="Goal profiles"></select>
+        <button id="trainer-profile-load" type="button" title="Load these goals: Apply saves them">Load</button>
+        <button id="trainer-profile-delete" type="button" title="Delete this profile">Delete</button>
+      </div>
+      <div class="trainer-row">
+        <input id="trainer-profile-name" type="text" placeholder="Profile name" aria-label="Profile name">
+        <button id="trainer-profile-save" type="button" title="Save the goals now under this name">Save</button>
+      </div>
+    </div>
+    <div id="trainer-sheet"></div>
   </div>
 </div>
 
@@ -301,29 +368,29 @@
     <h2>Looks</h2>
     <div id="set-looks"></div>
     <h2>Sync</h2>
-    <p class="muted small">The phone's own, copied to this computer or from it: the way to share them with another phone, or carry the highlights between computers. Nothing is copied unasked.</p>
+    <p class="muted small">The phone's own, copied to this computer or from it: the way to share them with another phone, or carry the triggers between computers. Nothing is copied unasked.</p>
     <div id="set-sync"></div>
     <h2>Wheel</h2>
     <p class="muted small">The phone has a wheel of its own; this Hydra's, from its controller file, can come first.</p>
     <div id="set-wheel"></div>
-    <h2>Highlights</h2>
+    <h2>Triggers</h2>
     <p class="muted small">Every character's, kept by Hydra: a change here is the window's too.</p>
-    <button id="set-highlights" class="entry" type="button">Edit highlights…</button>
+    <button id="set-highlights" class="entry" type="button">Edit triggers…</button>
   </div>
 </div>
 
-<div id="highlights" class="settings highlights" role="dialog" aria-modal="true" aria-label="Highlights" hidden>
+<div id="highlights" class="settings highlights" role="dialog" aria-modal="true" aria-label="Triggers" hidden>
   <div class="settings-body">
     <header class="drawer-head">
       <button id="hl-back" class="ghost" type="button" aria-label="Back to the list" hidden>◀</button>
-      <strong id="hl-title">Highlights</strong>
+      <strong id="hl-title">Triggers</strong>
       <button id="hl-close" class="ghost" type="button" aria-label="Close">✕</button>
     </header>
     <p id="hl-said" class="said" role="status" hidden></p>
     <div id="hl-list">
       <div class="set-row">
         <button id="hl-new" class="entry hl-new" type="button">New</button>
-        <input id="hl-filter" class="hl-input" type="search" placeholder="Find" aria-label="Find a highlight">
+        <input id="hl-filter" class="hl-input" type="search" placeholder="Find" aria-label="Find a trigger">
       </div>
       <p id="hl-count" class="muted small"></p>
       <div id="hl-groups"></div>
@@ -345,14 +412,14 @@
       <h2>The line</h2>
       <label class="hl-check"><input id="hl-squelch" type="checkbox"> Hidden</label>
       <label class="hl-field">Written instead <input id="hl-substitute" class="hl-input" placeholder="$1 is a pattern's first group" autocapitalize="off" spellcheck="false"></label>
-      <label class="hl-field">Sent to the stream <input id="hl-redirect" class="hl-input" placeholder="thoughts, familiar, …" autocapitalize="off" spellcheck="false"></label>
-      <label class="hl-check"><input id="hl-copy" type="checkbox"> Kept in the story as well</label>
       <h2>On the computer</h2>
       <label class="hl-field">Sound <select id="hl-sound"></select></label>
       <label class="hl-check"><input id="hl-alert-on" type="checkbox"> A banner in the window</label>
       <input id="hl-alert" class="hl-input" placeholder="Its words; none, the line" aria-label="The banner's words">
       <label class="hl-check"><input id="hl-notify-on" type="checkbox"> A notification</label>
       <input id="hl-notify" class="hl-input" placeholder="Its words; none, the line" aria-label="The notification's words">
+      <label class="hl-check"><input id="hl-push-on" type="checkbox"> Push to phone</label>
+      <input id="hl-push" class="hl-input" placeholder="Its words; none, the line" aria-label="The push's words">
       <h2>What it does</h2>
       <label class="hl-field">Sends to the game <textarea id="hl-send" class="hl-input" rows="2" placeholder="One command a line; $1 is a pattern's first group" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label>
       <p class="muted small">Only when this holds of the character:</p>
@@ -380,6 +447,7 @@
       </div>
       <h2>Also</h2>
       <label class="hl-field">Rumble pattern <input id="hl-rumble" class="hl-input" placeholder="short, long, double, or the controller file's" autocapitalize="off" spellcheck="false"></label>
+      <label class="hl-field">Picture after the line <input id="hl-picture" class="hl-input" placeholder="https address, data URI, or a file in the pictures folder" autocapitalize="off" spellcheck="false"></label>
       <div class="set-row">
         <label class="hl-field">Cooldown seconds <input id="hl-cooldown" class="hl-input" type="number" min="0" step="0.5" placeholder="3"></label>
         <label class="hl-field">Volume % <input id="hl-volume" class="hl-input" type="number" min="0" max="100" placeholder="100"></label>
@@ -387,6 +455,7 @@
       <label class="hl-check"><input id="hl-speak-on" type="checkbox"> Spoken aloud</label>
       <input id="hl-speak" class="hl-input" placeholder="Its words; none, the line" aria-label="The spoken words">
       <label class="hl-field">Whose <input id="hl-characters" class="hl-input" placeholder="Everyone's; or names apart by commas" autocapitalize="off" spellcheck="false"></label>
+      <label class="hl-field">Stream <input id="hl-stream" class="hl-input" placeholder="Every line shown; or a stream's alone: lookout, combat" autocapitalize="off" spellcheck="false"></label>
       <h2>Switch</h2>
       <label class="hl-check"><input id="hl-on" type="checkbox"> On</label>
       <p id="hl-problem" class="hl-problem" hidden></p>

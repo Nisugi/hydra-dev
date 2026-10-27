@@ -37,7 +37,7 @@
 //! **A Lich that stops reading is let go, never waited on** (as the
 //! session's copy is): one whose script's hook never returns reads neither
 //! its game nor its standard input. Each write to it is a task of its own
-//! ([`feed`]), so a stop, its exit, and the [`WIRE_CHUNKS`] chunks it has
+//! (`feed`), so a stop, its exit, and the [`WIRE_CHUNKS`] chunks it has
 //! left unread are always seen, and end it.
 //!
 //! # Hydra is `stormfront`
@@ -46,7 +46,7 @@
 //! come out unescaped and the many scripts that ask for `stormfront` would
 //! take another branch. Hydra speaks Wrayth's protocol, which Lich calls
 //! `stormfront`: Lich is started with `--stormfront`, and, for a Lich release
-//! that drops that flag in pipe mode, [`STORMFRONT`] puts `unknown` back to
+//! that drops that flag in pipe mode, `STORMFRONT` puts `unknown` back to
 //! `stormfront` whenever Lich sets it.
 
 use std::collections::VecDeque;
@@ -64,8 +64,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufRea
 use tokio::net::TcpListener;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
-use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -78,9 +78,28 @@ pub const CONNECT_DEADLINE: Duration = Duration::from_mins(1);
 /// go. Lich says it as it connects.
 const KEY_DEADLINE: Duration = Duration::from_secs(5);
 
-/// How long Lich has to exit once its standard input closes before it is
-/// killed. It usually takes under a second.
-const STOP_DEADLINE: Duration = Duration::from_secs(5);
+/// How long what the player types for Lich has waited for Lich to know the
+/// character before the player is told it still waits.
+///
+/// Lich learns whose game it is from the game's `<app char=...>` line, and
+/// a script run before then -- a `;` typed as the character logs in --
+/// reads the character's settings under no name at all: Lich then keeps an
+/// empty set for the session, and saves it over the character's own. So
+/// the typing waits until Lich has passed that line on to its frontend,
+/// which it does only once it has read it, however long that is: handed
+/// sooner, it would do the harm the wait is for. What waits when Lich ends
+/// is listed as never given.
+pub const NAMED_TOLD: Duration = Duration::from_secs(10);
+
+/// What Lich passes on to its frontend once it knows the character: the
+/// game's line naming it.
+const NAMED: &[u8] = b"<app ";
+
+/// How long a player's Lich has to exit once its standard input closes
+/// before it is killed: as long as Lich gives its own shutdown -- its
+/// scripts' last steps, its settings saved, its database closed -- before
+/// it forces itself out. It usually takes a second or two.
+pub const STOP_DEADLINE: Duration = Duration::from_mins(1);
 
 /// How many of Lich's last lines of standard error are kept to say why it
 /// ended.
@@ -117,6 +136,9 @@ pub struct Launch {
     /// Lich's environment beyond Hydra's (less any password,
     /// [`crate::child`]): a test keeps Lich off the network.
     pub env: Vec<(OsString, OsString)>,
+    /// How long it has to exit once its standard input closes before it is
+    /// killed: [`STOP_DEADLINE`] for a player's Lich.
+    pub stop_within: Duration,
 }
 
 /// How a relay ended.
@@ -282,32 +304,32 @@ async fn relay(
     else {
         return Ended::Failed("its standard streams were not piped".to_owned());
     };
-    show(stdout, door.clone());
+    let named = show(stdout, door.clone());
     let mut errors = keep_errors(stderr);
     if let Err(why) = stdin
         .write_all(format!("{key}\n{VERSION}\n").as_bytes())
         .await
     {
-        finish(child, stdin).await;
+        finish((child, launch.stop_within), stdin).await;
         return Ended::Failed(why.to_string());
     }
 
     let taken = tokio::select! {
         taken = accept_keyed(&listener, &key) => taken,
         () = tokio::time::sleep(CONNECT_DEADLINE) => {
-            finish(child, stdin).await;
+            finish((child, launch.stop_within), stdin).await;
             return Ended::NeverConnected { errors: errors.tail().await };
         }
         status = child.wait() => return exited(status, &mut errors).await,
         () = stop.cancelled() => {
-            finish(child, stdin).await;
+            finish((child, launch.stop_within), stdin).await;
             return Ended::Stopped;
         }
     };
     let (reader, writer) = match taken {
         Ok(taken) => taken,
         Err(why) => {
-            finish(child, stdin).await;
+            finish((child, launch.stop_within), stdin).await;
             return Ended::Failed(why.to_string());
         }
     };
@@ -323,16 +345,22 @@ async fn relay(
     let (typed_in, unwritten) = feed(stdin, TYPED_LINES, quit.clone());
     let mut lines = read_lines(reader);
     let (mut lines_open, mut typing_open) = (true, true);
+    let mut waits = Waits::new(named);
     let ended = loop {
+        waits.hand_held(&typed_in, door);
         tokio::select! {
+            changed = waits.named.changed(), if !waits.knows => {
+                waits.knows = changed.is_err() || *waits.named.borrow();
+            }
+            () = tokio::time::sleep_until(waits.by), if !waits.knows && !waits.told => waits.tell(door),
             chunk = wire.next() => {
                 let Some(chunk) = chunk else {
                     let ended = if wire.fell_behind() { Ended::FellBehind } else { Ended::SessionGone };
-                    break let_go(child, &quit, ended).await;
+                    break let_go((child, launch.stop_within), &quit, ended).await;
                 };
                 // Closed: a Lich that hung up is going, and its exit says why.
                 if let Err(TrySendError::Full(_)) = game.try_send(chunk) {
-                    break let_go(child, &quit, Ended::FellBehind).await;
+                    break let_go((child, launch.stop_within), &quit, Ended::FellBehind).await;
                 }
             }
             line = lines.recv(), if lines_open => match line {
@@ -340,29 +368,114 @@ async fn relay(
                 None => lines_open = false,
             },
             typed = typing.next(), if typing_open => match typed {
-                Some(line) => {
-                    if let Err(TrySendError::Full(_)) = typed_in.try_send(format!("{line}\n").into_bytes()) {
-                        door.say(Notice::line(
-                            NoticeKind::Warn,
-                            format!("Lich is not reading what is typed for it ({TYPED_LINES} lines wait): not handed: {line}"),
-                        ));
-                    }
-                }
+                Some(line) => waits.typed(&typed_in, door, line),
                 None => typing_open = false,
             },
             status = child.wait() => break exited(status, &mut errors).await,
-            () = stop.cancelled() => break let_go(child, &quit, Ended::Stopped).await,
+            () = stop.cancelled() => break let_go((child, launch.stop_within), &quit, Ended::Stopped).await,
         }
     };
     quit.cancel();
-    if let Ok(left) = unwritten.await {
-        unsent.extend(left.iter().map(|line| {
+    let left = unwritten.await.unwrap_or_default();
+    unsent.extend(never_given(std::mem::take(&mut waits.held), &left));
+    ended
+}
+
+/// What was typed for Lich and never given to it, in the order it was
+/// typed: what waited for Lich to know the character, then what waited to
+/// be written to it.
+fn never_given(held: Vec<String>, unwritten: &[Vec<u8>]) -> Vec<String> {
+    held.into_iter()
+        .chain(unwritten.iter().map(|line| {
             String::from_utf8_lossy(line)
                 .trim_end_matches(['\r', '\n'])
                 .to_owned()
-        }));
+        }))
+        .collect()
+}
+
+/// What is typed for Lich waits until Lich knows the character: held, in
+/// order, the player told as it begins to wait, and again past
+/// [`NAMED_TOLD`].
+struct Waits {
+    named: watch::Receiver<bool>,
+    knows: bool,
+    by: tokio::time::Instant,
+    /// The player has been told it still waits, past `by`.
+    told: bool,
+    held: Vec<String>,
+}
+
+impl Waits {
+    fn new(named: watch::Receiver<bool>) -> Self {
+        let knows = *named.borrow();
+        Self {
+            knows,
+            named,
+            by: tokio::time::Instant::now() + NAMED_TOLD,
+            told: false,
+            held: Vec::new(),
+        }
     }
-    ended
+
+    /// Past [`NAMED_TOLD`] and Lich still not knowing the character: the
+    /// player told what still waits, once.
+    fn tell(&mut self, door: &LichDoor) {
+        self.told = true;
+        if self.held.is_empty() {
+            return;
+        }
+        door.say(Notice::line(
+            NoticeKind::Warn,
+            format!(
+                "Lich has not said it knows the character yet: {} line(s) wait, and go as soon as it does.",
+                self.held.len()
+            ),
+        ));
+    }
+
+    /// `line` typed: handed now if Lich knows the character, else held.
+    fn typed(&mut self, typed_in: &mpsc::Sender<Vec<u8>>, door: &LichDoor, line: String) {
+        if self.knows {
+            hand_typed(typed_in, door, &line);
+            return;
+        }
+        if self.held.is_empty() {
+            door.say(Notice::line(
+                NoticeKind::Info,
+                "Lich is still logging in; what you typed follows once it knows the character.",
+            ));
+        }
+        self.held.push(line);
+    }
+
+    /// What was held, handed once Lich knows the character.
+    fn hand_held(&mut self, typed_in: &mpsc::Sender<Vec<u8>>, door: &LichDoor) {
+        if self.knows {
+            for line in self.held.drain(..) {
+                hand_typed(typed_in, door, &line);
+            }
+        }
+    }
+}
+
+/// Hand `line`, typed for Lich, to its standard input through `typed_in`;
+/// the player told when Lich has stopped reading what is typed for it.
+fn hand_typed(typed_in: &mpsc::Sender<Vec<u8>>, door: &LichDoor, line: &str) {
+    if let Err(TrySendError::Full(_)) = typed_in.try_send(
+        format!(
+            "{line}
+"
+        )
+        .into_bytes(),
+    ) {
+        door.say(Notice::line(
+            NoticeKind::Warn,
+            format!(
+                "Lich is not reading what is typed for it ({TYPED_LINES} lines wait): not handed: {line}"
+            ),
+        ));
+    }
 }
 
 /// Writes each chunk sent to `out`, in order, from a task of its own, until
@@ -410,9 +523,13 @@ where
 /// Stop a Lich the relay had connected: its feeds end, which closes its
 /// standard input, and it is killed if it has not exited within
 /// [`STOP_DEADLINE`]. Says `ended`.
-async fn let_go(child: Child, quit: &CancellationToken, ended: Ended) -> Ended {
+async fn let_go(
+    (child, within): (Child, Duration),
+    quit: &CancellationToken,
+    ended: Ended,
+) -> Ended {
     quit.cancel();
-    reap(child).await;
+    reap(child, within).await;
     ended
 }
 
@@ -516,13 +633,39 @@ async fn pass_on(door: &LichDoor, line: &str) {
 
 /// Shows what Lich writes to its standard output, as it writes it, until
 /// it ends: read always, so Lich never waits to write it.
-fn show(mut stdout: ChildStdout, door: LichDoor) {
+fn show(mut stdout: ChildStdout, door: LichDoor) -> watch::Receiver<bool> {
+    let (named, knows) = watch::channel(false);
     tokio::spawn(hydra_mem::task(hydra_mem::Part::Lich, async move {
         let mut buf = vec![0; 8 * 1024];
+        let mut seen = Named::default();
         while let Ok(n @ 1..) = stdout.read(&mut buf).await {
+            if !*named.borrow() && seen.read(&buf[..n]) {
+                let _ = named.send(true);
+            }
             door.show(&buf[..n]);
         }
     }));
+    knows
+}
+
+/// Whether Lich's output has said [`NAMED`] yet, read chunk by chunk: the
+/// end of each kept, so the words split across two reads are found.
+#[derive(Debug, Default)]
+struct Named {
+    tail: Vec<u8>,
+}
+
+impl Named {
+    /// `chunk`, the next of Lich's output: whether [`NAMED`] has come.
+    fn read(&mut self, chunk: &[u8]) -> bool {
+        self.tail.extend_from_slice(chunk);
+        if self.tail.windows(NAMED.len()).any(|words| words == NAMED) {
+            return true;
+        }
+        let keep = self.tail.len().saturating_sub(NAMED.len() - 1);
+        self.tail.drain(..keep);
+        false
+    }
 }
 
 /// Lich's last lines of standard error, and the task reading them.
@@ -581,33 +724,84 @@ async fn exited(status: std::io::Result<ExitStatus>, errors: &mut Errors) -> End
 
 /// Stop Lich: close its standard input, and kill it if it has not exited
 /// within [`STOP_DEADLINE`].
-async fn finish(child: Child, stdin: ChildStdin) {
+async fn finish((child, within): (Child, Duration), stdin: ChildStdin) {
     drop(stdin);
-    reap(child).await;
+    reap(child, within).await;
 }
 
-/// Wait [`STOP_DEADLINE`] for Lich to exit, its standard input closed, and
-/// kill it if it has not; then wait as long again, and no longer. On Windows
-/// a killed Ruby that had stopped reading was seen to take more than ten
-/// seconds to be reported gone, and a stop that waits on it for ever is the
-/// wedge [`feed`] exists to prevent.
-async fn reap(mut child: Child) {
-    if tokio::time::timeout(STOP_DEADLINE, child.wait())
-        .await
-        .is_err()
-    {
+/// How long a Lich killed is waited for after, and no longer. On Windows a
+/// killed Ruby that had stopped reading was seen to take more than ten
+/// seconds to be reported gone, and a stop that waits on it for ever is
+/// the wedge [`feed`] exists to prevent.
+const KILLED_DEADLINE: Duration = Duration::from_secs(20);
+
+/// Wait `within` ([`STOP_DEADLINE`] for a player's Lich) for Lich to exit,
+/// its standard input closed, and kill it if it has not; then wait
+/// [`KILLED_DEADLINE`] for the kill to be reported, and no longer.
+async fn reap(mut child: Child, within: Duration) {
+    if tokio::time::timeout(within, child.wait()).await.is_err() {
         let _ = child.start_kill();
-        let _ = tokio::time::timeout(STOP_DEADLINE, child.wait()).await;
+        let _ = tokio::time::timeout(KILLED_DEADLINE, child.wait()).await;
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_keyed, feed, shared_symbol};
+    use super::{Named, accept_keyed, feed, never_given, shared_symbol};
     use tokio::io::AsyncWriteExt;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::mpsc::error::TrySendError;
     use tokio_util::sync::CancellationToken;
+
+    /// What is typed before Lich knows the character waits past the ten
+    /// seconds, the player told so, and goes only once Lich knows it.
+    #[tokio::test(start_paused = true)]
+    async fn typed_lines_wait_until_lich_knows_however_long() {
+        let (source, _game) = hydra_net::AnsweringSource::new(b"");
+        let session = hydra_session::Session::new(source);
+        let door = session.handle().lich_door();
+        let (named, knows) = tokio::sync::watch::channel(false);
+        let (typed_in, mut handed) = tokio::sync::mpsc::channel(8);
+        let mut waits = super::Waits::new(knows);
+        waits.typed(&typed_in, &door, ";eherbs".to_owned());
+        tokio::time::advance(super::NAMED_TOLD).await;
+        waits.tell(&door);
+        waits.hand_held(&typed_in, &door);
+        assert!(handed.try_recv().is_err(), "past ten seconds, still held");
+        let _ = named.send(true);
+        waits.knows = *waits.named.borrow();
+        waits.hand_held(&typed_in, &door);
+        assert_eq!(
+            handed.try_recv().ok(),
+            Some(
+                b";eherbs
+"
+                .to_vec()
+            )
+        );
+    }
+
+    /// What waited for Lich to know the character is said as never given,
+    /// before what waited to be written, as it was typed.
+    #[test]
+    fn lines_held_for_lich_are_said_as_never_given() {
+        let said = never_given(
+            vec![";eherbs".to_owned(), ";go2 bank".to_owned()],
+            &[b";later\n".to_vec()],
+        );
+        assert_eq!(said, [";eherbs", ";go2 bank", ";later"]);
+    }
+
+    /// Lich's naming line is found whole, and split across two reads.
+    #[test]
+    fn the_naming_line_is_found_split_or_whole() {
+        let mut whole = Named::default();
+        assert!(!whole.read(b"<prompt time=\"1\">&gt;</prompt>\n"));
+        assert!(whole.read(b"<app char=\"Nisugi\" game=\"Prime\"/>"));
+        let mut split = Named::default();
+        assert!(!split.read(b"Welcome.\n<a"));
+        assert!(split.read(b"pp char=\"Nisugi\"/>"));
+    }
 
     /// A reader that never reads: the feed's queue fills, so the relay sees
     /// it, and the write it is stuck in ends with `quit`.

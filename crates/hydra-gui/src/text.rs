@@ -8,12 +8,12 @@
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, Pos2, TextStyle};
 use hydra_ui::theme::{Palette, Token};
-use hydra_ui::{RunLink, StyledRun, run_token};
+use hydra_ui::{RunLink, StyledRun, run_rgb};
 
 use crate::theme::rgb;
 
 /// `runs` as one job, in `style`'s fonts and `palette`'s colours: a run's
-/// own colour (a highlight's), else its theme colour ([`run_token`]), else
+/// own colour (a highlight's), else its theme colour ([`run_rgb`]), else
 /// the text colour; monospace runs in the monospace font.
 pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) -> LayoutJob {
     let body = crate::theme::story_font(style);
@@ -33,7 +33,7 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
                     .color
                     .as_deref()
                     .and_then(|hex| Color32::from_hex(hex).ok())
-                    .or_else(|| run_token(run).map(|token| rgb(palette.get(token))))
+                    .or_else(|| run_rgb(run, palette).map(rgb))
                     .unwrap_or_else(|| style.visuals.text_color()),
                 background: run
                     .background
@@ -82,7 +82,65 @@ pub(crate) enum Acted {
 /// The line is selectable, so a link in it neither stops the line being
 /// selected nor breaks a selection across it. A drag selects; a click,
 /// which is no drag, is still the link's.
-pub(crate) fn linked(ui: &mut egui::Ui, mut job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
+pub(crate) fn linked(ui: &mut egui::Ui, job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
+    linked_in(ui, job, runs, false)
+}
+
+/// [`linked`] for a line that owns its row: its hit area runs to the
+/// right edge of what `ui` has, so a selection dragged past the end of
+/// the words still takes the line, and the next line below it. The words
+/// are laid out as they are: nothing is added to be selected.
+pub(crate) fn linked_row(ui: &mut egui::Ui, job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
+    linked_in(ui, job, runs, true)
+}
+
+/// `job` laid out as a label and, `to_edge`, the rest of its row claimed beside it:
+/// the words' own response, for clicks and drags, and a second over the
+/// whole row, for the selection, so a drag past the words' end still
+/// extends it. The words wrap or not as `ui` says; nothing is added to
+/// them.
+fn row_of(
+    ui: &mut egui::Ui,
+    job: LayoutJob,
+    sense: egui::Sense,
+    selectable: bool,
+    to_edge: bool,
+) -> (
+    Pos2,
+    std::sync::Arc<egui::Galley>,
+    egui::Response,
+    egui::Response,
+) {
+    let (at, galley, words) = egui::Label::new(job)
+        .sense(sense)
+        .selectable(selectable)
+        .layout_in_ui(ui);
+    if !to_edge {
+        let row = words.clone();
+        return (at, galley, words, row);
+    }
+    let rest = egui::Rect::from_min_max(
+        egui::pos2(words.rect.right(), words.rect.top()),
+        egui::pos2(
+            ui.max_rect().right().max(words.rect.right()),
+            words.rect.bottom(),
+        ),
+    );
+    let margin = ui.interact(
+        rest,
+        words.id.with("row-margin"),
+        egui::Sense::click_and_drag(),
+    );
+    let row = words.clone().union(margin);
+    (at, galley, words, row)
+}
+
+fn linked_in(
+    ui: &mut egui::Ui,
+    mut job: LayoutJob,
+    runs: &[StyledRun],
+    to_edge: bool,
+) -> Option<Acted> {
     // The link under the pointer last frame is drawn in the `selectedLink`
     // colour: the job's sections are its runs, one each.
     let hovered_id = ui.next_auto_id().with("hovered-link");
@@ -97,30 +155,38 @@ pub(crate) fn linked(ui: &mut egui::Ui, mut job: LayoutJob, runs: &[StyledRun]) 
     } else {
         egui::Sense::click()
     };
-    let (at, galley, response) = egui::Label::new(job)
-        .sense(sense)
-        .selectable(!carrying)
-        .layout_in_ui(ui);
+    let (at, galley, response, row) = row_of(ui, job, sense, !carrying, to_edge);
     let enabled = ui.is_enabled();
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, enabled, galley.text()));
-    if ui.is_rect_visible(response.rect) {
+    // Out of sight, a row still takes part in a selection being made: egui
+    // drops a selection whose either end it did not reach this frame, and
+    // the end the drag began at goes out of sight as the pane scrolls under
+    // it. It paints there, clipped, only while a selection is made.
+    // A row in a pane kept out of a selection -- `selectable_labels` off --
+    // paints as one carried does, its words not to be selected.
+    let selectable = !carrying && ui.style().interaction.selectable_labels;
+    if ui.is_rect_visible(response.rect) || (selectable && selecting(ui)) {
         let color = ui.visuals().text_color();
-        if carrying {
-            ui.painter()
-                .galley(at, std::sync::Arc::clone(&galley), color);
-        } else {
+        if selectable {
             egui::text_selection::LabelSelectionState::label_text_selection(
                 ui,
-                &response,
+                &row,
                 at,
                 std::sync::Arc::clone(&galley),
                 color,
                 egui::Stroke::NONE,
             );
+        } else {
+            ui.painter()
+                .galley(at, std::sync::Arc::clone(&galley), color);
         }
     }
     let run_at = |pointer: Pos2| {
+        // Only the words themselves: the row's margin past them is nobody's.
+        if !galley.rect.contains((pointer - at).to_pos2()) {
+            return None;
+        }
         // The nearest boundary between characters, and the character under
         // the pointer the one before it when the pointer is left of it: on
         // the right half of a link's last letter, the boundary is past it.
@@ -184,6 +250,15 @@ pub(crate) fn linked(ui: &mut egui::Ui, mut job: LayoutJob, runs: &[StyledRun]) 
     }
     let pointer = response.interact_pointer_pos()?;
     link_at(pointer).map(|link| Acted::Clicked(link, pointer))
+}
+
+/// Whether text is selected, or being selected, anywhere in the window.
+fn selecting(ui: &egui::Ui) -> bool {
+    ui.ctx()
+        .with_plugin(
+            |selection: &mut egui::text_selection::LabelSelectionState| selection.has_selection(),
+        )
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

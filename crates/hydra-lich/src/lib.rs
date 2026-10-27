@@ -12,7 +12,7 @@ pub mod relay;
 
 use std::path::{Path, PathBuf};
 
-pub use relay::{Ended, Launch, run};
+pub use relay::{Ended, Launch, STOP_DEADLINE, run};
 
 /// The player's Ruby: `ruby` on the `PATH`, else the newest under Lich's
 /// Windows install, `C:\Ruby4Lich5`. `None` when there is neither.

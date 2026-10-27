@@ -1,0 +1,30 @@
+[package]
+name = "hydra-exp"
+description = "Experience tracked: every absorption pulse recorded as the mind-state bar states it, and reported on"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The rows written, and the file they go to.
+hydra-ledger = { path = "../hydra-ledger" }
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
+# The experience, favor and resources as the character's state holds them.
+hydra-model = { path = "../hydra-model" }
+# The game's calendar: the day the reports count on.
+hydra-net = { path = "../hydra-net" }
+# The frames heard, for the bar that marks a pulse.
+hydra-protocol = { path = "../hydra-protocol" }
+# A session joined and its state looked at.
+hydra-session = { path = "../hydra-session" }
+# The recorder's task.
+tokio = { version = "1", features = ["rt", "sync"] }
+
+[dev-dependencies]
+# A session over a stand-in for the game, as the recorder's test needs.
+hydra-net = { path = "../hydra-net" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "test-util"] }
+
+[lints]
+workspace = true

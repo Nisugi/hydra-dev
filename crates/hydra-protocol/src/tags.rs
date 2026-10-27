@@ -3,8 +3,8 @@
 //! The list is knowledge of the protocol that lives nowhere else: every tag
 //! seen in recorded traffic, every tag a dispatch arm handles, and tags the
 //! game's own client recognises though recorded traffic has not happened to
-//! carry them. It holds **126**, all distinct, ASCII-sorted;
-//! `the_table_holds_126_tags` asserts the number.
+//! carry them. It holds **130**, all distinct, ASCII-sorted;
+//! `the_table_holds_130_tags` asserts the number.
 //!
 //! # Entries worth a note
 //!
@@ -49,8 +49,8 @@
 //!   `ignores`, `panels`, ...). It is a client-configuration document, and the
 //!   region is consumed whole.
 //! - Help text that merely looks like markup -- `<skill#>`, `<#ranks>`,
-//!   `<stat name>`. An XML name cannot contain `#` or a space; these reach the
-//!   user as text via `Frame::UnknownTag`.
+//!   `<stat name>`. An XML name cannot contain `#` or a space; the text
+//!   scanner keeps these as prose (`text::is_prose`).
 //!
 //! XML comments (`<!-- ... -->`) are also real wire content and are handled in
 //! [`crate::parser`], not here: a comment is not an element and has no name.
@@ -128,6 +128,9 @@ static KNOWN_WIRE_TAGS: &[&str] = &[
     "dropDownBox",
     "dynaStream",
     "editBox",
+    // An Ebon Gate merchant opening, posting rules, or closing. Recognised
+    // by the game's own client; not yet seen in recorded traffic.
+    "egMerchant",
     "endSetup",
     "exists",
     "exits",
@@ -196,6 +199,10 @@ static KNOWN_WIRE_TAGS: &[&str] = &[
     "roomDesc",
     "roommeta",
     "roundTime",
+    // A picture a Lich script places in the text; the game does not send
+    // it. Both spellings are read.
+    "sagaImage",
+    "sagaimage",
     "sentSettings",
     "sep",
     "settings",

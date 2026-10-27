@@ -34,6 +34,11 @@ pub(super) fn goal(route: Option<&ShownRoute>, you: u32) -> Option<u32> {
 const FLOW_GAP: f32 = 26.0;
 const FLOW_SPEED: f32 = 34.0;
 
+/// How often the marks are drawn again as they run: thirty times a second,
+/// a pixel or so of movement each, rather than every frame the window can
+/// draw.
+const FLOW_FRAME: std::time::Duration = std::time::Duration::from_millis(33);
+
 /// Marks running along the line through `along`, the way it goes: a small
 /// arrowhead every [`FLOW_GAP`] pixels, each moving toward the end. Drawn
 /// only where `rect` shows it, and the map asked to draw again, so they
@@ -60,7 +65,7 @@ pub(super) fn draw_flow(
             painter.line_segment([back - across * size, tip], stroke);
         }
     }
-    painter.ctx().request_repaint();
+    painter.ctx().request_repaint_after(FLOW_FRAME);
 }
 
 /// Where each mark is on the line through `along`, and the way the line

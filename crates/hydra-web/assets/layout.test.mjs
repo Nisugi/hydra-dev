@@ -7,8 +7,9 @@ const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString("b
 const {
   DEFAULT_DESPANA_LAYOUT,
   LAYOUT_ZONES,
-  WorkspaceLayout,
-  WorkspaceLayoutError,
+  Layout,
+  LayoutError,
+  answerStillFor,
   defaultDespanaModuleIds,
   layoutStorageKey,
   normalizeLayoutCharacter,
@@ -17,7 +18,7 @@ const {
 const MODULE_IDS = defaultDespanaModuleIds();
 
 function restore(saved = null, options = {}) {
-  return WorkspaceLayout.restore({
+  return Layout.restore({
     moduleIds: options.moduleIds || MODULE_IDS,
     defaults: options.defaults || DEFAULT_DESPANA_LAYOUT,
     saved,
@@ -86,7 +87,7 @@ test("Inventory nesting preference survives serialization and reset", () => {
   assert.equal(restored.snapshot().preferences.inventory.showNested, false);
 });
 
-test("factory workspace matches the proven Calvix starting layout", () => {
+test("factory layout matches the proven Calvix starting layout", () => {
   const snapshot = restore().snapshot();
 
   assert.deepEqual(snapshot.tracks, {
@@ -135,14 +136,15 @@ test("factory workspace matches the proven Calvix starting layout", () => {
       { id: "compass", zone: "right", weight: 110 },
       { id: "inventory", zone: "right", weight: 125 },
       { id: "known-spells", zone: "right", weight: 78 },
+      { id: "eg-merchants", zone: "right", weight: 120 },
     ],
   );
 });
 
-test("canonical workspace weights remain stable across repeated restore cycles", () => {
+test("canonical layout weights remain stable across repeated restore cycles", () => {
   let serialized = restore().serialize();
   for (let cycle = 0; cycle < 10; cycle += 1) {
-    const model = WorkspaceLayout.restore({
+    const model = Layout.restore({
       moduleIds: MODULE_IDS,
       defaults: DEFAULT_DESPANA_LAYOUT,
       saved: serialized,
@@ -268,7 +270,7 @@ test("resize-track accepts only dock tracks and clamps persisted pixels", () => 
   assert.equal(model.snapshot().tracks.right, 4096);
   assert.throws(
     () => model.apply({ type: "resize-track", zone: "center", pixels: 200 }),
-    (error) => error instanceof WorkspaceLayoutError && error.code === "track-zone",
+    (error) => error instanceof LayoutError && error.code === "track-zone",
   );
 });
 
@@ -347,7 +349,7 @@ test("invalid intents are transactional", () => {
   const before = model.snapshot();
   assert.throws(
     () => model.apply({ type: "move", id: "story", zone: "nowhere", index: 0 }),
-    WorkspaceLayoutError,
+    LayoutError,
   );
   assert.strictEqual(model.snapshot(), before);
   assert.throws(
@@ -358,7 +360,7 @@ test("invalid intents are transactional", () => {
       after: "room",
       delta: 1,
     }),
-    WorkspaceLayoutError,
+    LayoutError,
   );
   assert.strictEqual(model.snapshot(), before);
 });
@@ -378,9 +380,27 @@ test("reset is canonical, character-scoped, and idempotent", () => {
 
 test("per-character storage helpers are normalized, versioned, and isolated", () => {
   assert.equal(normalizeLayoutCharacter("  AsTeR  "), "aster");
-  assert.equal(layoutStorageKey("Aster"), "hydra.workspace.v1:aster");
-  assert.equal(layoutStorageKey("Briar"), "hydra.workspace.v1:briar");
+  assert.equal(layoutStorageKey("Aster"), "hydra.layout.v1:aster");
+  assert.equal(layoutStorageKey("Briar"), "hydra.layout.v1:briar");
   assert.notEqual(layoutStorageKey("Aster"), layoutStorageKey("Briar"));
-  assert.equal(layoutStorageKey("A B"), "hydra.workspace.v1:a%20b");
-  assert.throws(() => layoutStorageKey("   "), WorkspaceLayoutError);
+  assert.equal(layoutStorageKey("A B"), "hydra.layout.v1:a%20b");
+  assert.throws(() => layoutStorageKey("   "), LayoutError);
+});
+
+test("a late answer about one character's layout is never put over another's", () => {
+  // Alice's change goes; the page then shows Bob, whose first change has the
+  // same revision as Alice's, since showing a character starts it again.
+  const alice = { generation: 1, character: normalizeLayoutCharacter("Alice"), revision: 1 };
+  const bobNow = {
+    destroyed: false,
+    generation: 2,
+    character: normalizeLayoutCharacter("Bob"),
+    revision: 1,
+  };
+  assert.equal(answerStillFor(alice, bobNow), false, "Alice's answer, Bob shown");
+  const aliceNow = { ...bobNow, generation: 1, character: alice.character };
+  assert.equal(answerStillFor(alice, aliceNow), true, "still Alice, nothing since");
+  assert.equal(answerStillFor(alice, { ...aliceNow, revision: 2 }), false, "changed since");
+  assert.equal(answerStillFor(alice, { ...aliceNow, generation: 3 }), false, "loaded again");
+  assert.equal(answerStillFor(alice, { ...aliceNow, destroyed: true }), false, "the page closed");
 });

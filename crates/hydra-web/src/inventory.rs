@@ -165,9 +165,11 @@ fn add(snapshot: &InventorySnapshot, item: &InventoryItem, own: bool, items: &mu
         text: item.name.clone(),
         token: Some(token.name()),
         color: None,
+        named: None,
         background: None,
         bold: false,
         mono: false,
+        prompt: false,
         link: Some(RunLink::Object {
             exist: item.id.clone(),
             noun: item.noun.clone(),

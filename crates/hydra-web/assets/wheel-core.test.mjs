@@ -86,3 +86,13 @@ test("every aiming scenario, frame by frame", () => {
     }
   }
 });
+
+test("a folder's own turn turns its ring further than Back places it", () => {
+  const inside = [leaf("a"), leaf("b"), leaf("c")];
+  const placed = core.buildWheelView(inside, true, "down", 0);
+  const turned = core.buildWheelView(inside, true, "down", 30);
+  placed.layout.seats.forEach((seat, at) => {
+    const moved = mod360(turned.layout.seats[at].startDeg - seat.startDeg);
+    assert.ok(Math.abs(moved - 30) < 0.01, `seat ${at}: ${moved}`);
+  });
+});

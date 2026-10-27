@@ -145,7 +145,7 @@ impl Currency {
                 // its own.
                 self.notes = number(amount);
                 if let (Some(coins), Some(notes)) = (self.silver, self.notes) {
-                    self.silver_total = Some(coins + notes);
+                    self.silver_total = Some(coins.saturating_add(notes));
                 }
             }
         }

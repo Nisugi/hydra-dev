@@ -18,6 +18,11 @@
 //! each window the press reaches is let go, and whichever egui moved is the
 //! one kept. The others, let go but untouched, stay where they were.
 //!
+//! **A title hidden takes its strip off the window's top**, so what it
+//! holds stays where it was, and shown again it is given back above it,
+//! once drawn and so measured. Without its title a window can be as short
+//! as one line.
+//!
 //! **Zones**: each window lives in the main area or a
 //! drawer, drawn inside it (`crate::layout::Zones`). A window moved by a
 //! drag lands in the zone it is let go over, a drawer before the main area
@@ -26,12 +31,12 @@
 //! pass under the drawer it is being put in; a window resized is not, since
 //! egui lets a resize handle go when its window changes layer.
 
-use egui::{Id, LayerId, Order, Pos2, Rect, Stroke};
+use egui::{Id, LayerId, Order, Pos2, Rect, Stroke, Vec2, pos2};
 
 use super::drawers::backdrop;
 
 use super::{Play, PlayView, arrange, draw};
-use crate::layout::{CellRect, Holds, Layout, SMALLEST, Zone, Zones};
+use crate::layout::{CellRect, Holder, Holds, Layout, SMALLEST, Zone, Zones};
 use crate::snap::{self, Guide};
 use crate::theme::{self, T};
 use crate::widget::{Clicked, Seen};
@@ -130,6 +135,7 @@ impl Play {
             tags: view.tags,
             minimap: view.minimap,
             travel: view.travel,
+            notes: view.notes,
             trainer: view.trainer,
             hydra,
         };
@@ -197,6 +203,7 @@ impl Play {
         others: &[crate::widget::Character],
     ) -> (Drawn, Option<arrange::Released>) {
         let (session, arranging, offset) = (self.session, self.arranging, area.min.to_vec2());
+        let input_id = self.input_id();
         let (zones, lifted) = (&self.zones, self.moving == Moving::Carried);
         let (snapshot, story) = (seen.snapshot, seen.story);
         let (mut drawn, mut insides) = (Vec::new(), Vec::new());
@@ -205,7 +212,18 @@ impl Play {
         let Some(layout) = self.layout.as_mut() else {
             return ((drawn, insides), released);
         };
-        let (grid, locked) = (layout.grid, layout.locked);
+        let (guides, locked) = (layout.guides(), layout.locked);
+        // The theme's frame, when it names one: each window's border in
+        // place of egui's own.
+        let framed = crate::frames::worn(context);
+        // The frame's room above what a window holds, under its title.
+        let plain_top = egui::Frame::window(&context.global_style())
+            .total_margin()
+            .top;
+        let mut retitled = false;
+        // The windows above layer 0, and the drawers' backdrops under them,
+        // stacked once every window is drawn (`stacking`).
+        let (mut raised, mut under) = (Vec::new(), Vec::new());
         let mut drawing = draw::Drawing {
             seen,
             others,
@@ -215,6 +233,9 @@ impl Play {
             lines: &layout.lines,
             dolls: &layout.dolls,
             circles: layout.circles.as_ref(),
+            indicator_style: layout.indicator_style.as_ref(),
+            every_indicator: &layout.every_indicator,
+            every_effects: &layout.every_effects,
             aims: &layout.aims,
             remembered_aim: self.remembered.aim.as_deref(),
             labels: &layout.labels,
@@ -225,10 +246,16 @@ impl Play {
             hotbar_looks: &layout.hotbars,
             hotbars: &self.hotbars,
             timers: &layout.timers,
+            effects: &layout.effects,
+            chips: &layout.chips,
             minimaps: &layout.minimaps,
             faces: &layout.faces,
+            indicators: &layout.indicators,
+            customs: &layout.customs,
+            compasses: &layout.compasses,
             tracked: &self.tracked,
             profiles: &self.profiles,
+            containers: &self.containers,
             session,
             read: &mut self.read,
             sent: None,
@@ -239,8 +266,27 @@ impl Play {
             unread: Vec::new(),
             rects: Vec::new(),
             reordered: false,
+            typing: layout.has_input().then_some(super::command_line::Typing {
+                input: &mut self.input,
+                walked: &mut self.walked,
+                history: &self.history,
+                id: input_id,
+            }),
+            entered: false,
         };
         for holder in &mut layout.holders {
+            // A title just hidden: its strip, as last drawn, off the top.
+            if let Some(at) = self
+                .retitled
+                .iter()
+                .position(|(one, back)| *one == holder.id && !back)
+            {
+                self.retitled.swap_remove(at);
+                if let Some(&band) = self.title_bands.get(&holder.id) {
+                    retitle(zones, holder, -band);
+                    retitled = true;
+                }
+            }
             let Some(at) = zones.fit(holder.rect(), holder.zone) else {
                 continue;
             };
@@ -249,7 +295,10 @@ impl Play {
                 .engaged
                 .iter()
                 .any(|engaged| engaged.holder == holder.id);
-            let (id, title) = (holder.id, draw::title(&holder.holds, drawing.follows));
+            let (id, title) = (
+                holder.id,
+                draw::title(&holder.holds, drawing.follows, drawing.customs),
+            );
             // Its zone holds it, but a window under a gesture may be carried
             // anywhere in the play area.
             let within = if held {
@@ -259,50 +308,126 @@ impl Play {
                     .rect(holder.zone)
                     .map_or(area, |zone| zone.translate(offset))
             };
-            let order = if holder.zone == Zone::Main && !(held && lifted) {
+            // A drawer's window keeps its drawer's place: its layer counts
+            // in the play window's main area alone.
+            let layer = if holder.zone == Zone::Main {
+                holder.layer()
+            } else {
+                0
+            };
+            let order = if holder.zone == Zone::Main && !(held && lifted) && layer == 0 {
                 Order::Middle
             } else {
                 Order::Foreground
             };
             let shape = crate::theme::shape(context);
-            let titled = !holder.untitled || arranging;
-            let window = holder_window(title, id, at, held, within, session, &shape)
+            // Clear, a window is its widgets alone: no frame, no title, and
+            // a click goes through it.
+            let solidity = holder.solidity(arranging);
+            let bare = solidity <= 0.0;
+            // A clear window, its widgets alone, wears no frame.
+            let worn = framed.filter(|_| !bare);
+            let border = worn.map_or(0.0, |worn| worn.margin());
+            let frame_top = if worn.is_some() { border } else { plain_top };
+            let titled = holder.shows_title(arranging);
+            // Its title in its own colour and size, where it has them.
+            let mut title = egui::RichText::new(title);
+            if let Some(color) = holder.title_color {
+                title = title.color(crate::theme::rgb(color));
+            }
+            if let Some(size) = holder.title_size {
+                title = title.size(size);
+            }
+            let least = held.then(|| smallest(context, titled, border));
+            let mut window = holder_window(title, id, at, least, within, session, (&shape, border))
                 .title_bar(titled)
                 .order(order)
                 .movable(!locked)
-                .resizable(!locked);
+                .resizable(!locked)
+                .interactable(!bare);
+            let plain = if solidity < 1.0 {
+                see_through(context, solidity)
+            } else {
+                egui::Frame::window(&context.global_style())
+            };
+            if worn.is_some() {
+                window = window.frame(bordered(plain, border));
+            } else if solidity < 1.0 {
+                window = window.frame(plain);
+            }
+            let mut top = None;
             let shown = window.show(context, |ui| {
+                top = Some(ui.max_rect().min.y);
                 let inside = draw::holder(ui, &mut holder.holds, &mut drawing);
                 if let Holds::Custom(custom) = &mut holder.holds {
                     insides.push((id, inside.translate(-offset)));
                     if arranging {
                         released = released.or_else(|| {
-                            arrange::cells(ui, custom, id, inside, grid, &mut self.cell)
+                            arrange::cells(
+                                ui,
+                                custom,
+                                (id, drawing.tabs),
+                                inside,
+                                guides,
+                                &mut self.cell,
+                            )
                         });
                     }
                 }
             });
+            // Its frame, round the whole window and its title, over what it
+            // holds: the window's own border.
+            if let (Some(worn), Some(shown)) = (worn, &shown) {
+                let painter = context.layer_painter(shown.response.layer_id);
+                worn.paint_seen(&painter, shown.response.rect, solidity);
+            }
+            // How tall its title strip is drawn; a title just shown again,
+            // given back above what it holds.
+            if titled && let (Some(shown), Some(top)) = (&shown, top) {
+                let band = top - shown.response.rect.min.y - frame_top;
+                self.title_bands.insert(id, band);
+                if let Some(at) = self
+                    .retitled
+                    .iter()
+                    .position(|(one, back)| *one == id && *back)
+                {
+                    self.retitled.swap_remove(at);
+                    retitle(zones, holder, band);
+                    retitled = true;
+                }
+            }
             if holder.zone != Zone::Main && !(held && lifted) {
                 let layer = LayerId::new(Order::Foreground, self::id(session, id));
-                context.set_sublayer(backdrop(session, holder.zone), layer);
+                let drawer = backdrop(session, holder.zone);
+                context.set_sublayer(drawer, layer);
+                if !under.contains(&drawer) {
+                    under.push(drawer);
+                }
+            } else if layer > 0
+                && let Some(shown) = &shown
+            {
+                raised.push((shown.response.layer_id, layer));
             }
             if held && let Some(shown) = shown {
                 drawn.push((id, shown.response.rect.translate(-offset)));
             }
         }
+        super::stacking::restack(context, &raised, &under);
         if let Some(pressed) = drawing.pressed {
             self.in_use = Some(pressed);
         }
         self.unread_tabs = std::mem::take(&mut drawing.unread);
         self.shown_rects = std::mem::take(&mut drawing.rects);
         let set = drawing.set.take();
-        let reordered = drawing.reordered;
+        let (reordered, entered) = (drawing.reordered, drawing.entered);
         match drawing.sent {
             Some(Clicked::Send(line)) => self.out = Some(super::Asked::Send(line)),
+            Some(Clicked::Press { bar, id }) => self.out = Some(super::Asked::Press { bar, id }),
             Some(Clicked::FromGame(line)) => self.out = Some(super::Asked::FromGame(line)),
             Some(Clicked::Quietly(line)) => self.out = Some(super::Asked::Quietly(line)),
             Some(Clicked::Link(link, at)) => self.clicked(context, (link, at), (snapshot, story)),
             Some(Clicked::Track(change)) => self.track(change),
+            Some(Clicked::Containers(change)) => self.contain(change),
             Some(Clicked::Room { id, brief }) => self.out = Some(super::Asked::Room { id, brief }),
             Some(Clicked::Command(line)) => self.out = Some(super::Asked::Command(line)),
             Some(Clicked::Trainer(crate::trainer::Ask::Profile(profiled))) => {
@@ -311,14 +436,20 @@ impl Play {
             Some(Clicked::Trainer(ask)) => self.out = Some(super::Asked::Trainer(ask)),
             Some(Clicked::MoveButton { bar, from, to }) => self.hotbars.move_button(&bar, from, to),
             // Set by its widget, never by a holder: `drawn` keeps it apart.
-            Some(Clicked::Set { .. }) | None => {}
+            // Close is a window of its own's, which a holder is not.
+            Some(Clicked::Set { .. } | Clicked::Close) | None => {}
+        }
+        // The Command line widget's line, entered: sent and kept as the
+        // window's foot sends it.
+        if entered && let Some(line) = self.enter() {
+            self.out = Some(super::Asked::Send(line));
         }
         // A widget's own setting changed from inside it (the doll's facing
         // slider), applied as its page would apply it.
         if let Some((placed, key, to)) = set {
             let _ = self.widget_change(&super::options::page_id(placed), &key, Some(&to));
         }
-        if reordered {
+        if reordered || retitled {
             self.save();
         }
         ((drawn, insides), released)
@@ -349,7 +480,7 @@ impl Play {
                 input.pointer.is_decidedly_dragging(),
             )
         });
-        let zones = &self.zones;
+        let (zones, arranging) = (&self.zones, self.arranging);
         let pointer = latest.map(|at| at - area.min.to_vec2());
         let mut guides = Vec::new();
         let mut landed = Vec::new();
@@ -398,14 +529,10 @@ impl Play {
             let (snapped, engaged_guides) = if shift {
                 (*now, Vec::new())
             } else {
-                snap::snap(
-                    engaged.start,
-                    *now,
-                    bounds,
-                    &siblings,
-                    SMALLEST,
-                    layout.grid,
-                )
+                let holder = layout.holder(engaged.holder);
+                let titled = holder.is_none_or(|holder| holder.shows_title(arranging));
+                let least = smallest(context, titled, border(context, holder, arranging));
+                snap::snap(engaged.start, *now, bounds, &siblings, least, layout.grid)
             };
             layout.set_shown(engaged.holder, snapped, zones);
             landed.push((engaged.holder, zone, snapped));
@@ -415,7 +542,8 @@ impl Play {
             if self.moving != Moving::Not
                 && let Some(bounds) = target
             {
-                guide(context, area, bounds, layout.grid, &guides, self.session);
+                let looks = layout.guides();
+                guide(context, area, bounds, looks, &guides, self.session);
             }
             return false;
         }
@@ -466,16 +594,46 @@ fn on_cell(
     })
 }
 
+/// A window's frame drawn `solidity` solid, 0 to 1: its background, edge
+/// and shadow faded together; at 0, none at all.
+fn see_through(context: &egui::Context, solidity: f32) -> egui::Frame {
+    if solidity <= 0.0 {
+        return egui::Frame::NONE;
+    }
+    let frame = egui::Frame::window(&context.global_style());
+    let mut shadow = frame.shadow;
+    shadow.color = shadow.color.gamma_multiply(solidity);
+    frame
+        .fill(frame.fill.gamma_multiply(solidity))
+        .stroke(egui::Stroke::new(
+            frame.stroke.width,
+            frame.stroke.color.gamma_multiply(solidity),
+        ))
+        .shadow(shadow)
+}
+
+/// A window's `plain` frame with the theme's frame kit as its border,
+/// `border` thick: no edge or rounding of egui's, and its title and what it
+/// holds kept `border` in, inside the kit.
+fn bordered(plain: egui::Frame, border: f32) -> egui::Frame {
+    plain
+        .stroke(egui::Stroke::NONE)
+        .corner_radius(egui::CornerRadius::ZERO)
+        .inner_margin(border)
+}
+
 /// Window `holder`'s egui window at `at` inside `area`, titled `title`:
-/// pinned to it, or, `held` by a gesture, let go.
+/// pinned to it, or, held by a gesture, let go, no smaller than `smallest`.
+/// A window bordered by a frame `border` thick keeps its title that much
+/// further down, below the frame.
 fn holder_window(
-    title: String,
+    title: egui::RichText,
     holder: u32,
     at: Rect,
-    held: bool,
+    smallest: Option<Vec2>,
     area: Rect,
     session: u32,
-    shape: &hydra_ui::theme::Shape,
+    (shape, border): (&hydra_ui::theme::Shape, f32),
 ) -> egui::Window<'static> {
     let title_height = shape.title_height;
     let align = match shape.title_align {
@@ -495,16 +653,68 @@ fn holder_window(
         .constrain_to(area)
         .default_pos(at.min)
         .default_size(at.size())
-        // The theme's height, or egui's own (`None`).
-        .title_bar_height((title_height > 0.0).then_some(title_height))
+        // The theme's height, or egui's own (`None`), the frame's above and
+        // below the title.
+        .title_bar_height((title_height > 0.0).then_some(title_height + 2.0 * border))
         .title_align(align);
-    if held {
-        window.min_size(SMALLEST)
+    if let Some(smallest) = smallest {
+        window.min_size(smallest)
     } else {
         window
             .current_pos(at.min)
             .min_size(at.size())
             .max_size(at.size())
+    }
+}
+
+/// How thick the theme's frame round `holder` is, when the theme wears
+/// one: nothing for a clear window, its widgets alone, which wears none.
+fn border(context: &egui::Context, holder: Option<&Holder>, arranging: bool) -> f32 {
+    crate::frames::worn(context)
+        .filter(|_| holder.is_none_or(|holder| holder.solidity(arranging) > 0.0))
+        .map_or(0.0, |worn| worn.margin())
+}
+
+/// The smallest a window can be made: with its title, [`SMALLEST`];
+/// without, one line each way inside its frame, so an orb's window can be
+/// square; the theme's room round a widget gives way ([`draw::padded`]). A
+/// window bordered by a frame `border` thick is that much bigger each side,
+/// so what it holds keeps its room.
+fn smallest(context: &egui::Context, titled: bool, border: f32) -> Vec2 {
+    let framed = Vec2::splat(2.0 * border);
+    if titled {
+        return SMALLEST + framed;
+    }
+    let frame = if border > 0.0 {
+        0.0
+    } else {
+        egui::Frame::window(&context.global_style())
+            .total_margin()
+            .sum()
+            .y
+    };
+    Vec2::splat(crate::widget::LINE + frame) + framed
+}
+
+/// `holder`'s title strip, `band` tall, given back above what it holds, or
+/// taken off its top (`band` below 0), so what it holds stays where it is
+/// and as big; where its zone has no room above, its bottom moves instead.
+/// Never shorter than a line.
+fn retitle(zones: &Zones, holder: &mut Holder, band: f32) {
+    let (Some(at), Some(within)) = (
+        zones.fit(holder.rect(), holder.zone),
+        zones.rect(holder.zone),
+    ) else {
+        return;
+    };
+    let band = band.max((crate::widget::LINE - at.height()).min(0.0));
+    let moved = if at.min.y - band >= within.min.y {
+        Rect::from_min_max(pos2(at.min.x, at.min.y - band), at.max)
+    } else {
+        Rect::from_min_max(at.min, pos2(at.max.x, at.max.y + band))
+    };
+    if let Some(inside) = zones.inside(moved, holder.zone) {
+        holder.set(zones.keep(inside, holder.zone));
     }
 }
 
@@ -548,6 +758,34 @@ fn reached(
         .collect()
 }
 
+/// The grid over `zone`, from its top-left corner where snapping measures
+/// it, as strong as the layout says; a pitch under four points draws
+/// nothing, since it would only fill the zone.
+pub(super) fn grid_lines(
+    context: &egui::Context,
+    painter: &egui::Painter,
+    zone: Rect,
+    looks: crate::layout::Guides,
+) {
+    if looks.grid < 4.0 || looks.lines <= 0.0 {
+        return;
+    }
+    let stroke = Stroke::new(
+        1.0,
+        theme::color(context, T::Grid).gamma_multiply(looks.lines / 100.0),
+    );
+    let mut x = zone.min.x;
+    while x <= zone.max.x {
+        painter.vline(x, zone.y_range(), stroke);
+        x += looks.grid;
+    }
+    let mut y = zone.min.y;
+    while y <= zone.max.y {
+        painter.hline(zone.x_range(), y, stroke);
+        y += looks.grid;
+    }
+}
+
 /// While a gesture lasts: the zone it will land in (`bounds`, within `area`)
 /// outlined, the grid faint inside it alone -- from the zone's own corner,
 /// where snapping measures it -- and a line for each snap it has engaged.
@@ -557,7 +795,7 @@ fn guide(
     context: &egui::Context,
     area: Rect,
     bounds: Rect,
-    grid: f32,
+    looks: crate::layout::Guides,
     guides: &[Guide],
     session: u32,
 ) {
@@ -568,22 +806,7 @@ fn guide(
             Id::new(("play-guides", session)),
         ))
         .with_clip_rect(zone);
-    if grid >= 4.0 {
-        let faint = Stroke::new(
-            1.0,
-            theme::color(context, T::Grid).gamma_multiply(18.0 / 255.0),
-        );
-        let mut x = zone.min.x;
-        while x <= zone.max.x {
-            painter.vline(x, zone.y_range(), faint);
-            x += grid;
-        }
-        let mut y = zone.min.y;
-        while y <= zone.max.y {
-            painter.hline(zone.x_range(), y, faint);
-            y += grid;
-        }
-    }
+    grid_lines(context, &painter, zone, looks);
     let accent = theme::color(context, T::Accent);
     painter.rect_stroke(
         zone.shrink(1.0),

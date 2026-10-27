@@ -219,4 +219,10 @@ status_accessors! {
     poisoned,
     /// See [`Self::poisoned`].
     diseased,
+    // --- group-derived: no indicator and no line of its own -----------------
+    /// Leading a group that has members. Kept by the group's lines
+    /// (`state::group`), as the group's leader is: unknown until one says,
+    /// and on only while you lead someone, since leading nobody is being in
+    /// no group.
+    leader,
 }

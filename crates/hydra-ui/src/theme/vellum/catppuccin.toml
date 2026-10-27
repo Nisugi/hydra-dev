@@ -1,0 +1,34 @@
+# Vellum's "catppuccin" theme, as Hydra wears it.
+name = "Catppuccin"
+
+[recipe]
+seed = "#f5c2e7"
+background = "#1e1932"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#1e1932"
+surface = "#2d2842"
+raised = "#1e1932"
+inset = "#2d2842"
+line = "#cba6f7"
+line_strong = "#cba6f7"
+text = "#f5e0dc"
+muted = "#c09eff"
+selection = "#4f3f6f"
+tab = "#f5e0dc"
+tab_shown = "#f5dee0"
+accent = "#f5c2e7"
+link = "#b5cdff"
+hydra = "#a6e3a1"
+warning = "#ffb05c"
+wrong = "#f58ba8"
+speech = "#f5c2e7"
+whisper = "#a4d6ff"
+thought = "#cba6f7"
+command = "#f5e0dc"
+unhurt = "#000000"

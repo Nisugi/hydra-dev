@@ -51,8 +51,17 @@ pub fn replay(path: &Path, show: Show) -> Result<(), String> {
     let mut unknown: BTreeMap<String, usize> = BTreeMap::new();
 
     // Fixed-size chunks, so lines split across reads take the same path they do live.
-    for chunk in bytes.chunks(4096) {
-        for frame in parser.push_bytes(chunk) {
+    let mut last = Vec::new();
+    for chunk in bytes.chunks(4096).map(Some).chain(std::iter::once(None)) {
+        // The last line, when the recording ends without a newline.
+        let frames = match chunk {
+            Some(chunk) => parser.push_bytes(chunk),
+            None => std::mem::take(&mut last)
+                .into_iter()
+                .chain(parser.finish())
+                .collect(),
+        };
+        for frame in frames {
             *kinds.entry(kind(&frame)).or_default() += 1;
             if let Frame::UnknownTag { name, .. } = &frame {
                 *unknown.entry(name.clone()).or_default() += 1;
@@ -79,7 +88,9 @@ pub fn replay(path: &Path, show: Show) -> Result<(), String> {
     } else {
         let _ = writeln!(out, "== unknown tags");
         for (name, count) in &unknown {
-            let _ = writeln!(out, "{count:>8}  <{name}>");
+            // Escaped: a name off the wire may hold control characters, and
+            // a terminal obeys those.
+            let _ = writeln!(out, "{count:>8}  <{}>", name.escape_debug());
         }
     }
     Ok(())

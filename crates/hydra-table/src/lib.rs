@@ -13,26 +13,42 @@ mod bestiary_command;
 mod caster_command;
 pub mod commands;
 pub mod connector;
+mod cstats_command;
 mod every_command;
+mod exp_command;
 mod highlight_command;
 mod history;
 mod hotbar_command;
 mod inventory_command;
+mod ledger;
 #[cfg(feature = "lich")]
 pub mod lich_command;
 #[cfg(not(feature = "lich"))]
 #[path = "lich_off.rs"]
 pub mod lich_command;
+mod lookout_command;
+mod macro_command;
+mod note_command;
 pub mod pages;
+mod push_command;
 mod quick_command;
 pub mod relay;
+pub mod reward_claim;
+mod rewards_command;
 pub mod roster;
 pub mod session;
 mod sorter_command;
+pub mod store_claim;
 mod survey_command;
+mod sync;
 pub mod table;
 mod targetid_command;
 pub mod teams;
 mod theme_command;
 mod timer_command;
 mod travel_command;
+
+/// The version Hydra calls itself: Cargo's, unless the build was told
+/// another in `HYDRA_VERSION` (`build.rs`). What `.version` says, and what
+/// a newer release is looked for above.
+pub const VERSION: &str = env!("HYDRA_VERSION");

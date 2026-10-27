@@ -15,9 +15,13 @@ use hydra_model::GameState;
 /// The kinds of thing, in the order a kind step takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    /// The room's creatures.
     Creatures,
+    /// The room's objects.
     Objects,
+    /// The other players in the room.
     Players,
+    /// The room's ways out.
     Exits,
 }
 
@@ -38,7 +42,12 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
     /// Its menu, asked of the game: by its id and noun.
-    Menu { exist: String, noun: String },
+    Menu {
+        /// The game's id for it.
+        exist: String,
+        /// Its noun.
+        noun: String,
+    },
     /// This command sent: a way out walked.
     Walk(String),
 }
@@ -50,6 +59,7 @@ pub struct Thing {
     pub label: String,
     /// What keeps the focus on it: its id, a way out's direction.
     key: String,
+    /// What acting on it does.
     pub act: Act,
 }
 

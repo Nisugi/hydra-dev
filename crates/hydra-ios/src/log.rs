@@ -46,16 +46,32 @@ fn piped() -> std::io::Result<()> {
     // the lines to go on to.
     let before = unsafe { libc::dup(libc::STDERR_FILENO) };
     if before < 0 {
-        return Err(std::io::Error::last_os_error());
+        let why = std::io::Error::last_os_error();
+        // SAFETY: both ends are open and owned by nothing else.
+        unsafe {
+            libc::close(reading);
+            libc::close(writing);
+        }
+        return Err(why);
     }
     // SAFETY: both are open descriptors; standard error becomes the
-    // writing end, which is then closed under its first name.
+    // writing end, which is then closed under its first name. On a
+    // failure every descriptor made here is closed again.
     unsafe {
         if libc::dup2(writing, libc::STDERR_FILENO) < 0 {
-            return Err(std::io::Error::last_os_error());
+            let why = std::io::Error::last_os_error();
+            libc::close(reading);
+            libc::close(writing);
+            libc::close(before);
+            return Err(why);
         }
         libc::close(writing);
     }
+    // A copy of the app's standard error, to put back should the thread
+    // not start: left on the pipe with no reader, the next message would
+    // end the app.
+    // SAFETY: `before` is open.
+    let restore = unsafe { libc::dup(before) };
     // SAFETY: each is open and owned by nothing else.
     let (read, mut app) = unsafe {
         (
@@ -63,7 +79,7 @@ fn piped() -> std::io::Result<()> {
             std::fs::File::from_raw_fd(before),
         )
     };
-    std::thread::Builder::new()
+    let started = std::thread::Builder::new()
         .name("hydra-log".to_owned())
         .spawn(move || {
             let mut file = Kept::open();
@@ -72,7 +88,19 @@ fn piped() -> std::io::Result<()> {
                 let _ = std::io::Write::write_all(&mut app, line.as_bytes());
                 file.write(&line);
             }
-        })?;
+        });
+    let started = started.map(|_| ());
+    // SAFETY: `restore` is open when it is not -1; standard error is put
+    // back on it when the thread did not start, and it is closed either way.
+    unsafe {
+        if started.is_err() && restore >= 0 {
+            libc::dup2(restore, libc::STDERR_FILENO);
+        }
+        if restore >= 0 {
+            libc::close(restore);
+        }
+    }
+    started?;
     Ok(())
 }
 

@@ -1,0 +1,30 @@
+[package]
+name = "hydra-import"
+description = "A recording read back into the ledger: every hunt and pulse a .bytes file holds, never twice"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Combat recorded from the facts the replay yields.
+hydra-combat-log = { path = "../hydra-combat-log" }
+# Experience tracked from the bars the replay yields.
+hydra-exp = { path = "../hydra-exp" }
+# The file the rows go to, and what is on it already.
+hydra-ledger = { path = "../hydra-ledger" }
+# The game's state, kept from the replayed frames as a session keeps it.
+hydra-model = { path = "../hydra-model" }
+# The game code to instance mapping, as the roster names a character.
+hydra-net = { path = "../hydra-net" }
+# The login rewards a recording holds.
+hydra-rewards = { path = "../hydra-rewards" }
+# The recording's bytes into frames.
+hydra-protocol = { path = "../hydra-protocol" }
+# The exp writer's rows are handed over and flushed.
+tokio = { version = "1", features = ["rt", "sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
+
+[lints]
+workspace = true

@@ -3,7 +3,7 @@ flare_mirror	xazkruvrixis		1		damaging=0;aoe=0;spawns=0;key=Xazkruvrixis	Your xa
 flare_mirror	wither_lorebenefit		2		damaging=0;aoe=0;spawns=0;key=Wither_LoreBenefit	A nebulous haze shimmers into view around .*?\, plunging inward in a dizzying spiral to envelop .*? completely
 flare_mirror	warding_flare		3		damaging=0;aoe=0;spawns=0;key=Warding_Flare	You hear a deafening wail as a ghostly white vapor surrounds you, swirling around your
 flare_mirror	wall_of_thorns		4		damaging=0;aoe=1;spawns=0;key=WThorns640_Poison	One of the vines surrounding you lashes out at
-flare_mirror	wthorns640_block		5		damaging=0;aoe=0;spawns=0;key=WThorns640_Block	The thorny barrier surrounding you blocks the attack from
+flare_mirror	wthorns640_block		5		damaging=0;aoe=0;spawns=0;reactive=1;key=WThorns640_Block;barrier=block	The thorny barrier surrounding you blocks the attack from
 flare_mirror	volnarmor_dsflare		6		damaging=0;aoe=0;spawns=0;key=VolnArmor_DSFlare	Your .*? hums with spiritual force, filling you with a sense of divine vigilance and a preternatural awareness of
 flare_mirror	vialflare		7		damaging=0;aoe=0;spawns=0;key=VialFlare	spits .*? vial out and onto the ground where it lands with a crystalline \*TINKLE\*.
 flare_mirror	untrammel209_lorebenefit		8		damaging=0;aoe=0;spawns=0;key=Untrammel209_LoreBenefit	you shifts abruptly, taking on an opalescent sheen that resists the web
@@ -30,7 +30,7 @@ flare_mirror	spore_symbiosis		28		damaging=0;aoe=0;spawns=0;key=Spore_Symbiosis	
 flare_mirror	spore_environment		29		damaging=0;aoe=0;spawns=0;key=Spore_Environment	As though invigorated by the subterranean surroundings, the agglomeration of .*? bloats, then releases a flurry of .*? spores
 flare_mirror	spore_dispersion		30		damaging=0;aoe=0;spawns=0;key=Spore_Dispersion	The dusty haze also entwines around .*? in a corkscrew of .*? spores|A dusty haze carries countless glowing spores to .*?
 flare_mirror	swardingii107_lorebenefit		31		damaging=0;aoe=0;spawns=0;key=SWardingII107_LoreBenefit	Starburst patterns of pale blue light sweep forward from your chest and infuses the deep blue glow with its energy
-flare_mirror	sward319		32		damaging=0;aoe=0;spawns=0;key=SWard319	The evanescent shield shrouding you flares to life
+flare_mirror	sward319		32		damaging=0;aoe=0;spawns=0;reactive=1;key=SWard319	The evanescent shield shrouding you flares to life
 flare_mirror	somnis		33		damaging=0;aoe=1;spawns=0;key=Somnis	\*\* For a split second\, the striations of your
 flare_mirror	sigil_cast		34		damaging=1;aoe=0;spawns=1;key=SigilStaff_DoubleCast	twining into an echo of your last spell
 flare_mirror	sigil_bane		35		damaging=0;aoe=0;spawns=0;key=Sigil_of_Binding	A bolt of energy leaps from your .*? within bands of concentric geometry
@@ -77,7 +77,7 @@ flare_mirror	elven_spellalacrity		75		damaging=0;aoe=0;spawns=0;key=Elven_SpellA
 flare_mirror	elementaldefenderring		76		damaging=0;aoe=0;spawns=0;key=ElementalDefenderRing	The .*? on your .*? flares brightly as it absorbs the .*?
 flare_mirror	etargeting425_lorebenefit		77		damaging=0;aoe=0;spawns=0;key=ETargeting425_LoreBenefit	elemental energy energizes you
 flare_mirror	edeflection507_lorebenefit		78		damaging=0;aoe=0;spawns=0;key=EDeflection507_LoreBenefit	A shimmering field of energy flashes around you, reflecting
-flare_mirror	edefenseiii414_lorebenefit		79		damaging=0;aoe=0;spawns=0;key=EDefenseIII414_LoreBenefit	A heavy barrier of stone momentarily forms around you
+flare_mirror	edefenseiii414_lorebenefit		79		damaging=0;aoe=0;spawns=0;reactive=1;key=EDefenseIII414_LoreBenefit	A heavy barrier of stone momentarily forms around you
 flare_mirror	ebias508_lorebenefit		80		damaging=0;aoe=0;spawns=0;key=EBias508_LoreBenefit	Your magical awareness grows more acute for an instant
 flare_mirror	ebarrier430_lorebenefit		81		damaging=0;aoe=0;spawns=0;key=EBarrier430_LoreBenefit	Your skin hardens for a moment and softens
 flare_mirror	filament_corona		82		damaging=0;aoe=0;spawns=0;key=Dramatic_Drapery_Wondorous	Branching filaments of power snap outward from your
@@ -108,24 +108,24 @@ flare_mirror	aganjira		106		damaging=0;aoe=0;spawns=0;key=Aganjira	Mana cascades
 flare_mirror	adamantine		107		damaging=0;aoe=0;spawns=0;key=Adamantine	the incredibly hard surface of your adamantine
 flare_mirror	arboreal_agonyflare		108		damaging=0;aoe=0;spawns=0;key=Arboreal_AgonyFlare	Ethereal .*? multiply in a profusion of flora over .*?\, spreading motes of sizzling verdant\-hued light\!
 flare_mirror	acuity		109		damaging=0;aoe=1;spawns=0;key=Acuity_Flare	Your .*? glows intensely with a verdant light\!|form before shifting its focus toward you, setting your .*? aflame for a brief momen
-flare_mirror	advancedspellshielding_gs		110		damaging=0;aoe=0;spawns=0;key=AdvancedSpellShielding_GS	The anti\-magic is blocked by an unseen bulwark\, rapidly unraveling into nothingness\.
-flare_mirror	bindingshot_gs		111		damaging=0;aoe=0;spawns=0;key=BindingShot_GS	Released from the projectile\, a slim canister splits in flight and unfurls a net to envelop
-flare_mirror	chameleon_shroud		112		damaging=0;aoe=1;spawns=0;key=ChameleonShroud_GS	A tenebrous shroud stitches itself into existence around you as you gracefully retreat into the shadows
-flare_mirror	defensiveduelist_gs		113		damaging=0;aoe=0;spawns=0;key=DefensiveDuelist_GS	you take the opportunity to jab .*? hard in the wrist
-flare_mirror	dispulsionward_gs		114		damaging=0;aoe=0;spawns=0;key=DispulsionWard_GS	The anti\-magic is blocked by an unseen ward\, slowly unraveling into nothingness
-flare_mirror	elementalresonance_gs		115		damaging=0;aoe=0;spawns=0;key=ElementalResonance_GS	Elemental currents gather around your fingers\, resonating with your spell\!
-flare_mirror	grandtheftkobold_gs		116		damaging=0;aoe=0;spawns=0;key=GrandTheftKobold_GS	You feel like you could try that again
-flare_mirror	hw_wardenofthedamned_gs		117		damaging=0;aoe=0;spawns=0;key=HW_WardenoftheDamned_GS	\*\* Glinting golden and silver threads escape from the air around you and streak toward
-flare_mirror	hunters_afterimage		118		damaging=0;aoe=0;spawns=0;key=HuntersAfterimage_GS	A radiant afterimage of the arrow appears in your ready hand\, coalescing to replace its predecessor
-flare_mirror	mephiticbrume_gs		119		damaging=0;aoe=0;spawns=0;key=MephiticBrume_GS	A noxious brume\, murky and foul-smelling\, erupts from your body
-flare_mirror	metamorphicshield_gs		120		damaging=0;aoe=0;spawns=0;key=MetamorphicShield_GS	A distorted ripple of metamorphic energy races across your
-flare_mirror	mirror_image		121		damaging=1;aoe=0;spawns=0;key=MirrorImage_GS	Fleeting and insubstantial\, a mirror image of you shimmers into view at your side\, echoing your attack with one of its own
-flare_mirror	oneshotonekill_gs		122		damaging=0;aoe=0;spawns=0;key=OneShotOneKill_GS	With singular precision\, you hone in on a critical flaw in
-flare_mirror	serendipitoushex_gs		123		damaging=0;aoe=0;spawns=0;key=SerendipitousHex_GS	\*\* A deep emerald green mist coils around your forearms as your spell reforms into a hex
-flare_mirror	stolenpower_gs		124		damaging=0;aoe=0;spawns=0;key=StolenPower_GS	\*\* An inky black mist coils around your forearms as your spell reforms into a forgery of
-flare_mirror	tacticalcanny_gs		125		damaging=0;aoe=0;spawns=0;key=TacticalCanny_GS	The pain sharpens your senses and you begin to plan around your foe\'s attacks\.
-flare_mirror	terrorstribute_gs		126		damaging=0;aoe=0;spawns=0;key=TerrorsTribute_GS	Countless phantasms peel away from you and lurch disjointedly outward in all directions\, their features contorted and their mouths agape
-flare_mirror	tetheredstrike_gs		127		damaging=0;aoe=0;spawns=0;key=TetheredStrike_GS	is held fast by some unseen force\!
+flare_mirror	advancedspellshielding_gs		110		damaging=0;aoe=0;spawns=0;key=AdvancedSpellShielding_GS;gemstone=1	The anti\-magic is blocked by an unseen bulwark\, rapidly unraveling into nothingness\.
+flare_mirror	bindingshot_gs		111		damaging=0;aoe=0;spawns=0;key=BindingShot_GS;gemstone=1	Released from the projectile\, a slim canister splits in flight and unfurls a net to envelop
+flare_mirror	chameleon_shroud		112		damaging=0;aoe=1;spawns=0;key=ChameleonShroud_GS;gemstone=1;property=chamshroud	A tenebrous shroud stitches itself into existence around you as you gracefully retreat into the shadows
+flare_mirror	defensiveduelist_gs		113		damaging=0;aoe=0;spawns=0;key=DefensiveDuelist_GS;gemstone=1	you take the opportunity to jab .*? hard in the wrist
+flare_mirror	dispulsionward_gs		114		damaging=0;aoe=0;spawns=0;key=DispulsionWard_GS;gemstone=1;property=dispulsionward	The anti\-magic is blocked by an unseen ward\, slowly unraveling into nothingness
+flare_mirror	elementalresonance_gs		115		damaging=0;aoe=0;spawns=0;key=ElementalResonance_GS;gemstone=1	Elemental currents gather around your fingers\, resonating with your spell\!
+flare_mirror	grandtheftkobold_gs		116		damaging=0;aoe=0;spawns=0;key=GrandTheftKobold_GS;gemstone=1	You feel like you could try that again
+flare_mirror	hw_wardenofthedamned_gs		117		damaging=0;aoe=0;spawns=0;key=HW_WardenoftheDamned_GS;gemstone=1;property=hinterwarden	\*\* Glinting golden and silver threads escape from the air around you and streak toward
+flare_mirror	hunters_afterimage		118		damaging=0;aoe=0;spawns=0;key=HuntersAfterimage_GS;gemstone=1;property=hunterafter	A radiant afterimage of the arrow appears in your ready hand\, coalescing to replace its predecessor
+flare_mirror	mephiticbrume_gs		119		damaging=0;aoe=0;spawns=0;key=MephiticBrume_GS;gemstone=1;property=mephiticbrume	A noxious brume\, murky and foul-smelling\, erupts from your body
+flare_mirror	metamorphicshield_gs		120		damaging=0;aoe=0;spawns=0;key=MetamorphicShield_GS;gemstone=1;property=metamorphicshield	A distorted ripple of metamorphic energy races across your
+flare_mirror	mirror_image_atk		121		damaging=1;aoe=0;spawns=0;key=MirrorImage_GS;gemstone=1;property=mirrorimage	Fleeting and insubstantial\, a mirror image of you shimmers into view at your side\, echoing your attack with one of its own
+flare_mirror	oneshotonekill_gs		122		damaging=0;aoe=0;spawns=0;key=OneShotOneKill_GS;gemstone=1	With singular precision\, you hone in on a critical flaw in
+flare_mirror	serendipitoushex_gs		123		damaging=0;aoe=0;spawns=0;key=SerendipitousHex_GS;gemstone=1	\*\* A deep emerald green mist coils around your forearms as your spell reforms into a hex
+flare_mirror	stolenpower_gs		124		damaging=0;aoe=0;spawns=0;key=StolenPower_GS;gemstone=1	\*\* An inky black mist coils around your forearms as your spell reforms into a forgery of
+flare_mirror	tacticalcanny_gs		125		damaging=0;aoe=0;spawns=0;key=TacticalCanny_GS;gemstone=1;property=tacticalcanny	The pain sharpens your senses and you begin to plan around your foe\'s attacks\.
+flare_mirror	terrorstribute_gs		126		damaging=0;aoe=0;spawns=0;key=TerrorsTribute_GS;gemstone=1	Countless phantasms peel away from you and lurch disjointedly outward in all directions\, their features contorted and their mouths agape
+flare_mirror	tetheredstrike_gs		127		damaging=0;aoe=0;spawns=0;key=TetheredStrike_GS;gemstone=1	is held fast by some unseen force\!
 flare_mirror	acid		128		damaging=1;aoe=1;spawns=0;key=Acid_Flare	\*\* Your .*? release(s)? a spray of acid|Luminescent green droplets dribble from your .*? and puddle mid-air, creating a large globule of sizzling liquid that bursts over|Without warning, an ominous cloud forms overhead and churns violently, raining blistering droplets of acid down upon .*? until the fog is sucked into your|Dripping ectoplasma, off-white ghosts rise out of your .*? and sail through the air, passing in and out of .*? before dissipating with a low moan
 flare_mirror	air		129		damaging=1;aoe=1;spawns=0;key=Air_Flare	\*\* Your .*? unleashes a blast of air|Your ears pop as the air pressure suddenly drops, and a fierce tornado coalesces around .*?, spinning .*? violently in the air for a brief moment before the winds die down
 flare_mirror	air_flourish		130		damaging=1;aoe=1;spawns=0;key=Air_LoreFlare	A fierce whirlwind erupt(s)? around .*? encircling .*? in a suffocating cyclone
@@ -266,13 +266,13 @@ flare_mirror	weapon_poison		264		damaging=0;aoe=0;spawns=0;key=CA_OphidiansKiss	
 flare_mirror	weapon_poison		265		damaging=0;aoe=0;spawns=0;key=CA_RavagersRevenge	Afflicted by your .*? reels as the maroon-swirled poison does its work
 flare_mirror	weapon_poison		266		damaging=0;aoe=0;spawns=0;key=CA_ShatterlimbPoison	Afflicted by your .*? reels as the murky blue poison does its work
 flare_mirror	ca_majorpoison_dot		267		damaging=1;aoe=0;spawns=0;key=CA_MajorPoison_Dot	wavers with infirmity and pales slightly|suffers visibly from the poison afflicting|A spasm of pain overtakes|study of agonized misery|sweats copiously and groans in pain
-flare_mirror	boil_blood		268		damaging=1;aoe=0;spawns=0;key=BloodBoil_GS	\*\* A fiery aura spirals from your hands
-flare_mirror	burningblood_gs		269		damaging=1;aoe=0;spawns=0;key=BurningBlood_GS	\*\* Your blood ignites as it sprays through the air
-flare_mirror	etherflux_gs		270		damaging=1;aoe=0;spawns=0;key=EtherFlux_GS	\*\* Rapidly fluctuating elemental power blooms
-flare_mirror	chargedpresence_gs		271		damaging=1;aoe=0;spawns=0;key=ChargedPresence_GS	A powerful jolt of electricity erupts from your crackling aura|A sphere of snapping and crackling ethereal ripples expands outward from you|A wave of snapping and crackling ethereal ripples moves outward from you|\*\* Lightning ignites around you\, coalescing into a powerful aura of crackling energy\!
-flare_mirror	thornsdisruption_gs		272		damaging=1;aoe=0;spawns=0;key=ThornsDisruption_GS	\*\* Light and shadow flicker erratically around you as a wave of pure disruptive force rolls toward .*?\! \*\*
-flare_mirror	thornsfrost_gs		273		damaging=1;aoe=0;spawns=0;key=ThornsFrost_GS	\*\* Frost crystallizes beneath .*? as a howling arctic wind buffets it\! \*\*
-flare_mirror	thornsimpact_gs		274		damaging=1;aoe=0;spawns=0;key=ThornsImpact_GS	\*\* The air around .*? pulses rapidly with violent oscillations\! \*\*
-flare_mirror	thornslightning_gs		275		damaging=1;aoe=0;spawns=0;key=ThornsLightning_GS	\*\* The air around you crackles with electricity
-flare_mirror	thornsplasma_gs		276		damaging=1;aoe=0;spawns=0;key=ThornsPlasma_GS	\*\* Plasmatic tendrils of blinding light radiate from your vicinity\, lashing toward .*?\! \*\*
+flare_mirror	boil_blood		268		damaging=1;aoe=0;spawns=0;key=BloodBoil_GS;gemstone=1;property=burningblood	\*\* A fiery aura spirals from your hands
+flare_mirror	burningblood_gs		269		damaging=1;aoe=0;spawns=0;key=BurningBlood_GS;gemstone=1;property=burningblood	\*\* Your blood ignites as it sprays through the air
+flare_mirror	etherflux_gs		270		damaging=1;aoe=0;spawns=0;key=EtherFlux_GS;gemstone=1;property=etherflux	\*\* Rapidly fluctuating elemental power blooms
+flare_mirror	chargedpresence_gs		271		damaging=1;aoe=0;spawns=0;key=ChargedPresence_GS;gemstone=1	A powerful jolt of electricity erupts from your crackling aura|A sphere of snapping and crackling ethereal ripples expands outward from you|A wave of snapping and crackling ethereal ripples moves outward from you|\*\* Lightning ignites around you\, coalescing into a powerful aura of crackling energy\!
+flare_mirror	thornsdisruption_gs		272		damaging=1;aoe=0;spawns=0;key=ThornsDisruption_GS;gemstone=1	\*\* Light and shadow flicker erratically around you as a wave of pure disruptive force rolls toward .*?\! \*\*
+flare_mirror	thornsfrost_gs		273		damaging=1;aoe=0;spawns=0;key=ThornsFrost_GS;gemstone=1	\*\* Frost crystallizes beneath .*? as a howling arctic wind buffets it\! \*\*
+flare_mirror	thornsimpact_gs		274		damaging=1;aoe=0;spawns=0;key=ThornsImpact_GS;gemstone=1	\*\* The air around .*? pulses rapidly with violent oscillations\! \*\*
+flare_mirror	thornslightning_gs		275		damaging=1;aoe=0;spawns=0;key=ThornsLightning_GS;gemstone=1	\*\* The air around you crackles with electricity
+flare_mirror	thornsplasma_gs		276		damaging=1;aoe=0;spawns=0;key=ThornsPlasma_GS;gemstone=1	\*\* Plasmatic tendrils of blinding light radiate from your vicinity\, lashing toward .*?\! \*\*
 flare_mirror	arcane_sidearm		277		damaging=1;aoe=0;spawns=0;key=Arcane_Sidearm	^You .*? with a vapor\-haloed .*? at

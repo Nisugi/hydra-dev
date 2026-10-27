@@ -87,7 +87,7 @@ pub const CAPTURED: [&str; 5] = [
 /// Every key egui names, as winit names its physical code, in egui's order:
 /// the keys the window sees besides the numpad's and the [`CAPTURED`].
 /// Not `Plus`, `Colon` and the rest egui calls keys that are characters.
-pub const KNOWN: [&str; 107] = [
+pub const KNOWN: [&str; 99] = [
     "ArrowDown",
     "ArrowLeft",
     "ArrowRight",
@@ -186,14 +186,6 @@ pub const KNOWN: [&str; 107] = [
     "F34",
     "F35",
     "BrowserBack",
-    "ShiftLeft",
-    "ShiftRight",
-    "ControlLeft",
-    "ControlRight",
-    "AltLeft",
-    "AltRight",
-    "SuperLeft",
-    "SuperRight",
     "IntlBackslash",
 ];
 

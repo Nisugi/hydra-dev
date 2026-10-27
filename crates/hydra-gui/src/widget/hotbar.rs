@@ -25,7 +25,7 @@ use super::Clicked;
 
 mod face;
 
-pub(crate) use face::Icons;
+pub(crate) use face::{Icons, paint_icon};
 
 /// A button's size when its bar does not say, in points.
 const WIDTH: u16 = 72;
@@ -62,6 +62,8 @@ pub(crate) struct Shown {
     pub(crate) hotkeys: std::collections::BTreeMap<String, Result<String, String>>,
     /// The icons folder and its sheets, and the bar's icons' edge.
     pub(crate) icons: Icons,
+    /// The macros its buttons may name, for how each looks.
+    pub(crate) macros: hydra_ui::macros::MacroFile,
 }
 
 impl Shown {
@@ -91,6 +93,7 @@ impl Shown {
                 sheets: hotbars.sheets.clone(),
                 size: bar.and_then(|bar| bar.icon_size),
             },
+            macros: hotbars.macros.clone(),
         }
     }
 }
@@ -113,6 +116,7 @@ pub(crate) fn rows(look: Option<&HotbarLook>, names: &[String]) -> Vec<Row> {
         here: chosen.is_some(),
         value: chosen.map_or(Value::Unset, Value::Text),
         from: None,
+        needs: None,
     }]
 }
 
@@ -218,7 +222,7 @@ fn grid(
             continue;
         };
         let button = &bar.buttons[*place];
-        let look = button.look(world);
+        let look = hydra_ui::macros::button_look(button, world, &shown.macros);
         let response = ui.interact(
             rect,
             id.with(("hotbar-slot", slot)),
@@ -256,7 +260,10 @@ fn grid(
                 });
             }
         } else if response.clicked() && own && !moving {
-            clicked = Some(Clicked::Send(look.command.clone()));
+            clicked = Some(Clicked::Press {
+                bar: bar.name.clone(),
+                id: button.id.clone(),
+            });
         }
         response.on_hover_text(hover(button, &look, (hotkeys.get(&button.id), own)));
     }
@@ -267,7 +274,7 @@ fn grid(
     if let (Some(from), Some(at)) = (from, pointer)
         && let Some(place) = grid.slots.get(usize::from(from)).copied().flatten()
     {
-        let look = bar.buttons[place].look(world);
+        let look = hydra_ui::macros::button_look(&bar.buttons[place], world, &shown.macros);
         let ghost = Rect::from_center_size(at, size);
         let above = ui.ctx().layer_painter(egui::LayerId::new(
             egui::Order::Tooltip,

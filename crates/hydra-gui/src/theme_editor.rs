@@ -1,9 +1,10 @@
-//! The theme editor: a window of its own, opened by the hub's *Theme*,
-//! where a theme is made. Generate first: a seed and a background, a
+//! The theme editor: Settings' *Themes* page, where a theme is made.
+//! Generate first: a seed and a background, a
 //! scheme, the dials, and the whole palette shown as it comes out with a
 //! sample of story text; then each token with its pin; then the shape and
 //! the type.
-//! *Wear while editing* puts the draft on every window as it changes.
+//! *Wear while editing* puts the draft on every window as it changes,
+//! while the page shows.
 //! *Save* writes the theme to the `themes` folder, holding only what
 //! differs from its base; a built-in is never written over.
 //!
@@ -22,11 +23,13 @@ pub(crate) use typeface::Names;
 
 mod frame;
 mod generate;
+pub(crate) mod packs;
 mod pins;
 mod preview;
+mod prompt;
 mod shape;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod typeface;
 
 /// What the editor asks of the app.
@@ -77,6 +80,8 @@ pub(crate) struct Editor {
     import_file: String,
     /// What to call the imported theme; empty, for the file.
     import_name: String,
+    /// The character the Prompt section's Add takes, as typed.
+    prompt_adding: String,
 }
 
 impl Default for Editor {
@@ -96,6 +101,7 @@ impl Default for Editor {
             sent: None,
             import_file: String::new(),
             import_name: String::new(),
+            prompt_adding: String::new(),
         };
         editor.start_from(&Themes::built_in(), Theme::DEFAULT);
         editor
@@ -129,8 +135,14 @@ impl Editor {
         if built_in {
             // Its pins are the base's; the draft starts with none of its own.
             recipe.pins.clear();
+            recipe.plain.clear();
+            recipe.names.clear();
+            recipe.prompt.clear();
         } else {
             recipe.pins = theme.pins.clone();
+            recipe.plain.clone_from(&theme.plain);
+            recipe.names.clone_from(&theme.names);
+            recipe.prompt.clone_from(&theme.prompt);
         }
         self.from.clone_from(&theme.name);
         self.name = own_name;
@@ -160,6 +172,9 @@ impl Editor {
             base: self.base.clone(),
             recipe: RecipeFile::differing(&self.recipe, &base_recipe),
             pins: self.recipe.pins.clone(),
+            plain: self.recipe.plain.clone(),
+            names: self.recipe.names.clone(),
+            prompt: self.recipe.prompt.clone(),
             shape: ShapeFile::differing(&self.shape, &base_shape),
             kind: TypeFile::differing(&self.kind, &base_kind),
             frame: self.frame.clone(),
@@ -262,6 +277,14 @@ impl Editor {
                         if let Ok(outfit) = &outfit {
                             egui::CollapsingHeader::new("Pins")
                                 .show(ui, |ui| pins::show(ui, &mut self.recipe, &outfit.palette));
+                            egui::CollapsingHeader::new("Prompt").show(ui, |ui| {
+                                prompt::show(
+                                    ui,
+                                    &mut self.recipe,
+                                    &outfit.palette,
+                                    &mut self.prompt_adding,
+                                );
+                            });
                         }
                         egui::CollapsingHeader::new("Shape")
                             .show(ui, |ui| shape::show(ui, &mut self.shape));
@@ -401,13 +424,14 @@ const HOW_TO: &[(&str, &[&str])] = &[
         &[
             "A pin keeps a colour exactly as you set it; the rest are generated round it. Tick a colour's box to pin it as it is now, or click its swatch to choose one.",
             "The small swatches beside a colour are other hues the generator could give it: a click pins it to one.",
-            "Despana pins every colour, so over Despana the generator's dials change nothing until you unpin one, or set Over to nothing, or start from Light.",
+            "Despana pins every colour, and a theme over it takes its pins: over Despana the generator's dials change nothing. Set over to nothing, or start from Light, and every colour you have not pinned is generated.",
+            "A kind of line -- a creature's death, a fatal crit, a flare, a channel -- can be None: drawn as the story's own text. A fatal crit is None until you pin it a colour.",
         ],
     ),
     (
         "Shape",
         &[
-            "Corners for each kind of thing, the edges, how roomy the controls are, the scrollbar, the shadows, the gap between a custom window's cells and the room inside each pane, how thick a bar may be (0 fills its pane), the title bars' height (0 is the usual), and how buttons are drawn.",
+            "Corners for each kind of thing, the edges, how roomy the controls are, the scrollbar, the shadows, the gap between a custom window's cells and the room inside each pane, how thick a bar may be (0 fills its pane), the title bars' height (0 is the usual), how buttons are drawn, and how a cell's tabs are drawn.",
         ],
     ),
     (

@@ -11,6 +11,8 @@ fn a_bars_look_is_kept_with_the_layout() {
     let _ = std::fs::remove_dir_all(&dir);
     let mut layout = Layout::with_room_parts(Vec2::new(900.0, 600.0));
     let look = Look {
+        second_emblem: true,
+        stat: None,
         fills: Fills::Up,
         place: Place::Below,
         says: Says {
@@ -22,6 +24,7 @@ fn a_bars_look_is_kept_with_the_layout() {
         color: Some([0x10, 0x20, 0x30]),
         overlay: Some("C:/overlays/gloss.png".to_owned()),
         background: Some("C:/overlays/glass.png".to_owned()),
+        track: crate::bar::Track::Ghost,
         fill_image: None,
         ring: 40,
         clock: false,
@@ -29,6 +32,9 @@ fn a_bars_look_is_kept_with_the_layout() {
             from: 60,
             color: [0xc0, 0, 0],
         }],
+        text_color: Some([0xf0, 0xe0, 0x40]),
+        outline_color: Some([0x20, 0, 0x40]),
+        outline: 3,
     };
     layout.looks.insert(7, look.clone());
     let lines = crate::widget::Lines {

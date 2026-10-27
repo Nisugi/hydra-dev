@@ -124,6 +124,26 @@ async fn a_stance_spell_goes_to_its_stance_and_back_to_guarded() {
     );
 }
 
+/// A stance spell that fails -- no mana to prepare it -- still goes back to
+/// guarded: the character is not left standing offensive.
+#[tokio::test(start_paused = true)]
+async fn a_stance_spell_that_fails_still_goes_back_to_guarded() {
+    let (handle, game) = session(data("stance-failed", |settings| {
+        settings.set_stance("901", "offensive").expect("a stance");
+    }));
+    game.answer(
+        "stance offensive",
+        &reply("You are now in an offensive stance."),
+    );
+    game.answer("prepare 901", &reply("But you don't have any mana!"));
+    game.answer("stance guarded", &reply("You are now in a guarded stance."));
+    handle.send_typed("901 kobold").await;
+    assert_eq!(
+        sent(&game, 3).await,
+        ["stance offensive", "prepare 901", "stance guarded"]
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn hide_follows_a_spell_on_the_hide_list() {
     let (handle, game) = session(data("hide", |settings| {

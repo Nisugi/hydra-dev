@@ -1,0 +1,34 @@
+# Vellum's "deuteranopia" theme, as Hydra wears it.
+name = "Deuteranopia Friendly"
+
+[recipe]
+seed = "#ffd700"
+background = "#1a1a2e"
+scheme = "complementary"
+variance = 1.0
+contrast = 4.5
+separation = 0.15
+room_spread = 2.5
+
+[pins]
+canvas = "#1a1a2e"
+surface = "#252540"
+raised = "#1a1a2e"
+inset = "#252540"
+line = "#5b8fc9"
+line_strong = "#5b8fc9"
+text = "#eaeaea"
+muted = "#c5c5c5"
+selection = "#5b8fc9"
+tab = "#a8d8ff"
+tab_shown = "#eaeaea"
+accent = "#ffd700"
+link = "#4da6ff"
+hydra = "#00bfff"
+warning = "#ffa500"
+wrong = "#ff1493"
+speech = "#87ceeb"
+whisper = "#a8d8ff"
+thought = "#ffd700"
+command = "#eaeaea"
+unhurt = "#000000"

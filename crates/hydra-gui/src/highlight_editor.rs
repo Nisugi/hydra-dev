@@ -1,6 +1,7 @@
-//! The highlights editor: every highlight, by category, on the left, each
-//! switched on or off where it is listed; the one chosen, or a new one, in
-//! a form on the right; and a line to try it on.
+//! The highlights editor, Settings' *Triggers* page: every highlight, by
+//! category, on the left, each switched on or off where it is listed; the
+//! one chosen, or a new one *New* made ready for its kind, in a form on the
+//! right (`form.rs`), with a line to try it on.
 //!
 //! Nothing is written here: the editor asks the app ([`Asked`]), which
 //! makes it to the highlights at once and to the file with the next batch
@@ -12,6 +13,7 @@ pub(crate) mod when;
 use hydra_ui::highlight::{HighlightFile, Rule};
 
 pub(crate) use form::Draft;
+use form::Kind;
 
 /// What the editor asks of the app.
 #[derive(Clone, Debug, PartialEq)]
@@ -115,22 +117,31 @@ impl Editor {
     fn list(&mut self, ui: &mut egui::Ui, file: &HighlightFile) -> Vec<Asked> {
         let mut asked = Vec::new();
         ui.horizontal(|ui| {
-            if ui
-                .button("New")
-                .on_hover_text("A highlight of your own")
-                .clicked()
-            {
-                self.chosen = None;
-                self.draft = Draft::default();
-                self.notice = None;
-            }
+            ui.menu_button("New", |ui| {
+                crate::form::hint(ui, "What should it do?");
+                for kind in Kind::ALL {
+                    let chose = ui
+                        .horizontal(|ui| {
+                            let chose = ui.button(kind.name()).clicked();
+                            crate::form::hint(ui, kind.about());
+                            chose
+                        })
+                        .inner;
+                    if chose {
+                        self.chosen = None;
+                        self.draft = Draft::new(kind);
+                        self.notice = None;
+                        ui.close();
+                    }
+                }
+            });
             ui.add(
                 egui::TextEdit::singleline(&mut self.filter)
                     .hint_text("Find")
                     .desired_width(f32::INFINITY),
             );
         });
-        ui.label(format!("{} highlight(s)", file.rules.len()));
+        ui.label(format!("{} trigger(s)", file.rules.len()));
         ui.separator();
         let filter = self.filter.trim().to_lowercase();
         egui::ScrollArea::vertical()

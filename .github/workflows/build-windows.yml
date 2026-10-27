@@ -1,45 +1,80 @@
 # Hydra for Windows: hydra.exe built in release, signed when the Azure
-# Trusted Signing secrets are set, and zipped. Called by release.yml, or run
-# by hand to try one platform alone.
+# Trusted Signing secrets are set, and zipped. Runs on the author's own
+# Windows machine by default. Called by release.yml, or run by hand to try
+# one platform alone.
 name: build-windows
 
 on:
   workflow_call:
+    inputs:
+      runner:
+        description: "Runner: self-hosted, or windows-latest"
+        type: string
+        default: self-hosted
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner: self-hosted, or windows-latest"
+        type: string
+        default: self-hosted
 
 jobs:
   windows:
     name: Build (Windows x86_64)
-    runs-on: windows-latest
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "Windows"]') || inputs.runner }}
+    # A step with no shell of its own runs under PowerShell on Windows,
+    # whose default policy on the author's machine refuses script files:
+    # Git's bash instead, once the first step has put it on the PATH.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+      # The runner service on the author's Windows machine has Git's
+      # commands on its PATH but not Git's bash, which the toolchain action
+      # runs under: put on the job's PATH here, whatever the machine's says.
+      - name: Git's bash on the PATH
+        shell: cmd
+        run: echo C:\Program Files\Git\bin>>%GITHUB_PATH%
       # rust-toolchain.toml pins the version; rustup's file override wins.
       - uses: dtolnay/rust-toolchain@stable
+      # The author's machine keeps its target folder between runs.
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
 
+      # Microsoft's C runtime linked into hydra.exe, so a computer without
+      # the Visual C++ Redistributable runs it all the same. The C code the
+      # dependencies build follows the flag (the cc crate reads it).
       - name: Build release
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release -p hydra
 
       # An unsigned Rust exe with few downloads trips Defender's heuristics.
-      # Without the secrets the exe ships unsigned, with a warning.
+      # Without the secrets the exe ships unsigned, with a warning. The
+      # steps every build runs are cmd: the author's Windows machine keeps
+      # PowerShell's default policy, which refuses script files, and the
+      # runner wraps every PowerShell step in one.
       - name: Decide whether signing secrets exist
         id: winsign
-        shell: pwsh
+        shell: cmd
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         run: |
-          if ($env:AZURE_CLIENT_ID) {
-            "enabled=true" >> $env:GITHUB_OUTPUT
-          } else {
-            "enabled=false" >> $env:GITHUB_OUTPUT
-            Write-Output "::warning::AZURE_CLIENT_ID not set - shipping an unsigned hydra.exe"
-          }
+          if defined AZURE_CLIENT_ID (
+            echo enabled=true>>%GITHUB_OUTPUT%
+          ) else (
+            echo enabled=false>>%GITHUB_OUTPUT%
+            echo ::warning::AZURE_CLIENT_ID not set - shipping an unsigned hydra.exe
+          )
 
       # The signing action installs a module from PSGallery, which newer
-      # runner images no longer register.
+      # runner images no longer register. Signing runs PowerShell: on the
+      # author's machine it needs `Set-ExecutionPolicy RemoteSigned -Scope
+      # LocalMachine` first.
       - name: Register PSGallery
         if: steps.winsign.outputs.enabled == 'true'
-        shell: pwsh
+        shell: powershell
         run: |
           if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
             Register-PSRepository -Default
@@ -62,11 +97,12 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
+      # Windows' own tar writes a zip when told the name ends in one.
       - name: Package
-        shell: pwsh
+        shell: cmd
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/release/hydra.exe -DestinationPath dist/hydra-windows-x86_64.zip -Force
+          if not exist dist mkdir dist
+          tar -a -c -f dist\hydra-windows-x86_64.zip -C target\release hydra.exe
 
       - uses: actions/upload-artifact@v4
         with:

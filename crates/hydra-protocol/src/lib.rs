@@ -19,7 +19,8 @@ pub mod text;
 pub mod write;
 
 pub use frame::{
-    Capacity, CmdListEntry, CmdListUpdate, Continuation, Frame, InventoryItem, InventoryResponse,
-    ItemDetail, ItemView, Menu, MenuItem, Objective, ObjectivesAction, RoomMeta,
+    Capacity, CmdListEntry, CmdListUpdate, Continuation, EbonGateMerchant, Frame, InventoryItem,
+    InventoryResponse, ItemDetail, ItemView, Menu, MenuItem, MerchantStatus, Objective,
+    ObjectivesAction, RoomMeta,
 };
 pub use parser::Parser;

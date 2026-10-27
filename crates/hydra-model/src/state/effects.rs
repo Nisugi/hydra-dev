@@ -46,6 +46,18 @@ pub struct Effect {
     pub percent: u32,
 }
 
+/// One effect as it stands, for a record of what was up: the dialog it
+/// came in, its id (a spell's number, or the game's own id), and its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveEffect {
+    /// `Active Spells`, `Buffs`, `Debuffs`, `Cooldowns`.
+    pub category: String,
+    /// The bar's id: `640` for a spell, the game's own for the rest.
+    pub id: String,
+    /// As the dialog shows it: `Wall of Thorns`.
+    pub text: String,
+}
+
 /// Every effect the dialogs list, by id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Effects {
@@ -55,9 +67,25 @@ pub struct Effects {
     observed: BTreeSet<String>,
     /// Seconds left, by id, for refills the next prompt has yet to date.
     pending: BTreeMap<String, u32>,
+    /// The ids put up by a message alone, which a dialog listing the same
+    /// name outranks.
+    by_message: BTreeSet<String>,
 }
 
 impl Effects {
+    /// Every effect listed, as it stands, in id order.
+    #[must_use]
+    pub fn snapshot(&self) -> Vec<ActiveEffect> {
+        self.by_id
+            .iter()
+            .map(|(id, e)| ActiveEffect {
+                category: e.category.clone(),
+                id: id.clone(),
+                text: e.text.clone(),
+            })
+            .collect()
+    }
+
     /// One effect, if listed.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&Effect> {
@@ -146,6 +174,7 @@ impl Effects {
         self.by_id.retain(|_, effect| effect.category != category);
         let by_id = &self.by_id;
         self.pending.retain(|id, _| by_id.contains_key(id));
+        self.by_message.retain(|id| by_id.contains_key(id));
         self.observed.insert(category.to_owned());
     }
 
@@ -154,6 +183,41 @@ impl Effects {
     pub fn insert(&mut self, id: String, effect: Effect) {
         self.pending.remove(&id);
         self.by_id.insert(id, effect);
+    }
+
+    /// `id` taken out: an effect whose down message was seen. Nothing for
+    /// one not there.
+    pub fn remove(&mut self, id: &str) {
+        self.by_id.remove(id);
+        self.pending.remove(id);
+        self.by_message.remove(id);
+    }
+
+    /// `id` put up by its message alone, lasting `secs` from `now` when
+    /// given: whether it was. Not while a dialog lists an effect of the
+    /// same name, which knows better; and a dialog that comes to list it
+    /// takes this one down.
+    pub fn insert_by_message(
+        &mut self,
+        id: String,
+        effect: Effect,
+        secs: Option<u32>,
+        now: Option<u32>,
+    ) -> bool {
+        let name = fold_name(&effect.text);
+        let listed = self
+            .by_id
+            .iter()
+            .any(|(had, listed)| !self.by_message.contains(had) && fold_name(&listed.text) == name);
+        if listed {
+            return false;
+        }
+        match secs {
+            Some(secs) => self.insert_lasting(id.clone(), effect, secs, now),
+            None => self.insert(id.clone(), effect),
+        }
+        self.by_message.insert(id);
+        true
     }
 
     /// List an effect with `secs` left: dated from `now` when there is a
@@ -190,6 +254,24 @@ impl Effects {
             ends_at: None,
             percent: bar.percent,
         };
+        // The dialog knows better than a message did: the same effect put
+        // up by its message, under Lich's number, comes down.
+        let name = fold_name(&bar.text);
+        let doubled: Vec<String> = self
+            .by_message
+            .iter()
+            .filter(|id| **id != bar.id)
+            .filter(|id| {
+                self.by_id
+                    .get(*id)
+                    .is_some_and(|had| fold_name(&had.text) == name)
+            })
+            .cloned()
+            .collect();
+        for id in doubled {
+            self.remove(&id);
+        }
+        self.by_message.remove(&bar.id);
         match bar.time_remaining_secs {
             Some(secs) => self.insert_lasting(bar.id.clone(), effect, secs, None),
             None => self.insert(bar.id.clone(), effect),
@@ -240,6 +322,20 @@ impl super::GameState {
     /// applied, so a session and its replay decide alike. With the game's
     /// clock not yet known, listed is taken as up: refusing one true
     /// identity costs less than keeping a false one.
+    /// Whether the spell called `name` is up now in the active spells. By
+    /// name: a bar's id is the spell's number for some (Wall of Thorns is
+    /// `640`) and an id of the game's own for others (Barkskin's is not
+    /// `605`).
+    pub(super) fn spell_is_up(&self, name: &str) -> bool {
+        match self.game_time {
+            Some(now) => self.effects.active_named("Active Spells", name, now) == Some(true),
+            None => self
+                .effects
+                .in_category("Active Spells")
+                .any(|(_, effect)| effect.text.eq_ignore_ascii_case(name)),
+        }
+    }
+
     pub(super) fn shroud_is_up(&self) -> bool {
         match self.game_time {
             Some(now) => {

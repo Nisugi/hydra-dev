@@ -13,7 +13,7 @@
 //! its hub comes to the front when they are open already, shown again if it
 //! was closed.
 //!
-//! `hydra tui` says the key and `tui` instead, with the character to open
+//! `hydra-tui` says the key and `tui` instead, with the character to open
 //! on, and the connection stays: Hydra answers in a line, then draws a
 //! screen for that terminal over it (`hydra_tui::wire`).
 //!
@@ -27,24 +27,13 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use hydra_tui::ask::{BETWEEN_TRIES, LOCK, LONGEST_LINE, PORT, SAY_WAIT, TRIES, said};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
 
-/// The file whose lock says Hydra runs on the data folder.
-const LOCK: &str = "hydra.lock";
-/// Where the running process says which port and key open its windows.
-const PORT: &str = "hydra.port";
 /// What a launch says after the key: open the windows.
 const OPEN: &str = "open";
 /// What a terminal says after the key: draw a screen for it here.
 const TUI: &str = "tui";
-/// How long a launch waits on the running process, which may be starting
-/// up and not have said its port yet: twenty tries a quarter second apart.
-const TRIES: u32 = 20;
-const BETWEEN_TRIES: Duration = Duration::from_millis(250);
-/// How long the running process waits for a launch to say its line.
-const SAY_WAIT: Duration = Duration::from_secs(2);
-/// The longest line a launch is heard to the end of.
-const LONGEST_LINE: u64 = 128;
 /// How long a process started fresh waits for the one before it to leave.
 const LEAVING_WAIT: Duration = Duration::from_secs(30);
 /// How long it waits for the web page's port once it has the lock.
@@ -170,74 +159,6 @@ pub(crate) fn ask_open(data: &Path) -> Result<(), String> {
         "Hydra is already running on {}, but did not answer.",
         data.display()
     ))
-}
-
-/// Whether Hydra runs on `data` now: its lock is held.
-pub(crate) fn running(data: &Path) -> bool {
-    let Ok(lock) = OpenOptions::new().write(true).open(data.join(LOCK)) else {
-        return false;
-    };
-    matches!(lock.try_lock(), Err(TryLockError::WouldBlock))
-}
-
-/// Ask the Hydra running on `data` for a screen in this terminal, opened on
-/// `seat` (`GAME:Name`) when one is named: the connection it is drawn over.
-///
-/// # Errors
-///
-/// It did not answer, or refused: why.
-pub(crate) fn ask_tui(data: &Path, seat: Option<&str>) -> Result<TcpStream, String> {
-    let mut refused = None;
-    for _ in 0..TRIES {
-        if let Some((port, key)) = said(data) {
-            let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-            if let Ok(mut stream) = TcpStream::connect_timeout(&at, Duration::from_secs(1))
-                && stream
-                    .write_all(hydra_tui::wire::ask_line(&key, seat).as_bytes())
-                    .is_ok()
-            {
-                match answer_of(&mut stream) {
-                    Ok(()) => return Ok(stream),
-                    Err(why) => refused = Some(why),
-                }
-                break;
-            }
-        }
-        std::thread::sleep(BETWEEN_TRIES);
-    }
-    Err(refused.unwrap_or_else(|| {
-        format!(
-            "Hydra on {} did not answer: is it starting?",
-            data.display()
-        )
-    }))
-}
-
-/// Hydra's answer line, read a byte at a time so nothing after it is taken.
-fn answer_of(stream: &mut TcpStream) -> Result<(), String> {
-    use std::io::Read as _;
-    let _ = stream.set_read_timeout(Some(SAY_WAIT * 5));
-    let mut line = Vec::new();
-    let mut byte = [0u8; 1];
-    while u64::try_from(line.len()).unwrap_or(u64::MAX) < LONGEST_LINE {
-        match stream.read(&mut byte) {
-            Ok(1) if byte[0] == b'\n' => break,
-            Ok(1) => line.push(byte[0]),
-            Ok(_) => return Err("Hydra closed the connection.".to_owned()),
-            Err(why) => return Err(format!("Hydra did not answer: {why}")),
-        }
-    }
-    let _ = stream.set_read_timeout(None);
-    hydra_tui::wire::answered(&String::from_utf8_lossy(&line))
-}
-
-/// The port and key the running Hydra wrote, when they read.
-fn said(data: &Path) -> Option<(u16, String)> {
-    let text = std::fs::read_to_string(data.join(PORT)).ok()?;
-    let mut words = text.split_whitespace();
-    let port = words.next()?.parse().ok()?;
-    let key = words.next()?.to_owned();
-    Some((port, key))
 }
 
 /// Answer every launch that asks for the windows, or a terminal's screen:
@@ -378,9 +299,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_terminal_is_told_yes_and_handed_over() {
         let dir = scratch("tui");
-        assert!(!running(&dir), "nothing yet");
+        assert!(!hydra_tui::ask::running(&dir), "nothing yet");
         let (held, asks) = first(&dir);
-        assert!(running(&dir));
+        assert!(hydra_tui::ask::running(&dir));
         let (told, mut heard) = mpsc::unbounded_channel();
         tokio::spawn(answer(asks, move |asked| {
             if let Asked::Tui(stream, seat) = asked {
@@ -388,10 +309,11 @@ mod tests {
             }
         }));
         let asking = dir.clone();
-        let client = tokio::task::spawn_blocking(move || ask_tui(&asking, Some("GS3:Ashryn")))
-            .await
-            .unwrap()
-            .unwrap();
+        let client =
+            tokio::task::spawn_blocking(move || hydra_tui::ask::ask(&asking, Some("GS3:Ashryn")))
+                .await
+                .unwrap()
+                .unwrap();
         let (_server, seat) = tokio::time::timeout(Duration::from_secs(5), heard.recv())
             .await
             .unwrap()

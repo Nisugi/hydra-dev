@@ -90,3 +90,61 @@ test("a log scrolled back stays where the reader left it when its box shrinks", 
   log.resized();
   assert.equal(el.scrollTop, 100);
 });
+
+test("a picture comes from an https address or a data URI of the four kinds", async () => {
+  const { PICTURE_SOURCE } = await import("./modules.js");
+  for (const src of [
+    "https://example.com/a.png",
+    "HTTPS://Example.com/a.png",
+    "data:image/png;base64,iVBORw0KGgo=",
+    "data:image/webp;base64,UklG",
+  ]) {
+    assert.equal(PICTURE_SOURCE.test(src), true, src);
+  }
+  for (const src of [
+    "http://example.com/a.png",
+    "javascript:alert(1)",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+    "data:text/html;base64,PGI+",
+    "/picture/a.png",
+    "",
+  ]) {
+    assert.equal(PICTURE_SOURCE.test(src), false, src);
+  }
+});
+
+test("prompts fold as every front end folds them", () => {
+  // The same walk as `a_prompt_needs_a_line_read_since_or_a_change` in
+  // Hydra's story: the rule is one, kept in two places.
+  const el = { addEventListener() {} };
+  const log = new LineLog(el, () => {});
+  const drawn = (kind, text, visible = true) => {
+    const classes = new Set();
+    return {
+      line: { kind, runs: [{ text }] },
+      el: {
+        checkVisibility: () => visible,
+        classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+        classes,
+      },
+    };
+  };
+  log.drawn = [
+    drawn("prompt", ">"),
+    drawn("game", "[General] hello", false),
+    drawn("game", "   "),
+    drawn("prompt", ">"),
+    drawn("game", "You swing."),
+    drawn("prompt", ">"),
+    drawn("prompt", "R>"),
+    drawn("prompt", ">"),
+    drawn("prompt", ">"),
+    drawn("said", "Done."),
+    drawn("prompt", ">"),
+  ];
+  log.foldPrompts();
+  const drawnPrompts = log.drawn
+    .filter(({ line }) => line.kind === "prompt")
+    .map(({ el }) => !el.classes.has("folded"));
+  assert.deepEqual(drawnPrompts, [true, false, true, true, true, false, true]);
+});

@@ -29,12 +29,19 @@ pub enum Tab {
 /// The groups the roots fall in, by where they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
+    /// In the hands.
     Hands,
+    /// Worn, and holding things.
     WornContainers,
+    /// Worn, holding nothing.
     Worn,
+    /// At the character's feet.
     Feet,
+    /// In the reserve: what the game keeps aside for the character.
     Reserved,
+    /// The room's containers.
     RoomContainers,
+    /// On the ground.
     Ground,
 }
 
@@ -160,6 +167,19 @@ pub fn summary(snapshot: &InventorySnapshot) -> String {
     }
 }
 
+/// How long ago the whole tree was taken, by the game's clock `now`:
+/// `taken just now`, `taken 4 min ago`, `taken 2 h ago`; none when either
+/// time is not known.
+#[must_use]
+pub fn taken(snapshot: &InventorySnapshot, now: Option<u32>) -> Option<String> {
+    let ago = now?.saturating_sub(snapshot.taken()?);
+    Some(match ago {
+        0..60 => "taken just now".to_owned(),
+        60..3600 => format!("taken {} min ago", ago / 60),
+        _ => format!("taken {} h ago", ago / 3600),
+    })
+}
+
 /// A container's count -- `[3]`, `[3 of 10]` -- and its pounds inside
 /// against its capacity -- `12 / 50 lb` -- and how full it is of the
 /// fuller of the two, when it says its capacity.
@@ -226,12 +246,19 @@ pub fn weight_within(snapshot: &InventorySnapshot, id: &str) -> i32 {
 pub enum Act {
     /// Its detail asked for, shown on the Item tab.
     Inspect,
+    /// `look` at it.
     Look,
+    /// Into the right hand.
     ToRight,
+    /// Into the left hand.
     ToLeft,
+    /// Dropped.
     Drop,
+    /// Worn.
     Wear,
+    /// Opened.
     Open,
+    /// Closed.
     Close,
 }
 
@@ -448,5 +475,45 @@ mod tests {
         );
         assert_eq!(Act::named("wear"), Some(Act::Wear));
         assert_eq!(pounds(cloak), "4 lb");
+    }
+
+    /// How long ago the tree was taken is said by the game's clock, and not
+    /// at all before either time is known.
+    #[test]
+    fn how_long_ago_the_tree_was_taken() {
+        let mut state = GameState::default();
+        assert_eq!(taken(&state.inventory_snapshot, Some(100)), None);
+        let mut parser = Parser::new();
+        for line in [
+            "<prompt time=\"1000\">&gt;</prompt>",
+            concat!(
+                r"<inventoryManager id='hy1' room='7'>",
+                r#"<i id='1' loc='worn,player' name="a,plain,cloak" weight='2'/>"#,
+                r"</inventoryManager>",
+            ),
+        ] {
+            for frame in parser.parse_line(line) {
+                state.apply(&frame);
+            }
+        }
+        let snapshot = &state.inventory_snapshot;
+        assert!(
+            snapshot.taken().is_some(),
+            "{:?} {snapshot:?}",
+            state.game_time()
+        );
+        let at = snapshot.taken().unwrap_or_default();
+        assert_eq!(
+            taken(snapshot, Some(at + 5)).as_deref(),
+            Some("taken just now")
+        );
+        assert_eq!(
+            taken(snapshot, Some(at + 240)).as_deref(),
+            Some("taken 4 min ago")
+        );
+        assert_eq!(
+            taken(snapshot, Some(at + 7200)).as_deref(),
+            Some("taken 2 h ago")
+        );
     }
 }

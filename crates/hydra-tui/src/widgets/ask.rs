@@ -21,8 +21,25 @@ pub(super) struct Question {
     asks: String,
     /// What is typed.
     typed: LineEdit,
-    /// Where the answer goes, for the widget to take.
-    answer: Typed,
+    /// Where the answer goes.
+    answer: Answer,
+}
+
+/// Where a question's answer goes.
+enum Answer {
+    /// Put for the widget to take as it is next drawn.
+    Widget(Typed),
+    /// Given to this, once, as the answer is given.
+    Then(Option<Box<dyn FnOnce(String) + Send>>),
+}
+
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Widget(_) => "Widget",
+            Self::Then(_) => "Then",
+        })
+    }
 }
 
 impl Question {
@@ -31,7 +48,16 @@ impl Question {
         Self {
             asks: asks.to_owned(),
             typed: LineEdit::default(),
-            answer,
+            answer: Answer::Widget(answer),
+        }
+    }
+
+    /// `asks`, the answer given to `then`.
+    pub(super) fn then(asks: &str, then: impl FnOnce(String) + Send + 'static) -> Self {
+        Self {
+            asks: asks.to_owned(),
+            typed: LineEdit::default(),
+            answer: Answer::Then(Some(Box::new(then))),
         }
     }
 }
@@ -46,10 +72,18 @@ impl Overlay for Question {
             "Escape" => Next::Close,
             "Enter" => {
                 let words = self.typed.text().trim().to_owned();
-                *self
-                    .answer
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(words);
+                match &mut self.answer {
+                    Answer::Widget(answer) => {
+                        *answer
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(words);
+                    }
+                    Answer::Then(then) => {
+                        if let Some(then) = then.take() {
+                            then(words);
+                        }
+                    }
+                }
                 Next::Close
             }
             _ => {

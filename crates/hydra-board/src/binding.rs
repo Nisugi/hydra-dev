@@ -16,8 +16,9 @@ pub use hydra_session::steps::Step;
 /// What a key does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Macro {
-    /// Send these commands to the game, as if typed: `\r` between two, and
-    /// `s1.5` for a wait.
+    /// Send this chain to the game, as if typed: a comma (or `\r`) between
+    /// two commands, `s1.5` for a wait, `rt` and `ct` for the clock, and the
+    /// behaviour words (`hydra_session::steps`).
     Send(String),
     /// Put this in the command input, not sent.
     Fill(String),
@@ -25,7 +26,15 @@ pub enum Macro {
     Act(Action),
     /// Press a hotbar's button, by the bar's name and the button's id or
     /// nickname: a button's own hotkey, or a controller's bind.
-    Hotbar { bar: String, button: String },
+    Hotbar {
+        /// The bar's name.
+        bar: String,
+        /// The button's id or nickname.
+        button: String,
+    },
+    /// Run a macro, by its name (`hydra_ui::macros`): a macro's own key,
+    /// or a keybind that names one.
+    Run(String),
 }
 
 /// One of Hydra's actions a key performs. None is named before it does
@@ -334,7 +343,10 @@ impl Macro {
             Self::Hotbar { bar, button } if bar.trim().is_empty() || button.trim().is_empty() => {
                 Err("a hotbar's button is named by its bar and its id".to_owned())
             }
-            Self::Act(_) | Self::Hotbar { .. } => Ok(()),
+            Self::Run(name) if name.trim().is_empty() => {
+                Err("a macro is named by its name".to_owned())
+            }
+            Self::Act(_) | Self::Hotbar { .. } | Self::Run(_) => Ok(()),
         }
     }
 
@@ -346,6 +358,7 @@ impl Macro {
             Self::Fill(text) => format!("fills the input with `{text}`"),
             Self::Act(action) => format!("does {}", action.label()),
             Self::Hotbar { bar, button } => format!("presses {bar}'s {button}"),
+            Self::Run(name) => format!("runs the macro {name}"),
         }
     }
 
@@ -365,6 +378,7 @@ impl Macro {
                     quoted(button)
                 )
             }
+            Self::Run(name) => format!("{{ macro = {} }}", quoted(name)),
         }
     }
 
@@ -389,6 +403,7 @@ impl Macro {
                         Action::named(name)
                             .ok_or_else(|| format!("`{name}` is not an action Hydra has"))?,
                     ),
+                    Some(("macro", toml::Value::String(name))) => Self::Run(name.clone()),
                     _ => return Err(KINDS.to_owned()),
                 }
             }
@@ -400,7 +415,7 @@ impl Macro {
 }
 
 /// What a keybinds file's value may be.
-const KINDS: &str = "a key is bound to \"commands\", { fill = \"text\" } or { action = \"name\" }";
+const KINDS: &str = "a key is bound to \"commands\", { fill = \"text\" }, { action = \"name\" } or { macro = \"name\" }";
 
 /// A send macro's text as the Keys page shows it and a player types it:
 /// each `\r` written as the two characters `\r`.
@@ -426,6 +441,7 @@ mod tests {
             .map(|step| match step {
                 Step::Line(line) => line.clone(),
                 Step::Wait(wait) => format!("wait {}ms", wait.as_millis()),
+                other => hydra_session::steps::said(std::slice::from_ref(other)),
             })
             .collect()
     }
@@ -438,7 +454,7 @@ mod tests {
         assert_eq!(
             steps.as_deref().map(lines),
             Ok(vec![
-                "stance off".to_owned(),
+                "stance offensive".to_owned(),
                 "prep 118".to_owned(),
                 "wait 1500ms".to_owned(),
                 "cast".to_owned()

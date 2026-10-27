@@ -66,7 +66,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
         }
         let name = rest.trim().to_owned();
         if name.is_empty() || name.eq_ignore_ascii_case("help") {
-            handle.say_unlogged(Notice::line(NoticeKind::Info, HELP).answering());
+            handle.say(Notice::line(NoticeKind::Info, HELP).answering());
             return Some(Claimed::Done);
         }
         let handle = handle.clone();
@@ -171,6 +171,7 @@ mod tests {
             &login,
             alone,
             &crate::lich_command::Lichs::default(),
+            hydra_session::stream_rules::StreamRules::default(),
         );
         let running = tokio::spawn(session.run());
         tokio::time::sleep(Duration::from_millis(10)).await;

@@ -181,3 +181,55 @@ fn the_ghost_of_the_newest_line_is_drawn_and_tab_takes_it() {
         Some(&Asked::Send("attack rat".to_owned()))
     );
 }
+
+/// A Command line widget draws the command line inside its own window, so
+/// it stays there once its window is pressed, as a drag to place it
+/// begins; Enter sends as the window's foot does, which then has no line.
+#[test]
+fn a_command_line_widget_holds_the_command_line() {
+    let mut harness = harness();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| layout.add_widget(Widget::Input, None))
+        .expect("a layout");
+    harness.run();
+    assert_eq!(
+        harness.query_all_by_role(Role::TextInput).count(),
+        1,
+        "one command line: the widget's, none at the foot"
+    );
+    let rect = harness
+        .state()
+        .play
+        .shown_rects
+        .iter()
+        .find(|(id, _)| *id == placed)
+        .map(|(_, rect)| *rect)
+        .expect("the widget drawn");
+    let field = harness.get_by_role(Role::TextInput).rect();
+    assert!(rect.expand(1.0).contains_rect(field), "inside the widget");
+
+    // A press on its window's title bar, as a drag to place it starts,
+    // brings the window above everything else in its layer.
+    let title = egui::pos2(rect.center().x, rect.min.y - 8.0);
+    harness.drag_at(title);
+    harness.run_steps(2);
+    harness.drop_at(title);
+    harness.run_steps(4);
+    let field = harness.get_by_role(Role::TextInput).rect();
+    assert_eq!(
+        harness.ctx.layer_id_at(field.center()),
+        harness.ctx.layer_id_at(title),
+        "the line is its window's own, never under it"
+    );
+
+    harness.get_by_role(Role::TextInput).type_text("look");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().asked, [Asked::Send("look".to_owned())]);
+    assert_eq!(harness.state().play.input, "", "cleared once sent");
+}

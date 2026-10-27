@@ -22,13 +22,17 @@
 //! Every window opens where it was last left: the data folder's
 //! `windows.json` ([`crate::placement`]).
 
-mod cards;
+mod editors;
 mod highlights;
 mod hotbars;
 mod import;
 mod keyed;
 mod logs;
+mod macro_editor;
 mod map;
+mod notes;
+mod pair;
+mod reports;
 mod settings;
 mod theme;
 mod travel;
@@ -70,7 +74,11 @@ struct Character {
     open: bool,
 }
 
-struct App {
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a fact of its own about the windows, none a state of another"
+)]
+pub(crate) struct App {
     sessions: Sessions,
     runtime: tokio::runtime::Handle,
     hub: Hub,
@@ -125,9 +133,15 @@ struct App {
     numlock: Option<bool>,
     /// Each character's log window, by session, once opened.
     logs: BTreeMap<u32, crate::logs::Logs>,
-    /// The settings menu: Hydra's own pages, the keys, and each
-    /// character's.
+    /// What the log windows show, kept: each opens on it.
+    log_view: crate::logs::Remembered,
+    /// The settings menu: Hydra's own pages, and each character's.
     settings: crate::settings_menu::SettingsMenu,
+    /// The Editors window: every editor, the keys and the controller among
+    /// them.
+    editors: crate::editors_menu::EditorsMenu,
+    /// The Pair window: the web page's address and its code.
+    pairing: pair::Pairing,
     /// The Keys page waited for a key last frame.
     page_waits: bool,
     /// Where each window was left, kept.
@@ -151,6 +165,13 @@ struct App {
     /// The fonts a theme may name, for the editor: looked for when it
     /// first opens.
     font_names: Option<crate::theme_editor::Names>,
+    /// The icons folder an icon's row on the settings menu offers, and when
+    /// it was read: read again at most once a second.
+    icon_folder: Option<(
+        std::time::Instant,
+        Option<u32>,
+        crate::hotbar_editor::icon::Folder,
+    )>,
     /// The type of the theme Hydra wears: its fonts are given to egui with
     /// each character's own.
     hub_kind: hydra_ui::theme::Type,
@@ -163,21 +184,34 @@ struct App {
     told_seen: u64,
     /// The highlights editor.
     highlighter: crate::highlight_editor::Editor,
+    /// The stream rules' editor, on the Streams page.
+    stream_editor: crate::stream_editor::Editor,
+    /// The Editors window's Lookout page.
+    lookout_editor: crate::lookout_editor::LookoutEditor,
     /// The hotbar editor (`.hotbars`).
     hotbar_editor: crate::hotbar_editor::Editor,
+    /// The macro editor, on the Macros page.
+    macro_editor: crate::macro_editor::Editor,
+    /// The hotbars of a character the editors work through while it is not
+    /// playing, by its game and name: a cache over its files, as its
+    /// window would keep.
+    offline_hotbars: Option<((String, String), crate::hotbars::Hotbars)>,
     /// The Map Explorer, in a window of its own.
     explorer: crate::explorer::Explorer,
     /// The Survey window.
     surveyor: crate::surveyor::Surveyor,
+    /// The Reports window.
+    reports: crate::reports::Reports,
     /// The design every character's card on the hub is drawn from, and
     /// its editor.
     cards: crate::card::Cards,
     /// The map, for the minimaps, and each character followed on it.
     mapped: map::Mapped,
-    /// Each character's saved places, for its Travel widget.
-    saved: travel::Saved,
     /// Whether the hub shows, or was closed while other windows were open.
     hub_shown: HubShown,
+    /// A frame panicked: every window is closing, and nothing more is
+    /// drawn.
+    faulted: bool,
 }
 
 /// Whether the hub shows.
@@ -227,7 +261,10 @@ impl App {
             clear_sends: false,
             numlock: None,
             logs: BTreeMap::new(),
+            log_view: crate::logs::Remembered::load(data),
             settings: crate::settings_menu::SettingsMenu::default(),
+            editors: crate::editors_menu::EditorsMenu::default(),
+            pairing: pair::Pairing::default(),
             page_waits: false,
             placements: Placements::load(data),
             themes: hydra_ui::theme::Themes::load(&data.join("themes")),
@@ -238,18 +275,24 @@ impl App {
             fonts: crate::fonts::Fonts::new(data),
             worn_fonts: std::collections::BTreeSet::new(),
             font_names: None,
+            icon_folder: None,
             hub_kind: hydra_ui::theme::Type::default(),
             looks: hydra_board::looks::Looks::default(),
             theme_files: Vec::new(),
             told_seen: 0,
             highlighter: crate::highlight_editor::Editor::default(),
+            stream_editor: crate::stream_editor::Editor::default(),
+            lookout_editor: crate::lookout_editor::LookoutEditor::default(),
             explorer: crate::explorer::Explorer::default(),
+            reports: crate::reports::Reports::default(),
             surveyor: crate::surveyor::Surveyor::default(),
             cards: crate::card::Cards::load(data),
             hotbar_editor: crate::hotbar_editor::Editor::default(),
+            macro_editor: crate::macro_editor::Editor::default(),
+            offline_hotbars: None,
             mapped: map::Mapped::default(),
-            saved: travel::Saved::default(),
             hub_shown: HubShown::Showing,
+            faulted: false,
         };
         app.hub.chat = crate::chat::Chat::load(data);
         app.read_keys();
@@ -284,20 +327,53 @@ impl App {
     /// character that has quit, none the player closed: its card opens it.
     fn seat(&mut self, seats: &[Arc<Seat>]) {
         let placements = &mut self.placements;
-        self.characters.retain(|id, character| {
-            let stays = seats.iter().any(|seat| seat.id == *id);
-            if !stays {
+        // The windows of the characters gone, by game and name: a character
+        // reconnected is a new seat, and takes its window over as it was.
+        let gone: Vec<u32> = self
+            .characters
+            .keys()
+            .copied()
+            .filter(|id| !seats.iter().any(|seat| seat.id == *id))
+            .collect();
+        let mut left: Vec<(String, String, Play)> = Vec::new();
+        for id in gone {
+            if let Some(character) = self.characters.remove(&id) {
                 placements.closed(&placement::seat_key("play", &character.seat));
+                left.push((
+                    character.seat.game.clone(),
+                    character.seat.name.clone(),
+                    character.play,
+                ));
             }
-            stays
-        });
+        }
         for seat in seats {
-            let layouts = self.layouts.clone();
-            self.characters.entry(seat.id).or_insert_with(|| Character {
-                play: Play::new(seat.id, &seat.name, seat.instance.clone(), Some(layouts)),
-                seat: Arc::clone(seat),
-                open: seat.window_kept() && seat.lifecycle() != State::Closed,
-            });
+            if self.characters.contains_key(&seat.id) {
+                continue;
+            }
+            let carried = left
+                .iter()
+                .position(|(game, name, _)| *game == seat.game && *name == seat.name)
+                .map(|at| left.swap_remove(at).2);
+            let play = match carried {
+                Some(mut play) => {
+                    play.reseat(seat.id);
+                    play
+                }
+                None => Play::new(
+                    seat.id,
+                    &seat.name,
+                    seat.instance.clone(),
+                    Some(self.layouts.clone()),
+                ),
+            };
+            self.characters.insert(
+                seat.id,
+                Character {
+                    play,
+                    seat: Arc::clone(seat),
+                    open: seat.window_kept() && seat.lifecycle() != State::Closed,
+                },
+            );
         }
     }
 
@@ -318,16 +394,8 @@ impl App {
                     self.open_log(&seat);
                 }
             }
-            HubAction::Settings => self.settings.open_at(None, None),
-            HubAction::Theme => self.open_theme_editor(),
-            HubAction::Highlights => self.highlighter.open = true,
-            HubAction::Hotbars => self.hotbar_editor.open = true,
-            HubAction::Map => {
-                self.explorer.open = true;
-                self.mapped.wanted(&self.data);
-            }
-            HubAction::Survey => self.surveyor.open = true,
-            HubAction::Cards => self.cards.editor.open = true,
+            HubAction::Menu(choice) => self.menu_chosen(choice, None),
+            HubAction::Update => self.sessions.fetch_update(),
         }
     }
 
@@ -367,17 +435,49 @@ impl App {
         }
     }
 
+    /// `text`, a chain, run on `seat`'s session; one that reads wrong is
+    /// said in the story and nothing is sent.
+    fn run_chain(seat: &Seat, text: &str) {
+        match hydra_session::steps::steps(text) {
+            Ok(steps) => seat.run_steps(steps),
+            Err(why) => {
+                let said = hydra_session::Notice::line(
+                    hydra_session::NoticeKind::Warn,
+                    format!("Not run: {why}."),
+                )
+                .answering();
+                seat.story().push(hydra_ui::Shown::Said(said));
+            }
+        }
+    }
+
     /// What a play window asked for, done.
     fn asked(&mut self, context: &egui::Context, seats: &[Arc<Seat>], seat: &Seat, asked: Asked) {
         match asked {
             Asked::Send(line) => {
                 if !self.window_command(seat, &line) {
-                    // `goals` is the trainer's; `goals web`, the browser's.
-                    let (line, asked) = crate::trainer::typed(&line);
-                    if let Some(asked) = asked {
-                        seat.ask_goals(asked);
+                    seat.typed(&line, false);
+                }
+            }
+            Asked::Chain(text) => Self::run_chain(seat, &text),
+            Asked::Press { bar, id } => {
+                let pressed = {
+                    let story = seat.story();
+                    match (self.characters.get_mut(&seat.id), story.world()) {
+                        (Some(character), Some(world)) => {
+                            character.play.hotbar_press((&bar, &id), &world)
+                        }
+                        _ => Err("Not yet: the character is not known yet.".to_owned()),
                     }
-                    seat.send(&line);
+                };
+                match pressed {
+                    Ok(chain) => Self::run_chain(seat, &chain),
+                    Err(why) => {
+                        let said =
+                            hydra_session::Notice::line(hydra_session::NoticeKind::Warn, why)
+                                .answering();
+                        seat.story().push(hydra_ui::Shown::Said(said));
+                    }
                 }
             }
             Asked::Quietly(line) => seat.send(&line),
@@ -400,11 +500,12 @@ impl App {
             Asked::ForgetPreset(name) => self.presets.forget(&name),
             Asked::UseSet(chosen) => {
                 let done = self.key_change(seat, &KeyChange::Choose(chosen));
-                if self.settings.open {
-                    self.settings.tell(done.unwrap_or_else(|why| why));
+                if self.editors.open {
+                    self.editors.tell(done.unwrap_or_else(|why| why));
                 }
             }
             Asked::Character(n) => self.bring(context, seats, n),
+            Asked::StreamRule(brought) => self.bring_rule(*brought),
             Asked::Settings(page) => {
                 let whose = format!("{}:{}", seat.game, seat.name);
                 self.settings.open_at(Some(whose), page.as_deref());
@@ -412,17 +513,12 @@ impl App {
             }
             Asked::ReloadKeys => self.read_keys(),
             Asked::Log => self.open_log(seat),
+            Asked::Menu(choice) => self.menu_chosen(choice, Some(seat)),
+            // This character's window alone, kept with its layout.
             Asked::Zoom(by) => {
-                let zoomed = self
-                    .sessions
-                    .own()
-                    .set_zoom(context.zoom_factor() + f32::from(by) * crate::own::ZOOM_STEP);
-                if let Err(why) = zoomed {
-                    let said = hydra_session::Notice::line(
-                        hydra_session::NoticeKind::Warn,
-                        format!("The zoom was not kept: {why}"),
-                    );
-                    seat.story().push(hydra_ui::Shown::Said(said.answering()));
+                let from = context.viewport_zoom_factor(seat.viewport());
+                if let Some(character) = self.characters.get_mut(&seat.id) {
+                    character.play.zoom_by(by, from);
                 }
             }
             Asked::Room { id, brief } => {
@@ -484,7 +580,7 @@ impl App {
         }
         if self.hub_shown == HubShown::Hidden {
             // A frame now and then, hidden, to see the last window close.
-            context.request_repaint_after(Duration::from_millis(250));
+            context.request_repaint_after(Duration::from_secs(1));
         }
     }
 
@@ -547,9 +643,11 @@ impl App {
         if maps
             .values()
             .any(|view| matches!(view, hydra_map::MinimapView::Waiting(_)))
+            && self.mapped.busy()
         {
             // The map loads and its areas are laid out with no event to
-            // say so.
+            // say so; laid out, a map still waiting -- a room not on it, a
+            // character not placed yet -- waits for the next event.
             context.request_repaint_after(Duration::from_millis(500));
         }
         let now = Instant::now();
@@ -559,7 +657,16 @@ impl App {
             .filter(|character| character.play.travels())
             .filter_map(|character| {
                 let seat = &character.seat;
-                Some((seat.id, self.saved.view(&self.data, seat, now)?))
+                Some((seat.id, travel::Saved::view(&self.data, seat, now)?))
+            })
+            .collect();
+        let notes: BTreeMap<u32, crate::widget::notes::NotesView> = self
+            .characters
+            .values()
+            .filter(|character| character.play.notes())
+            .filter_map(|character| {
+                let seat = &character.seat;
+                Some((seat.id, notes::Saved::view(&self.data, seat, now)?))
             })
             .collect();
         let trainers: BTreeMap<u32, crate::trainer::TrainerView> = self
@@ -585,7 +692,7 @@ impl App {
         // keyboard, by that character's binds.
         let (pad_said, pad_connected) = self.pad.poll();
         // The Controller page waiting for a button has the first pressed.
-        if self.settings.waiting_for_button()
+        if self.editors.waiting_for_button()
             && let Some(button) = self.pad.take_press()
         {
             self.pad_for_page = Some(button);
@@ -660,6 +767,9 @@ impl App {
                 (seat.id, outfit)
             })
             .collect();
+        // The streams the stream rules make and the lookout's, offered for a
+        // window beside the game's.
+        let streams = self.sessions.own_streams();
         let tags: BTreeMap<u32, hydra_model::targetid::Style> = self
             .characters
             .values()
@@ -674,11 +784,15 @@ impl App {
         let (looks, data) = (&self.looks, &self.data);
         for character in self.characters.values_mut() {
             let seat = &character.seat;
-            let min = seat.instance.as_deref().map_or_else(
-                || hydra_ui::history::Kept::default().min_length(),
-                |instance| looks.history_min(data, (instance, &seat.name)),
-            );
-            character.play.history_min(min);
+            // The history keeps lines as the character's General page says;
+            // the story's sorting and length are the board's upkeep's.
+            let kept = seat
+                .instance
+                .as_deref()
+                .map_or_else(hydra_ui::history::Kept::default, |instance| {
+                    looks.history(data, (instance, &seat.name))
+                });
+            character.play.history_kept(&kept);
         }
         self.give_fonts(context);
         let (mut asks, mut sends, mut focused) = (Vec::new(), Vec::new(), Vec::new());
@@ -714,6 +828,9 @@ impl App {
             let (mut asked, mut pressed_sends, mut has) = (Vec::new(), Vec::new(), false);
             let mut seen = None;
             let outfit = outfits.get(&seat.id).and_then(Option::as_ref);
+            // Drawn at its layout's zoom, else Hydra's: its window keeps its
+            // size, what is in it grows or shrinks.
+            context.set_viewport_zoom_factor(seat.viewport(), play.zoom());
             let closed = context.show_viewport_immediate(seat.viewport(), builder, |ui, _| {
                 let drawing = Instant::now();
                 let worn = crate::theme::wearing(ui.ctx(), outfit);
@@ -752,7 +869,15 @@ impl App {
                                 .world()
                                 .map(|world| play.hotbar_press((&bar, &button), &world));
                             match pressed {
-                                Some(Ok(command)) => asked.push(Asked::Send(command)),
+                                Some(Ok(command)) => asked.push(Asked::Chain(command)),
+                                Some(Err(why)) => pad_notes.push(why),
+                                None => {}
+                            }
+                        }
+                        Macro::Run(name) => {
+                            let run = story.world().map(|world| play.macro_run(&name, &world));
+                            match run {
+                                Some(Ok(chain)) => asked.push(Asked::Chain(chain)),
                                 Some(Err(why)) => pad_notes.push(why),
                                 None => {}
                             }
@@ -772,15 +897,17 @@ impl App {
                     set: chosen,
                     minimap: maps.get(&seat.id),
                     travel: travels.get(&seat.id),
+                    notes: notes.get(&seat.id),
                     trainer: trainers.get(&seat.id),
                     tags: tags.get(&seat.id).copied(),
                     symbol: seat.symbol(),
                     commands: &commands,
+                    streams: &streams,
                 };
                 // The theme's frame, when it names one: the content keeps
                 // inside it, and it is painted over the panel after.
                 let framed = crate::frames::worn(ui.ctx());
-                let margin = framed.as_deref().map_or(0.0, crate::frames::margin);
+                let margin = framed.as_ref().map_or(0.0, crate::frames::Worn::margin);
                 asked.extend(
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE.inner_margin(margin))
@@ -788,8 +915,7 @@ impl App {
                         .inner,
                 );
                 if let Some(framed) = &framed {
-                    let bound = ui.max_rect().shrink(crate::frames::inset(framed));
-                    crate::frames::paint(ui.ctx(), ui.painter(), framed, &[bound]);
+                    framed.paint(ui.painter(), ui.max_rect());
                 }
                 if let Some(binds) = pad_here {
                     if pad.legend {
@@ -854,12 +980,8 @@ impl App {
         for (session, file) in focused {
             self.took_keyboard(session, file);
         }
-        let now = Instant::now();
         for (seat, made) in sends {
-            self.send_macro(&seat, &made, now);
-        }
-        if !self.later.is_empty() {
-            context.request_repaint();
+            Self::send_macro(&seat, &made);
         }
         for (seat, asked) in asks {
             self.asked(context, seats, &seat, asked);
@@ -869,14 +991,52 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.catch(frame);
-        self.caught_pressed(
-            frame.numpad_keys(),
-            frame.captured_keys(),
-            cfg!(target_os = "macos"),
-        );
-        self.draw(ui);
+        let context = ui.ctx().clone();
+        if self.faulted {
+            close_all(&context);
+            return;
+        }
+        let drawn = shielded(|| {
+            self.catch(frame);
+            self.caught_pressed(
+                frame.numpad_keys(),
+                frame.captured_keys(),
+                cfg!(target_os = "macos"),
+            );
+            self.draw(ui);
+        });
+        if !drawn {
+            // What the windows hold may be half changed: drawn no more, and
+            // nothing of it written.
+            self.faulted = true;
+            eprintln!(
+                "[hydra] the windows met a fault and close; every character plays on, \
+                 and `hydra` opens them again"
+            );
+            close_all(&context);
+            return;
+        }
+        crate::opened(crate::FIRST_FRAME);
     }
+}
+
+/// Run `frame`, a panic in it caught: `false` when one was. Every window is
+/// drawn on the one thread, so a panic in any of them would otherwise end
+/// Hydra and every character with it; caught, the windows close and the
+/// characters play on.
+fn shielded(frame: impl FnOnce()) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(frame)).is_ok()
+}
+
+/// Close every window: each hidden first, as [`App::close_or_hide`] says
+/// why, then the hub, whose closing lets them all go.
+fn close_all(context: &egui::Context) {
+    let open: Vec<egui::ViewportId> =
+        context.input(|input| input.raw.viewports.keys().copied().collect());
+    for id in open {
+        context.send_viewport_cmd_to(id, egui::ViewportCommand::Visible(false));
+    }
+    context.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
 }
 
 impl App {
@@ -891,13 +1051,23 @@ impl App {
         // below takes from the next.
         self.placements.drawn_at(context.zoom_factor());
         self.wear_theme(&context);
-        // Every window drawn at the zoom kept: egui draws them all at one.
-        let zoom = self.sessions.own().zoom();
-        if (context.zoom_factor() - zoom).abs() > 0.001 {
-            context.set_zoom_factor(zoom);
+        let own = self.sessions.own();
+        crate::play::set_banner(&context, own.banner());
+        crate::story_picture::set_rules(
+            &context,
+            crate::story_picture::Rules {
+                shown: own.story_pictures(),
+                folder: own.pictures_folder(),
+            },
+        );
+        // Every window drawn at the zoom kept, but a play window whose
+        // layout has a zoom of its own.
+        if (context.zoom_factor() - own.zoom()).abs() > 0.001 {
+            context.set_zoom_factor(own.zoom());
         }
-        // What Hydra told since the hub last looked: highlights that cannot
-        // be used, a file that would not write.
+        drop(own);
+        // What Hydra told since the hub last looked: highlights or stream
+        // rules that cannot be used, a file that would not write.
         let (seen, told) = self.sessions.told_since(self.told_seen);
         self.told_seen = seen;
         for said in told {
@@ -906,28 +1076,37 @@ impl App {
         let glance = self.sessions.glance(Instant::now());
         self.seat(&glance.seats);
         self.close_or_hide(&context);
-        let merged = self.sessions.merged();
-        let merged = merged
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if glance.said.is_some() {
             // A frame when the answer is due to go.
             context.request_repaint_after(Duration::from_secs(1));
         }
-        let view = HubView {
-            seats: &glance.seats,
-            offered: &glance.offered,
-            roster: &glance.roster,
-            teams: &glance.teams,
-            listing: glance.listing.as_ref(),
-            said: glance.said.as_deref(),
-            web_at: glance.web_at.as_ref(),
-            card: &self.cards.design,
-            merged: &merged,
+        // The merged lines are held while the hub alone is drawn: each feed
+        // takes the same lock to offer its lines, and would wait out every
+        // other window's drawing were it held for the frame.
+        // The streams of the player's own, offered on the Chat card and
+        // merged while it shows them.
+        self.hub.chat.offer_streams(&self.sessions.own_streams());
+        let asked = {
+            let merged = self.sessions.merged();
+            let mut merged = merged
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            merged.merge_also(self.hub.chat.streams());
+            let view = HubView {
+                seats: &glance.seats,
+                offered: &glance.offered,
+                roster: &glance.roster,
+                teams: &glance.teams,
+                listing: glance.listing.as_ref(),
+                said: glance.said.as_deref(),
+                update: glance.update.as_ref(),
+                card: &self.cards.design,
+                merged: &merged,
+            };
+            egui::CentralPanel::default()
+                .show(ui, |ui| self.hub.show(ui, &view))
+                .inner
         };
-        let asked = egui::CentralPanel::default()
-            .show(ui, |ui| self.hub.show(ui, &view))
-            .inner;
         if let Some(action) = asked {
             self.act(&context, action);
         }
@@ -938,13 +1117,23 @@ impl App {
         self.play_windows(&context, &glance.seats, began);
         self.log_windows(&context, &glance.seats);
         self.settings_window(&context, &glance);
-        self.theme_window(&context);
-        self.highlight_window(&context);
-        self.hotbar_window(&context);
+        self.editors_window(&context, &glance);
+        self.pair_window(&context, &glance);
         self.explorer_window(&context, &glance.seats);
         self.survey_window(&context);
-        self.card_window(&context, &glance.seats);
+        self.reports_window(&context, &glance.seats);
         self.left_keyboard();
+        // What was copied in a story this frame, kept with its links for
+        // `.note clip`: the copy goes to the clipboard as it always did.
+        let copied = context.output(|output| {
+            output.commands.iter().find_map(|command| match command {
+                egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+        if let Some(copied) = copied {
+            hydra_board::clip::keep_copied(&glance.seats, &copied);
+        }
         let seen = context.input(|input| input.viewport().clone());
         self.placements.note(HUB, &seen, Instant::now());
         if let Some(after) = self.placements.save_due(Instant::now()) {
@@ -967,21 +1156,50 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-/// How the windows are drawn: on Windows by DirectX 12 alone. wgpu otherwise
-/// opens every graphics API it knows to choose among them, and each loads its
-/// driver for the life of the process, Vulkan's beside DirectX's, a hundred
-/// megabytes and more of driver for nothing. `WGPU_BACKEND` still chooses.
-fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
+/// How the windows are drawn: on Windows by one graphics API alone, the
+/// one `chosen` on Hydra's General page, or, with none chosen, Vulkan where the
+/// computer's graphics card has it and DirectX 12 otherwise. wgpu otherwise
+/// opens every API it knows to choose among them, and each loads its driver
+/// for the life of the process, Vulkan's beside DirectX's, a hundred
+/// megabytes and more of driver for nothing. Vulkan first: DirectX 12's
+/// device can take half a minute to open on some computers, with overlays
+/// and drivers in its way, where Vulkan's opens at once. DirectX 12 is
+/// there to choose where Vulkan's driver crashes. `WGPU_BACKEND` still
+/// chooses over both.
+fn graphics(chosen: crate::own::Graphics) -> eframe::egui_wgpu::WgpuConfiguration {
+    use crate::own::Graphics;
     let mut config = eframe::egui_wgpu::WgpuConfiguration::default();
     if cfg!(windows)
         && eframe::wgpu::Backends::from_env().is_none()
         && let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut config.wgpu_setup
     {
-        create.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+        create.instance_descriptor.backends = match chosen {
+            Graphics::Auto => windows_backend(),
+            Graphics::Vulkan => eframe::wgpu::Backends::VULKAN,
+            Graphics::DirectX12 => eframe::wgpu::Backends::DX12,
+        };
     }
     config
+}
+
+/// Vulkan, when a graphics card here answers to it; DirectX 12 otherwise.
+/// Asked of a Vulkan instance of its own, before the windows' own is made:
+/// the driver it loads is the one the windows then use.
+fn windows_backend() -> eframe::wgpu::Backends {
+    use eframe::wgpu::{Backends, DeviceType, Instance, InstanceDescriptor};
+    let mut asked = InstanceDescriptor::new_without_display_handle();
+    asked.backends = Backends::VULKAN;
+    let probe = Instance::new(asked);
+    let card = pollster::block_on(probe.enumerate_adapters(Backends::VULKAN))
+        .iter()
+        .any(|adapter| adapter.get_info().device_type != DeviceType::Cpu);
+    if card {
+        Backends::VULKAN
+    } else {
+        Backends::DX12
+    }
 }
 
 /// Open the windows over `sessions` -- the hub shown or hidden as `open`
@@ -1012,7 +1230,7 @@ pub fn run(
             .builder(HUB, [660.0, 520.0])
             .with_title(TITLE)
             .with_visible(!hidden),
-        wgpu_options: graphics(),
+        wgpu_options: graphics(crate::own::graphics(data)),
         ..Default::default()
     };
     let wake = sessions.wake();
@@ -1021,6 +1239,7 @@ pub fn run(
         TITLE,
         options,
         Box::new(move |creation| {
+            crate::opened("the window and its graphics are ready");
             sessions
                 .wake()
                 .opened(std::sync::Arc::new(crate::EguiWindows(
@@ -1031,6 +1250,7 @@ pub fn run(
                 crate::widget::infinite::open(creation, &data);
             });
             let mut app = App::new(sessions, runtime, &data);
+            crate::opened("the app is built");
             if hidden {
                 app.hub_shown = HubShown::Hiding;
             }

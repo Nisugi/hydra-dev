@@ -231,3 +231,28 @@ fn scheme_names_round_trip() {
     }
     assert_eq!(Scheme::parse("cubist"), None);
 }
+
+/// A fatal crit is drawn as the story's own text until a theme pins it a
+/// colour, apart from a creature's death; pinned, it is the pin.
+#[test]
+fn a_fatal_crit_is_plain_until_pinned() {
+    let mut recipe = recipe();
+    let palette = generate(&recipe);
+    assert_eq!(palette.get(Token::FatalCrit), palette.get(Token::Text));
+    assert_ne!(
+        palette.get(Token::FatalCrit),
+        palette.get(Token::CreatureDeath)
+    );
+    recipe.pins.insert(Token::FatalCrit, [0xd0, 0x3a, 0x3a]);
+    assert_eq!(generate(&recipe).get(Token::FatalCrit), [0xd0, 0x3a, 0x3a]);
+    // The built-in themes leave it plain too.
+    let themes = crate::theme::Themes::built_in();
+    for name in [crate::theme::Theme::DEFAULT, crate::theme::Theme::LIGHT] {
+        let outfit = themes.outfit(name).expect("built in");
+        assert_eq!(
+            outfit.palette.get(Token::FatalCrit),
+            outfit.palette.get(Token::Text),
+            "{name}"
+        );
+    }
+}

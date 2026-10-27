@@ -75,6 +75,9 @@ pub(crate) struct Chat {
     saves: crate::store::Later,
     /// The nickname being typed for each character, by key.
     typing: std::collections::BTreeMap<String, String>,
+    /// The streams of the player's own the stream rules make, offered beside
+    /// the game's.
+    offered: Vec<String>,
 }
 
 impl Chat {
@@ -95,12 +98,31 @@ impl Chat {
         }
     }
 
+    /// Offer `streams`, those the stream rules make, beside the game's: the
+    /// player's own among them.
+    pub(crate) fn offer_streams(&mut self, streams: &[String]) {
+        self.offered = hydra_ui::story::own_streams(streams.iter().map(String::as_str));
+    }
+
+    /// The streams it shows: what the merge must take.
+    pub(crate) fn streams(&self) -> &[String] {
+        &self.kept.streams
+    }
+
     fn save(&mut self) {
         let Some(file) = &self.file else { return };
         let Some(data) = file.parent() else { return };
         if let Ok(text) = serde_json::to_string_pretty(&self.kept) {
-            self.saves.write(data, file.clone(), text.into_bytes());
+            // A file there that `load` could not read is kept beside, not
+            // written over: a hand edit that broke it, or a later build's.
+            self.saves
+                .write_keeping_unread(data, file.clone(), text.into_bytes(), Self::reads);
         }
+    }
+
+    /// Whether `text` reads as the card this build keeps.
+    fn reads(text: &str) -> bool {
+        serde_json::from_str::<Kept>(text).is_ok_and(|kept| kept.version == VERSION)
     }
 
     /// Where it sits.
@@ -199,7 +221,8 @@ impl Chat {
     /// nickname and whether it is left out.
     fn menu(&mut self, ui: &mut egui::Ui, view: &HubView<'_>, asked: &mut Option<HubAction>) {
         ui.strong("Streams");
-        for (id, name) in hydra_ui::story::STREAMS {
+        let own = self.offered.iter().map(|id| (id.as_str(), id.as_str()));
+        for (id, name) in hydra_ui::story::STREAMS.into_iter().chain(own) {
             let mut on = self.kept.streams.iter().any(|kept| kept == id);
             if ui.checkbox(&mut on, name).changed() {
                 self.kept.streams.retain(|kept| kept != id);
@@ -348,6 +371,30 @@ mod tests {
             Chat::load(&data).kept,
             Kept::default(),
             "another version is left aside"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+}
+
+#[cfg(test)]
+mod unread_tests {
+    use super::*;
+
+    /// A chat file that does not read is kept beside as `.unread` when the
+    /// next save lands, never written over.
+    #[test]
+    fn a_chat_file_that_does_not_read_is_kept_aside() {
+        let data = std::env::temp_dir().join(format!("hydra-chat-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).expect("its folder");
+        std::fs::write(data.join(FILE), "not json").expect("broken");
+        let mut chat = Chat::load(&data);
+        chat.save();
+        crate::store::flush();
+        let aside = hydra_board::kept::unread(&data.join(FILE));
+        assert_eq!(
+            std::fs::read_to_string(&aside).ok().as_deref(),
+            Some("not json")
         );
         let _ = std::fs::remove_dir_all(&data);
     }

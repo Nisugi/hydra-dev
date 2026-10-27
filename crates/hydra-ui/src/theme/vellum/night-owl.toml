@@ -1,0 +1,34 @@
+# Vellum's "night-owl" theme, as Hydra wears it.
+name = "Night Owl"
+
+[recipe]
+seed = "#80ffb7"
+background = "#011627"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#011627"
+surface = "#0a2745"
+raised = "#011627"
+inset = "#0a2745"
+line = "#2989de"
+line_strong = "#2989de"
+text = "#e2e8f0"
+muted = "#8399ba"
+selection = "#103664"
+tab = "#e2e8f0"
+tab_shown = "#e2e8f0"
+accent = "#80ffb7"
+link = "#5493fd"
+hydra = "#4dbdfc"
+warning = "#ffb340"
+wrong = "#ff6473"
+speech = "#67ffad"
+whisper = "#80ffb7"
+thought = "#ffb340"
+command = "#e2e8f0"
+unhurt = "#000000"

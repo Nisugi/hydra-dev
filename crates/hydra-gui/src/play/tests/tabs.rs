@@ -155,6 +155,45 @@ fn a_tab_stack_shows_one_widget_and_a_click_switches() {
     assert!(harness.query_by_label(crate::fixture::TOLD).is_none());
 }
 
+/// The tab clicked to show is kept with the layout: the character comes
+/// back to it.
+#[test]
+fn the_tab_clicked_is_kept_with_the_layout() {
+    let mut harness = stacked();
+    let dir = std::env::temp_dir().join(format!("hydra-tab-kept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the folder");
+    harness.state_mut().play.layouts = Some(dir.clone());
+    harness
+        .get_by_role_and_label(Role::Button, "Thoughts")
+        .click();
+    harness.run();
+    hydra_board::store::flush();
+    let saved: Vec<String> = walk(&dir)
+        .into_iter()
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .collect();
+    assert!(
+        saved.iter().any(|text| text.contains("\"showing\": 1")),
+        "{saved:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every file under `dir`.
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files.extend(walk(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
+}
+
 /// A tab not showing counts what its widget has said since it last showed,
 /// and showing it reads it all.
 #[test]
@@ -306,6 +345,53 @@ fn a_cells_tab_bar_runs_along_the_side_its_page_says() {
     assert!(
         harness.query_by_label(crate::fixture::TOLD).is_some(),
         "Hydra still shows beside the strip"
+    );
+}
+
+/// A cell's tabs are as tall as its page says, for every tab in the cell,
+/// their text drawn smaller where it would not fit; unset, the theme's.
+#[test]
+fn a_cells_tabs_are_as_tall_as_its_page_says() {
+    let mut harness = stacked();
+    let tab = |harness: &Harness<'_, Scene>, name: &str| {
+        harness.get_by_role_and_label(Role::Button, name).rect()
+    };
+    let before = tab(&harness, "Thoughts").height();
+    let hydra_id = layout(&harness)
+        .placed()
+        .into_iter()
+        .find(|one| one.widget == Widget::Hydra)
+        .map(|one| one.id)
+        .expect("hydra");
+    let page = crate::play::options::page_id(hydra_id);
+    let set = |harness: &mut Harness<'_, Scene>, to: Option<&str>| {
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, "tab_height", to)
+            .expect("set");
+        harness.run();
+    };
+    set(&mut harness, Some("12"));
+    assert_eq!(layout(&harness).tab_height(hydra_id), Some(12));
+    for name in ["Hydra", "Thoughts"] {
+        let rect = tab(&harness, name);
+        assert!((rect.height() - 12.0).abs() < 0.5, "{name}: {rect:?}");
+    }
+    assert!(
+        harness.query_by_label(crate::fixture::TOLD).is_some(),
+        "Hydra still shows under its strip"
+    );
+    let wrong = harness
+        .state_mut()
+        .play
+        .widget_change(&page, "tab_height", Some("200"));
+    assert!(wrong.is_err(), "too tall");
+    set(&mut harness, None);
+    assert_eq!(layout(&harness).tab_height(hydra_id), None);
+    assert!(
+        (tab(&harness, "Thoughts").height() - before).abs() < 0.5,
+        "the theme's"
     );
 }
 
@@ -474,6 +560,7 @@ fn a_tab_first_seen_hidden_counts_from_then() {
         tags: None,
         minimap: None,
         travel: None,
+        notes: None,
         trainer: None,
         hydra: true,
     };
@@ -502,17 +589,10 @@ fn a_tab_switches_while_arranging() {
     );
 }
 
-/// A tab stack as drawn: Hydra's messages showing, and the Thoughts tab.
-#[test]
-fn a_tab_stack_as_drawn() {
-    let mut scene = Scene::new();
-    scene.snapshot.state.roundtime_ends = None;
-    let mut harness = Harness::builder()
-        .with_size((1000.0, 700.0))
-        .wgpu()
-        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
-    harness.run();
-    let thoughts = with_thoughts(&mut harness);
+/// Hydra's messages and a Thoughts window stacked in one cell, Hydra's
+/// showing: the Thoughts tab, by its placed id.
+fn hydra_and_thoughts(harness: &mut Harness<'_, Scene>) -> u32 {
+    let thoughts = with_thoughts(harness);
     if let Some(layout) = harness.state_mut().play.layout.as_mut() {
         let (window, _) = stack_of_layout(layout, thoughts);
         let hydra = layout
@@ -527,8 +607,51 @@ fn a_tab_stack_as_drawn() {
         ));
     }
     harness.run();
+    thoughts
+}
+
+/// A tab stack as drawn: Hydra's messages showing, and the Thoughts tab,
+/// each tab boxed as the theme draws tabs unless a cell says.
+#[test]
+fn a_tab_stack_as_drawn() {
+    let mut scene = Scene::new();
+    scene.snapshot.state.roundtime_ends = None;
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .wgpu()
+        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
+    harness.run();
+    hydra_and_thoughts(&mut harness);
     harness.step();
     crate::fixture::picture(&mut harness, "tabs");
+}
+
+/// A cell's tab look is the cell's, set on any of its tabs' pages: a look
+/// of its own, refused for one that is none, and back to the theme's.
+#[test]
+fn a_cells_tab_look_is_set_on_a_tabs_page() {
+    let mut harness = harness();
+    harness.run();
+    let thoughts = hydra_and_thoughts(&mut harness);
+    let page = options::page_id(thoughts);
+    let play = &mut harness.state_mut().play;
+    let look = |play: &Play| {
+        play.layout
+            .as_ref()
+            .and_then(|layout| layout.tab_look(thoughts))
+    };
+    assert_eq!(look(play), None, "the theme's");
+    play.widget_change(&page, "tab_look", Some("filled"))
+        .expect("set");
+    assert_eq!(look(play), Some(hydra_ui::theme::TabStyle::Filled));
+    assert!(
+        play.widget_change(&page, "tab_look", Some("round"))
+            .is_err()
+    );
+    assert_eq!(look(play), Some(hydra_ui::theme::TabStyle::Filled), "kept");
+    play.widget_change(&page, "tab_look", Some("theme"))
+        .expect("back");
+    assert_eq!(look(play), None);
 }
 
 /// While a cell is carried over the middle of another, the other lights up:
@@ -700,7 +823,7 @@ fn hydra_is_a_tab_beside_a_stream() {
     let beside = crate::play::menu::tab_kinds(layout(&harness), window, (thoughts, &stream), &[]);
     assert!(beside.contains(&Widget::Hydra), "{beside:?}");
     assert!(!beside.contains(&Widget::Health), "{beside:?}");
-    assert_eq!(Widget::Hydra.tab_group(), stream.tab_group());
+    assert_eq!(Widget::Hydra.kin(), stream.kin());
 }
 
 /// The tab keys turn the stack of the window in use, round, and the one

@@ -401,15 +401,21 @@ mod estimates_never_outlive_the_feed {
     #[test]
     fn the_tag_only_reconciles_the_flags_it_can_carry() {
         // `<crtrStatus>` is a full snapshot of ITS OWN vocabulary and silent
-        // on everything else. Blind, poisoned and the other message-driven
+        // on everything else. Poisoned, burning and the other message-driven
         // effects never appear in it, so a tag omitting them says nothing --
-        // clearing them here would wipe a real status on every tag.
+        // clearing them here would wipe a real status on every tag. Blind is
+        // not one of them: the tag carries it, and omitting it clears it.
         let mut c = CreatureInstance::new(-285_052, None, "an ashen orc", Some(100));
+        c.add_status(StatusName::Poisoned, Some(100), None);
         c.add_status(StatusName::Blind, Some(100), None);
         c.sync_crtr_status(&status(NOT_STUNNED), Some(101));
         assert!(
-            c.has_status(StatusName::Blind, Some(101)),
+            c.has_status(StatusName::Poisoned, Some(101)),
             "a message-driven status survives a tag that cannot mention it"
+        );
+        assert!(
+            !c.has_status(StatusName::Blind, Some(101)),
+            "a status the tag carries is cleared by a tag without it"
         );
     }
 }

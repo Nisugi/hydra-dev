@@ -256,14 +256,33 @@ pub fn sort(
         return None;
     }
     let mut buckets: Vec<Bucket> = Vec::new();
-    for (index, item) in items.iter().enumerate() {
-        // The gap after this item: another item follows it, or the line ends.
+    // What the look says after its list -- a kit's doses and tinctures --
+    // kept, to stand on its own line after the sorted one, as the game's
+    // own sorted view puts it.
+    let mut after_list: Vec<StyledRun> = Vec::new();
+    // The list's last item: the first whose words after it end the
+    // sentence. A specialized container -- a survivalist's kit -- goes on
+    // past it about what it holds in its own way, its herbs linked, and
+    // those links are not items of the list.
+    let last = (0..items.len())
+        .find(|&index| index + 1 == items.len() || text(&gaps[index + 2]).contains('.'))?;
+    for (index, item) in items.iter().enumerate().take(last + 1) {
+        // The gap after this item: another item follows it, or the list ends.
         let after = &gaps[index + 2];
         let after_text = text(after);
-        let tail_len = if index + 1 < items.len() {
+        let tail_len = if index < last {
             tail_before_separator(&after_text)?
         } else {
-            after_text.trim_end().strip_suffix('.')?.len()
+            let end = after_text.find('.')?;
+            after_list = trailing(after, end + 1);
+            for (more, (_, run)) in items.iter().enumerate().skip(last + 1) {
+                after_list.push((*run).clone());
+                after_list.extend(gaps[more + 2].iter().cloned());
+            }
+            if after_list.iter().all(|run| run.text.trim().is_empty()) {
+                after_list.clear();
+            }
+            end
         };
         if after_text[..tail_len].contains('.') {
             return None;
@@ -290,6 +309,15 @@ pub fn sort(
     match width {
         Some(width) => columns(&mut lines, buckets, usize::from(width)),
         None => listed(&mut lines, buckets),
+    }
+    if !after_list.is_empty() {
+        // Set in by two, as the game sets it.
+        let mut line = vec![StyledRun::plain("  ")];
+        if let Some(first) = after_list.first_mut() {
+            first.text = first.text.trim_start().to_owned();
+        }
+        line.extend(after_list.into_iter().filter(|run| !run.text.is_empty()));
+        lines.push(line);
     }
     Some(lines)
 }
@@ -568,6 +596,24 @@ fn leading(runs: &[StyledRun], len: usize) -> Vec<StyledRun> {
             ..run.clone()
         });
         left -= take;
+    }
+    out
+}
+
+/// `runs` from byte `from` of their joined text on, each run's look kept.
+fn trailing(runs: &[StyledRun], from: usize) -> Vec<StyledRun> {
+    let mut skip = from;
+    let mut out = Vec::new();
+    for run in runs {
+        if skip >= run.text.len() {
+            skip -= run.text.len();
+            continue;
+        }
+        out.push(StyledRun {
+            text: run.text[skip..].to_owned(),
+            ..run.clone()
+        });
+        skip = 0;
     }
     out
 }

@@ -78,6 +78,23 @@ pub struct MapScene {
     pub min: (i32, i32),
     /// The greatest.
     pub max: (i32, i32),
+    /// Where each room is among `rooms`, by its number, built the first time
+    /// one is asked for: the minimap asks for the rooms of a route every
+    /// frame.
+    #[serde(skip)]
+    pub by_id: ById,
+}
+
+/// Where each room is among a scene's rooms, by its number, once asked.
+/// Built from the rooms, so two scenes with the same rooms compare equal
+/// whether or not either has been asked yet.
+#[derive(Clone, Debug, Default)]
+pub struct ById(std::sync::OnceLock<std::collections::HashMap<u32, usize>>);
+
+impl PartialEq for ById {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// One room on the sheet.
@@ -165,6 +182,44 @@ impl MapScene {
     /// The room with number `id`, if it is drawn here.
     #[must_use]
     pub fn room(&self, id: u32) -> Option<&SceneRoom> {
-        self.rooms.iter().find(|r| r.id == id)
+        let by_id = self.by_id.0.get_or_init(|| {
+            self.rooms
+                .iter()
+                .enumerate()
+                .map(|(at, r)| (r.id, at))
+                .collect()
+        });
+        by_id.get(&id).and_then(|&at| self.rooms.get(at))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A room is found by its number as a scan would find it, and none for
+    /// a number no room has.
+    #[test]
+    fn a_room_is_found_by_its_number() {
+        let room = |id, cell| SceneRoom {
+            id,
+            cell,
+            title: String::new(),
+            building: None,
+            paths: String::new(),
+            marks: Vec::new(),
+        };
+        let scene = MapScene {
+            rooms: vec![room(7, (0, 0)), room(9, (1, 0)), room(3, (2, 0))],
+            ..MapScene::default()
+        };
+        for id in [7, 9, 3, 4] {
+            assert_eq!(
+                scene.room(id).map(|r| r.cell),
+                scene.rooms.iter().find(|r| r.id == id).map(|r| r.cell),
+                "{id}"
+            );
+        }
+        assert_eq!(scene.room(9).map(|r| r.cell), Some((1, 0)));
     }
 }

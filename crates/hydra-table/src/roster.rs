@@ -139,7 +139,8 @@ pub fn all(dir: &Path) -> io::Result<Vec<Entry>> {
 }
 
 /// Remember `entry`, replacing what was known of that character -- but for
-/// its star, which a login does not know and must not undo.
+/// its star and its nickname, which a login does not know and must not
+/// undo ([`nickname`] changes one).
 ///
 /// # Errors
 ///
@@ -148,10 +149,12 @@ pub fn record(dir: &Path, mut entry: Entry) -> io::Result<()> {
     changing(dir, || {
         let mut file = load(dir)?;
         let key = key(&entry.game_code, &entry.character);
-        entry.favourite |= file
-            .characters
-            .get(&key)
-            .is_some_and(|known| known.favourite);
+        if let Some(known) = file.characters.get(&key) {
+            entry.favourite |= known.favourite;
+            if entry.nickname.is_none() {
+                entry.nickname.clone_from(&known.nickname);
+            }
+        }
         file.characters.insert(key, entry);
         save(dir, file)
     })
@@ -266,12 +269,9 @@ fn save(dir: &Path, mut file: File) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let text = serde_json::to_string_pretty(&file)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let path = dir.join(FILENAME);
-    let temp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    std::fs::write(&temp, text)?;
-    std::fs::rename(&temp, &path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
+    // Synced before it is renamed in: a power loss cannot leave an empty
+    // file under the name.
+    hydra_session::store::save_bytes(dir, &dir.join(FILENAME), text.as_bytes())
 }
 
 #[cfg(test)]
@@ -356,6 +356,23 @@ mod tests {
         assert_eq!(all(&dir).map(|all| all.len()).ok(), Some(1));
         assert_eq!(forget(&dir, "GSX:Nisugi").ok(), Some(None), "not there");
         assert_eq!(favourite(&dir, "Stranger", true).ok(), Some(None));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A nickname outlives the next login, which does not know of it, and
+    /// is taken off by clearing it alone.
+    #[test]
+    fn a_nickname_outlives_a_login() {
+        let dir = scratch("nickname");
+        record(&dir, entry("GS3", "Nisugi", "ACCT1")).expect("recorded");
+        nickname(&dir, "Nisugi", Some("Nis".to_owned())).expect("named");
+        record(&dir, entry("GS3", "Nisugi", "ACCT1")).expect("logged in again");
+        let called = || find(&dir, "Nisugi").ok().flatten().and_then(|e| e.nickname);
+        assert_eq!(called(), Some("Nis".to_owned()), "the login kept it");
+
+        nickname(&dir, "Nisugi", None).expect("cleared");
+        record(&dir, entry("GS3", "Nisugi", "ACCT1")).expect("logged in again");
+        assert_eq!(called(), None, "cleared stays cleared");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

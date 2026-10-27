@@ -115,11 +115,14 @@ pub enum Meant {
 ///
 /// 1. **A number**: the map's own id, or the game's with a `u` (`u7120`)
 ///    when it names one room.
-/// 2. **A name the player saved** (`targets`): exactly, else the first it
-///    begins, neither minding case. Several rooms mean the nearest.
+/// 2. **A name the player saved** (`targets`), exactly, not minding case.
+///    Several rooms mean the nearest.
 /// 3. **`guild` and `guild shop`** mean this character's: `wizard guild`.
 /// 4. **A tag** (`bank`, `town`): the nearest room that has it.
-/// 5. **Words from a room's title or description** ([`described`]).
+/// 5. **A name the player saved that the words begin**: `bank a` for
+///    `bank alley`, after the tag, so a saved `bank alley` does not take
+///    `bank` from the banks.
+/// 6. **Words from a room's title or description** ([`described`]).
 ///
 /// "Nearest" is by what *this walker* would pay to get there, so a bard's
 /// nearest bank may not be a warrior's.
@@ -151,27 +154,25 @@ pub fn destination(
             .reached()
     };
     let lower = what.to_lowercase();
-    let named = targets
-        .iter()
-        .find(|(name, _)| name.to_lowercase() == lower)
-        .or_else(|| {
-            targets
-                .iter()
-                .find(|(name, _)| name.to_lowercase().starts_with(&lower))
-        });
-    if let Some((_, rooms)) = named {
-        // Rooms the map does not have are not somewhere to go.
+    // A saved name's rooms: those the map has, the nearest meant.
+    let saved = |(_, rooms): (&String, &Vec<u32>)| {
         let rooms: Vec<RoomId> = rooms
             .iter()
             .filter_map(|id| map.room(RoomId(*id)).map(|room| room.id))
             .collect();
-        return one(nearest(&rooms));
+        one(nearest(&rooms))
+    };
+    if let Some(named) = targets
+        .iter()
+        .find(|(name, _)| name.to_lowercase() == lower)
+    {
+        return saved(named);
     }
     let tag = match (lower.as_str(), walker.profession.as_deref()) {
         ("guild" | "guild shop", Some(profession)) => {
             format!("{} {lower}", profession.to_lowercase())
         }
-        _ => lower,
+        _ => lower.clone(),
     };
     let tagged: Vec<RoomId> = map
         .rooms()
@@ -181,6 +182,12 @@ pub fn destination(
         .collect();
     if !tagged.is_empty() {
         return one(nearest(&tagged));
+    }
+    if let Some(named) = targets
+        .iter()
+        .find(|(name, _)| name.to_lowercase().starts_with(&lower))
+    {
+        return saved(named);
     }
     match described(map, what)[..] {
         [] => Meant::Nowhere,

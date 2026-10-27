@@ -5,7 +5,8 @@
 //! cells, each a free rect, the inside's size the card's. Any widget of the
 //! catalog draws on a card from the character's seat -- its snapshot and
 //! story -- and the card's own parts ([`CardPart`]) are the hub's: the name
-//! and how it is connected, where it is and who with, and its buttons. A
+//! and how it is connected, together or each alone, where it is and who
+//! with, and its buttons. A
 //! Field shows any one value of the game state (`widget/field.rs`), every
 //! field of a card read from one print of its character's state. Each line
 //! of a card is drawn in a row, so they all sit at one height. A
@@ -13,8 +14,9 @@
 //! map -- draws as it does with none. A bar on a card says its label and
 //! percent, not its numbers: a card is small.
 //!
-//! *Cards* on the hub's Menu opens the editor: the catalog to add from,
-//! a field picked from the game state among it, the card's size, and the card itself, drawn for a character chosen and
+//! The editor is Settings' *Cards* page, which the Menu opens: the
+//! catalog to add from, a field picked from the game state among it, the
+//! card's size, and the card itself, drawn for a character chosen and
 //! arranged as a custom window is (`play::arrange`): a cell dragged moves,
 //! an edge dragged sizes it, and one let go off the card is taken away.
 //! The design is kept in the data folder's `cards.json` as it changes; with
@@ -79,13 +81,26 @@ impl Default for Cards {
     }
 }
 
+/// A card's size as its file gives it, held to the smallest and largest a
+/// card is made, as the editor holds it: the hub lays its cards out by it.
+/// One that is not a size is Hydra's own card's.
+fn held(inside: Vec2) -> Vec2 {
+    if inside.is_finite() {
+        inside.clamp(SMALLEST, LARGEST)
+    } else {
+        hydra_board::card::hydras().inside()
+    }
+}
+
 impl Cards {
     /// The design kept in `data`, the data folder; Hydra's own card with
     /// none, or one that does not read.
     #[must_use]
     pub(crate) fn load(data: &Path) -> Self {
+        let mut design = hydra_board::card::load(data);
+        design.keep(held(design.inside()));
         Self {
-            design: hydra_board::card::load(data),
+            design,
             file: Some(data.join(hydra_board::card::FILE)),
             ..Self::default()
         }
@@ -144,7 +159,8 @@ impl Cards {
                     self.design = hydras();
                 }
             });
-            ui.weak(
+            crate::form::hint(
+                ui,
                 "Every character's card is drawn from this one. Drag a part to move it, \
                  an edge to size it; let it go off the card to take it away.",
             );
@@ -167,12 +183,16 @@ impl Cards {
                 // Drawn to look at: nothing on it acts while it is arranged.
                 cells(ui, seat, &self.design, inside, false);
             }
+            // A card's tabs are given no widths: they share its strip.
             let released = crate::play::arrange::cells(
                 ui,
                 &mut self.design,
-                0,
+                (0, &std::collections::BTreeMap::new()),
                 inside,
-                GRID,
+                crate::layout::Guides {
+                    grid: GRID,
+                    ..Default::default()
+                },
                 &mut self.editor.gesture,
             );
             // Let go off the card: taken away.
@@ -205,12 +225,15 @@ impl Cards {
                         }
                     });
                 let every = Widget::all();
+                // A custom indicator's rule is set on a play window's page,
+                // which a card has none of.
+                let offered = |kind: &Widget| {
+                    !kind.is_hidden() && !matches!(kind, Widget::Input | Widget::CustomIndicator)
+                };
                 for group in Group::ALL {
                     let kinds: Vec<&Widget> = every
                         .iter()
-                        .filter(|kind| {
-                            kind.group() == group && !kind.is_hidden() && **kind != Widget::Input
-                        })
+                        .filter(|kind| kind.group() == group && offered(kind))
                         .collect();
                     if kinds.is_empty() {
                         continue;
@@ -289,22 +312,19 @@ pub(crate) fn card(
         asked
     });
     if let Some(framed) = framed {
-        let bound = shown.response.rect.shrink(crate::frames::inset(&framed));
-        crate::frames::paint(ui.ctx(), ui.painter(), &framed, &[bound]);
+        framed.paint(ui.painter(), shown.response.rect);
     }
     shown.inner
 }
 
 /// What a card is drawn in: the theme's frame round it, with the room it
 /// needs, when the theme names one; egui's group frame otherwise.
-pub(crate) fn surround(
-    ui: &egui::Ui,
-) -> (egui::Frame, Option<std::sync::Arc<hydra_ui::frame::Frame>>) {
+pub(crate) fn surround(ui: &egui::Ui) -> (egui::Frame, Option<crate::frames::Worn>) {
     match crate::frames::worn(ui.ctx()) {
-        Some(framed) => {
-            let margin = crate::frames::margin(&framed);
-            (egui::Frame::new().inner_margin(margin), Some(framed))
-        }
+        Some(framed) => (
+            egui::Frame::new().inner_margin(framed.margin()),
+            Some(framed),
+        ),
         None => (egui::Frame::group(ui.style()), None),
     }
 }
@@ -382,6 +402,7 @@ fn drawn_widget(
         tags: None,
         minimap: None,
         travel: None,
+        notes: None,
         trainer: trainer.as_ref(),
     };
     // A bar says its label and percent: a card is small.
@@ -412,9 +433,16 @@ fn own(
         CardPart::Name => {
             ui.horizontal(|ui| {
                 ui.strong(&seat.name);
-                let (word, token) = crate::hub::connection(lifecycle);
-                ui.colored_label(theme::color(ui.ctx(), token), word);
+                connection(ui, lifecycle);
             });
+            None
+        }
+        CardPart::Character => {
+            ui.horizontal(|ui| ui.strong(&seat.name));
+            None
+        }
+        CardPart::Connection => {
+            ui.horizontal(|ui| connection(ui, lifecycle));
             None
         }
         CardPart::Whereabouts => {
@@ -460,6 +488,12 @@ fn own(
             asked
         }
     }
+}
+
+/// How the character is connected, a word in its colour.
+fn connection(ui: &mut egui::Ui, lifecycle: State) {
+    let (word, token) = crate::hub::connection(lifecycle);
+    ui.colored_label(theme::color(ui.ctx(), token), word);
 }
 
 /// Where the character is and who with: its round time, the room, whom it

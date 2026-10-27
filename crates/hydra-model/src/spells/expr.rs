@@ -9,7 +9,7 @@
 //! `Spell[N].known?`) -- so this parses exactly that and nothing more. The
 //! names are resolved by the caller, which has the character. Anything else
 //! -- an assignment, a block, a regex, a method this does not know -- is
-//! `None`, never a guess.
+//! `None`, never a guess. So is one nested deeper than [`DEEPEST`].
 //!
 //! **Numbers are whole or not, as in Ruby.** A whole number divided by a
 //! whole number is whole, floored (`55 / 4` is 13, `-7 / 2` is -4); a float
@@ -104,6 +104,7 @@ pub fn evaluate(source: &str, resolve: &dyn Fn(&Name) -> Option<Value>) -> Optio
     let mut parser = Parser {
         tokens,
         at: 0,
+        depth: 0,
         resolve,
     };
     let value = parser.statement()?;
@@ -164,9 +165,17 @@ fn tokenize(source: &str) -> Option<Vec<Token>> {
     Some(out)
 }
 
+/// How deep the parse may go -- a bracket takes it two levels deeper, a
+/// `?:` or a sign one -- before the expression is refused: far past any the
+/// table writes, and short of running the stack out on one typed into a
+/// setting.
+pub const DEEPEST: usize = 64;
+
 struct Parser<'a> {
     tokens: Vec<Token>,
     at: usize,
+    /// How deep the parse is nested now.
+    depth: usize,
     resolve: &'a dyn Fn(&Name) -> Option<Value>,
 }
 
@@ -231,7 +240,25 @@ impl Parser<'_> {
         while self.punct(";") || self.word("then") {}
     }
 
+    /// One level deeper: `None` past [`DEEPEST`].
+    fn deeper(&mut self) -> Option<()> {
+        if self.depth >= DEEPEST {
+            return None;
+        }
+        self.depth += 1;
+        Some(())
+    }
+
+    /// Every nesting passes through here or [`Self::unary`], each a level
+    /// deeper.
     fn expr(&mut self) -> Option<Value> {
+        self.deeper()?;
+        let value = self.ternary();
+        self.depth -= 1;
+        value
+    }
+
+    fn ternary(&mut self) -> Option<Value> {
         let cond = self.or()?;
         if self.punct("?") {
             let yes = self.expr()?;
@@ -307,6 +334,13 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> Option<Value> {
+        self.deeper()?;
+        let value = self.signed();
+        self.depth -= 1;
+        value
+    }
+
+    fn signed(&mut self) -> Option<Value> {
         if self.punct("-") {
             return arithmetic(&Value::Int(0), "-", &self.unary()?);
         }

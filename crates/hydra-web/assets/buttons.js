@@ -33,6 +33,7 @@ export const ACTIONS = [
   ["drawer_right", "Open the right drawer"],
   ["inventory", "Open the inventory"],
   ["tasks", "Open the tasks"],
+  ["trainer", "Open the skill trainer"],
   ["settings", "Open the settings"],
   ["wheel_editor", "Edit the wheel"],
   ["hub", "Back to the hub"],

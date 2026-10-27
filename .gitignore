@@ -5,3 +5,9 @@ target/
 /logs/
 /data/
 *.bytes
+
+# The guide as mdBook builds it; docs.ps1 builds it into target/ anyway.
+/guide/book/
+
+# Apple keys (the push relay's .p8 lives on its server only).
+*.p8

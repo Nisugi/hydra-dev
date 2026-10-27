@@ -1,0 +1,34 @@
+# Vellum's "slate-professional" theme, as Hydra wears it.
+name = "Slate Professional"
+
+[recipe]
+seed = "#5e81ac"
+background = "#1e2327"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#1e2327"
+surface = "#2e3440"
+raised = "#1e2327"
+inset = "#2e3440"
+line = "#4c566a"
+line_strong = "#4c566a"
+text = "#eceff4"
+muted = "#d8dee9"
+selection = "#4c566a"
+tab = "#d8dee9"
+tab_shown = "#eceff4"
+accent = "#5e81ac"
+link = "#88c0d0"
+hydra = "#5e81ac"
+warning = "#ebcb8b"
+wrong = "#bf616a"
+speech = "#81a1c1"
+whisper = "#d8dee9"
+thought = "#a3be8c"
+command = "#eceff4"
+unhurt = "#000000"

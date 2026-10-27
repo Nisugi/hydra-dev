@@ -164,6 +164,10 @@ pub struct GameState {
     pub worn: worn::Worn,
     /// What its wandolier holds in reserve.
     pub reserve: worn::Reserve,
+    /// The society stream's lines since the game last cleared it, as it
+    /// said them: the society and its task, which a Lich that starts late
+    /// reads from the game's own words.
+    pub society_said: Vec<String>,
     /// The context-menu commands the game has taught.
     pub learned_commands: menu::LearnedCommands,
     /// The game's own dialogs that nothing else reads.
@@ -191,7 +195,8 @@ pub struct GameState {
     pub character: Character,
     /// The containers and what is in them.
     pub inventory: Inventory,
-    /// What the game says of the world: pulses, world events.
+    /// What the game says of the world: pulses, world events, the Ebon Gate
+    /// merchants.
     pub world: world::World,
     /// The server's idle warning, when it gave one.
     idle_warning: IdleWarning,
@@ -214,9 +219,25 @@ pub struct GameState {
     creatures: creatures::Creatures,
     /// The main-window lines since the last prompt.
     chunk: Chunk,
+    /// The gemstones' generation last carried on a chunk's facts.
+    gemstones_published: u64,
+    /// The worn list's generation last carried on a chunk's facts.
+    worn_published: u64,
+    /// The effects as last carried on a chunk's facts, the bark among them.
+    effects_published: Option<std::sync::Arc<Vec<effects::ActiveEffect>>>,
+    /// Barkskin is up: it shows no bar while up, only its cooldown after,
+    /// so it is read off its lines, from the one that forms it to the one
+    /// that disintegrates it or crumbles it.
+    bark_up: bool,
 }
 
 impl GameState {
+    /// Barkskin is up, read off its lines: it shows no bar while up.
+    #[must_use]
+    pub const fn bark_up(&self) -> bool {
+        self.bark_up
+    }
+
     /// The combat-line parser, to read its facts.
     #[must_use]
     pub const fn combat(&self) -> &combat::CombatTracker {
@@ -328,13 +349,7 @@ impl GameState {
             Frame::InventoryManager(_) | Frame::InventoryViewItem(_) => {
                 self.apply_inventory(frame);
             }
-            Frame::ClearStream { id, .. } => {
-                self.clear_stream(id);
-                self.pending.clear_stream(id);
-                if id == known_spells::STREAM {
-                    self.known_spells.begin();
-                }
-            }
+            Frame::ClearStream { id, .. } => self.stream_cleared(id),
             Frame::UnknownTag { name, raw } => self.record_unknown_tag(name, raw),
             Frame::StreamPush { id } => self.stream_opened(id),
             Frame::StreamPop { .. } => self.ship.stream_closed(),
@@ -351,6 +366,8 @@ impl GameState {
             } => self
                 .world
                 .announced(self.game_time, realm, *expires_min, text),
+            // Minutes from now: from the game's time now, as a pulse's.
+            Frame::EbonGateMerchant(said) => self.world.merchants.told(self.game_time_now(), said),
             _ => {}
         }
         false

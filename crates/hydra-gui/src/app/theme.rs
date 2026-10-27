@@ -1,13 +1,10 @@
-//! The theme Hydra wears, as its own settings choose it, and the theme
-//! editor's window.
+//! The theme Hydra wears, as its own settings choose it, and what the theme
+//! editor asks done, drawn on its page in Settings.
 
 use hydra_ui::theme::{Theme, Themes};
 
-use super::{App, TITLE};
+use super::App;
 use crate::theme_editor::Asked;
-
-/// The editor's key among the windows' places.
-const THEME: &str = "theme";
 
 /// What `worn` holds while the editor's draft is worn: no theme's name.
 const PREVIEW: &str = "\u{1}preview";
@@ -16,8 +13,8 @@ impl App {
     /// Wear the theme Hydra's own settings choose, once, and again after a
     /// change: the one chosen, or the light one while the computer is in
     /// light mode and the setting follows it; the editor's draft over
-    /// either while it is worn. A theme that cannot be worn is said on the
-    /// Window page, and Despana is worn.
+    /// either while it is worn. A theme that cannot be worn is said on
+    /// Hydra's Hub page, and Despana is worn.
     pub(super) fn wear_theme(&mut self, context: &egui::Context) {
         self.read_themes_again();
         // Fonts given last frame are egui's now: worn again, in them.
@@ -68,7 +65,7 @@ impl App {
         self.looks.wear_again();
         self.give_fonts(context);
         crate::theme::wear(context, outfit);
-        self.sessions.wore(outfit.palette);
+        self.sessions.wore(outfit.palette.clone());
     }
 
     /// Give egui the fonts Hydra's theme and each character's own name.
@@ -105,25 +102,28 @@ impl App {
         let key = format!("themes:{}", folder.display());
         let disk = crate::disk::Disk::hydras();
         let had = self.theme_files.clone();
+        // Shared, not copied: every theme would otherwise be copied out
+        // every frame.
         let read = disk.kept(&key, &folder, None, move |folder| {
             let files = Themes::files(folder);
             // Read whole only when what is there has changed.
             let themes = (files != had).then(|| Themes::load(folder));
-            Some((files, themes))
+            Some(std::sync::Arc::new((files, themes)))
         });
-        // Looked at again within the second: a file edited in place does
-        // not change the folder.
-        disk.look_again(&key);
-        let Some((_, (files, themes))) = read else {
+        // Listed again at each look, once a second: a file edited in place
+        // does not change the folder's own time.
+        disk.remake(&key);
+        let Some((_, read)) = read else {
             return;
         };
-        if files == self.theme_files || crate::store::pending(&folder) {
+        let (files, themes) = &*read;
+        if *files == self.theme_files || crate::store::pending(&folder) {
             return;
         }
         let first = self.theme_files.is_empty() && self.worn.is_none();
-        self.theme_files = files;
+        self.theme_files.clone_from(files);
         if !first && let Some(themes) = themes {
-            self.themes = themes;
+            self.themes = themes.clone();
             self.worn = None;
         }
     }
@@ -143,34 +143,21 @@ impl App {
         }
     }
 
-    /// The theme editor, in a window of its own, while it is open.
-    pub(super) fn theme_window(&mut self, context: &egui::Context) {
-        if !self.themer.open {
-            if self.preview.take().is_some() {
-                self.worn = None;
-            }
-            return;
+    /// The Editors window opened at the theme editor, its draft starting
+    /// from the theme named `name`, open as it was or not.
+    pub(super) fn edit_theme(&mut self, name: &str) {
+        self.editors.open(crate::editors_menu::Editor::Themes);
+        if self.font_names.is_none() {
+            self.font_names = Some(self.fonts.names());
         }
-        let editor = &mut self.themer;
-        let themes = &self.themes;
-        let none = crate::theme_editor::Names::default();
-        let names = self.font_names.as_ref().unwrap_or(&none);
-        let mut asked = Vec::new();
-        let closed = self.placements.show(
-            context,
-            THEME,
-            egui::ViewportId::from_hash_of(THEME),
-            ([1000.0, 700.0], format!("Theme — {TITLE}")),
-            |ui| {
-                egui::CentralPanel::default()
-                    .show(ui, |ui| asked.extend(editor.show(ui, themes, names)));
-            },
-        );
-        if closed {
-            self.themer.open = false;
-            asked.push(Asked::Preview(None));
-        }
-        for ask in asked {
+        self.themer.open();
+        self.themer.start_from(&self.themes, name);
+    }
+
+    /// Do what the theme editor asked: a theme saved, its draft worn or
+    /// put off, a Wrayth theme imported and opened in it.
+    pub(super) fn theme_asked(&mut self, ask: Asked) {
+        {
             match ask {
                 Asked::Save(theme) => {
                     let said = self.save_theme(&theme);
@@ -222,7 +209,7 @@ impl App {
         self.themes.add(theme.clone());
         self.worn = None;
         format!(
-            "{} written. Choose it on Settings' Window page.",
+            "{} written. Choose it on Settings, Hydra's Hub page.",
             path.display()
         )
     }

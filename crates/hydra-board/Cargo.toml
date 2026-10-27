@@ -12,6 +12,8 @@ hydra-mem = { path = "../hydra-mem" }
 # skill trainer's website.
 hydra-net = { path = "../hydra-net" }
 hydra-model = { path = "../hydra-model" }
+# The lookout's choices, and what it has learned, for its settings page.
+hydra-lookout = { path = "../hydra-lookout" }
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-session = { path = "../hydra-session" }
 hydra-ui = { path = "../hydra-ui" }
@@ -21,6 +23,12 @@ serde_json = "1"
 toml = "1"
 # The controller file written a change at a time, its comments kept.
 toml_edit = "0.25"
+# Push to phone: alerts sealed for each phone (ChaCha20-Poly1305, as
+# CryptoKit opens them) and handed to the push relay over the one TLS stack.
+chacha20poly1305 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
 # Each character's feed runs on the binary's runtime, beside its session.
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
@@ -31,7 +39,8 @@ inline = []
 
 [dev-dependencies]
 hydra-net = { path = "../hydra-net" }
-tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }
+# A relay of the tests' own, for push to phone.
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 
 [lints]
 workspace = true

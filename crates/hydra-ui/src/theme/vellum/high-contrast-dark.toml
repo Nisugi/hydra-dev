@@ -1,0 +1,34 @@
+# Vellum's "high-contrast-dark" theme, as Hydra wears it.
+name = "High Contrast Dark"
+
+[recipe]
+seed = "#ffff00"
+background = "#000000"
+scheme = "analogous"
+variance = 1.0
+contrast = 7.0
+separation = 0.15
+room_spread = 2.5
+
+[pins]
+canvas = "#000000"
+surface = "#0a0a0a"
+raised = "#0a0a0a"
+inset = "#000000"
+line = "#ffffff"
+line_strong = "#ffffff"
+text = "#ffffff"
+muted = "#f0f0f0"
+selection = "#404000"
+tab = "#ffffff"
+tab_shown = "#ffffff"
+accent = "#ffff00"
+link = "#00ffff"
+hydra = "#00ffff"
+warning = "#ffa500"
+wrong = "#ff0000"
+speech = "#00ff00"
+whisper = "#1e90ff"
+thought = "#da70d6"
+command = "#ffffff"
+unhurt = "#000000"

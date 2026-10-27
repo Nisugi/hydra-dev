@@ -8,7 +8,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
 /// A play window over Ashryn, and what it asked for.
-struct Scene {
+pub(crate) struct Scene {
     play: Play,
     snapshot: Snapshot,
     story: Story,
@@ -16,6 +16,10 @@ struct Scene {
     others: Vec<crate::widget::Character>,
     /// The presets a player saved.
     presets: crate::layout::Library,
+    /// The character's trainer, when the scene has one.
+    trainer: Option<crate::trainer::TrainerView>,
+    /// The streams the stream rules make.
+    pub(crate) streams: Vec<String>,
     asked: Vec<Asked>,
 }
 
@@ -29,11 +33,14 @@ impl Scene {
             story: story(),
             others: Vec::new(),
             presets: crate::layout::Library::default(),
+            trainer: None,
+            streams: Vec::new(),
             asked: Vec::new(),
         }
     }
 
     fn draw(&mut self, ui: &mut egui::Ui) {
+        crate::fixture::steady_cursor(ui.ctx());
         let view = PlayView {
             name: "Ashryn",
             lifecycle: State::Ready,
@@ -46,10 +53,12 @@ impl Scene {
             set: 0,
             minimap: None,
             travel: None,
-            trainer: None,
+            notes: None,
+            trainer: self.trainer.as_ref(),
             tags: None,
             symbol: Some('.'),
             commands: &[],
+            streams: &self.streams,
         };
         if let Some(asked) = self.play.show(ui, &view) {
             self.asked.push(asked);
@@ -66,6 +75,26 @@ fn kept(harness: &Harness<'_, Scene>, title: &str) -> Option<egui::Rect> {
         .as_ref()
         .and_then(|layout| layout.titled(title))
         .map(crate::layout::Holder::rect)
+}
+
+/// The Menu's *Layout* list opened: Menu, then Layout.
+pub(super) fn open_layout(harness: &mut Harness<'_, Scene>) {
+    harness.get_by_label("Menu").click();
+    harness.run();
+    // (a list's entry is named with its arrow after it)
+    harness.get_by_label_contains("Layout").click();
+    harness.run();
+}
+
+/// The bar's right side with `items` put back on it before the Menu and
+/// the zoom, as a player adds them on the *Window* page.
+pub(super) fn bar_with(harness: &mut Harness<'_, Scene>, items: &[titlebar::Item]) {
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        let mut right = items.to_vec();
+        right.extend([titlebar::Item::Menu, titlebar::Item::Zoom]);
+        layout.title.right = right;
+    }
+    harness.run();
 }
 
 fn harness<'a>() -> Harness<'a, Scene> {
@@ -147,7 +176,7 @@ fn a_click_nothing_took_returns_the_keyboard_to_the_input() {
     let mut harness = harness();
     harness.run();
     assert!(harness.get_by_role(Role::TextInput).is_focused(), "at once");
-    harness.get_by_label("Layout").focus();
+    harness.get_by_label("Menu").focus();
     harness.run();
     harness
         .get_by_label("You swing a steel broadsword at a kobold!")
@@ -356,6 +385,226 @@ fn a_shared_edge_resizes() {
     );
 }
 
+/// A window's title hidden takes its strip off the window's top, so what
+/// it holds stays where it was, and shown again gives it back. Untitled,
+/// its bottom edge drags it down to a line, and its right edge as narrow,
+/// past where a titled window stops.
+#[test]
+fn a_hidden_title_takes_its_strip_off_the_top() {
+    let mut harness = harness();
+    harness.run();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .expect("laid out")
+        .add_widget(Widget::RightHand, None);
+    harness.run();
+    let before = kept(&harness, "Right hand").expect("added");
+    let page = options::page_id(placed);
+    let titled = |harness: &mut Harness<'_, Scene>, on: &str| {
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, "titled", Some(on))
+            .expect("changed");
+        harness.run();
+        kept(harness, "Right hand").expect("still there")
+    };
+    let hidden = titled(&mut harness, "off");
+    assert!(
+        hidden.min.y > before.min.y + 10.0,
+        "{before:?} -> {hidden:?}"
+    );
+    assert!(
+        (hidden.max.y - before.max.y).abs() < 0.5,
+        "the bottom stayed"
+    );
+    let shown = titled(&mut harness, "on");
+    assert!(
+        (shown.min.y - before.min.y).abs() < 0.5,
+        "{before:?} -> {shown:?}"
+    );
+    assert!((shown.max.y - before.max.y).abs() < 0.5, "and the bottom");
+
+    // Untitled and made taller, its bottom edge dragged far up: down to a
+    // line, below where a titled window stops.
+    titled(&mut harness, "off");
+    let holder = layout(&harness)
+        .titled("Right hand")
+        .map(|holder| holder.id)
+        .expect("its window");
+    let tall = egui::Rect::from_min_size(before.min, egui::vec2(before.width(), 120.0));
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        layout.set(holder, tall);
+    }
+    harness.run();
+    harness.step();
+    harness.step();
+    let window = harness
+        .get_by_role_and_label(Role::Window, "Right hand")
+        .rect();
+    let edge = egui::pos2(window.center().x, window.max.y - 2.0);
+    let to = edge - egui::vec2(0.0, 100.0);
+    harness.hover_at(edge);
+    harness.step();
+    harness.drag_at(edge);
+    harness.step();
+    for step in 1..=4u8 {
+        harness.hover_at(edge + (to - edge) * (f32::from(step) / 4.0));
+        harness.step();
+    }
+    harness.drop_at(to);
+    harness.step();
+    harness.step();
+    let shrunk = kept(&harness, "Right hand").expect("still there");
+    assert!(
+        shrunk.height() < crate::layout::SMALLEST.y - 10.0,
+        "below a titled window's smallest: {shrunk:?}"
+    );
+    assert!(shrunk.height() >= crate::widget::LINE, "a line: {shrunk:?}");
+
+    // And its right edge dragged far left: as narrow as it is short, below
+    // where a titled window stops, so an orb's window can be square.
+    let window = harness
+        .get_by_role_and_label(Role::Window, "Right hand")
+        .rect();
+    let edge = egui::pos2(window.max.x - 2.0, window.center().y);
+    let to = edge - egui::vec2(300.0, 0.0);
+    harness.hover_at(edge);
+    harness.step();
+    harness.drag_at(edge);
+    harness.step();
+    for step in 1..=4u8 {
+        harness.hover_at(edge + (to - edge) * (f32::from(step) / 4.0));
+        harness.step();
+    }
+    harness.drop_at(to);
+    harness.step();
+    harness.step();
+    let narrow = kept(&harness, "Right hand").expect("still there");
+    assert!(
+        narrow.width() < crate::layout::SMALLEST.x - 10.0,
+        "below a titled window's smallest: {narrow:?}"
+    );
+    assert!(
+        (narrow.width() - narrow.height()).abs() < 1.0,
+        "square at its smallest: {narrow:?}"
+    );
+}
+
+/// A press at `from` dragged to `to` in four steps and let go there.
+fn drag(harness: &mut Harness<'_, Scene>, from: egui::Pos2, to: egui::Pos2) {
+    harness.hover_at(from);
+    harness.step();
+    harness.drag_at(from);
+    harness.step();
+    for step in 1..=4u8 {
+        harness.hover_at(from + (to - from) * (f32::from(step) / 4.0));
+        harness.step();
+    }
+    harness.drop_at(to);
+    harness.step();
+    harness.step();
+}
+
+/// An untitled window shrinks to a line inside its edge, the theme's room
+/// inside a window's edge its own: with none, nothing but the edge round
+/// the line. The theme's room round a widget gives way, so the line its
+/// widget says is whole inside the window, not cut by the padding.
+#[test]
+fn an_untitled_window_shrinks_to_a_line_inside_its_edge() {
+    let mut harness = harness();
+    let plain = hydra_ui::theme::Outfit::default();
+    let outfit = hydra_ui::theme::Outfit {
+        shape: hydra_ui::theme::Shape {
+            window_margin: 0,
+            pane_padding: 4.0,
+            ..plain.shape
+        },
+        ..plain
+    };
+    crate::theme::wear(&harness.ctx, &outfit);
+    harness.run();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .expect("laid out")
+        .add_widget(Widget::RightHand, None);
+    harness.run();
+    harness
+        .state_mut()
+        .play
+        .widget_change(&options::page_id(placed), "titled", Some("off"))
+        .expect("changed");
+    // Its title strip taken off, and the window drawn without it.
+    harness.run();
+    harness.step();
+    harness.step();
+    let window = |harness: &Harness<'_, Scene>| {
+        harness
+            .get_by_role_and_label(Role::Window, "Right hand")
+            .rect()
+    };
+    let at = window(&harness);
+    // Shift held, so nothing snaps it to the grid or another window's edge.
+    harness.input_mut().modifiers = egui::Modifiers::SHIFT;
+    let bottom = egui::pos2(at.center().x, at.max.y - 2.0);
+    drag(&mut harness, bottom, bottom - egui::vec2(0.0, 300.0));
+    let at = window(&harness);
+    let right = egui::pos2(at.max.x - 2.0, at.center().y);
+    drag(&mut harness, right, right - egui::vec2(400.0, 0.0));
+    harness.input_mut().modifiers = egui::Modifiers::NONE;
+    let shrunk = kept(&harness, "Right hand").expect("still there");
+    // Its edge alone, no margin inside it: egui's frame round the window.
+    let edges = egui::Frame::window(&harness.ctx.global_style()).total_margin();
+    assert!(
+        edges.sum().y <= 2.0 * outfit.shape.stroke + 2.0,
+        "no margin: {edges:?}"
+    );
+    let least = crate::widget::LINE + edges.sum().y;
+    assert!(
+        (shrunk.height() - least).abs() < 0.5 && (shrunk.width() - least).abs() < 0.5,
+        "a line and its edges each way: {shrunk:?}"
+    );
+    let window = window(&harness);
+    let line = harness
+        .query_all_by_label_contains("Right:")
+        .map(|node| node.rect())
+        .find(|rect| window.contains(rect.center()))
+        .expect("its line");
+    assert!(
+        line.max.y <= window.max.y - edges.bottom + 0.5,
+        "whole inside its edge: {line:?} in {window:?}"
+    );
+}
+
+/// The theme's room round a widget is all taken where the pane has room,
+/// and only what leaves a line where it has not.
+#[test]
+fn the_room_round_a_widget_gives_way_to_its_line() {
+    use crate::widget::LINE;
+    let roomy = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 60.0));
+    assert_eq!(draw::padded(roomy, 4.0), roomy.shrink(4.0), "all of it");
+    let line = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, LINE + 2.0));
+    let inside = draw::padded(line, 4.0);
+    assert!(
+        (inside.height() - LINE).abs() < 0.01,
+        "a line left: {inside:?}"
+    );
+    assert!((inside.width() - 192.0).abs() < 0.01, "across, all of it");
+    let short = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, LINE - 6.0));
+    let inside = draw::padded(short, 4.0);
+    assert!(
+        (inside.height() - short.height()).abs() < 0.01,
+        "none down, less than a line: {inside:?}"
+    );
+    assert_eq!(draw::padded(roomy, 0.0), roomy);
+}
+
 /// The Layout menu lays the windows out afresh, however they were moved.
 #[test]
 fn the_layout_can_be_fitted_afresh() {
@@ -377,8 +626,7 @@ fn the_layout_can_be_fitted_afresh() {
         );
     }
     harness.run();
-    harness.get_by_label("Layout").click();
-    harness.run();
+    open_layout(&mut harness);
     harness.get_by_label("Lay out afresh").click();
     harness.run();
     // The play area can settle by a point between frames, which moves the
@@ -395,6 +643,14 @@ fn the_layout_can_be_fitted_afresh() {
 /// image must not depend on how fast the machine rendering it is.
 #[test]
 fn the_window_as_drawn() {
+    let mut harness = pictured();
+    crate::fixture::picture(&mut harness, "play");
+}
+
+/// The window drawn for a picture: its roundtime cleared, since its
+/// seconds come from the wall clock, and an image must not depend on how
+/// fast the machine drawing it is.
+pub(crate) fn pictured() -> Harness<'static, Scene> {
     let mut scene = Scene::new();
     scene.snapshot.state.roundtime_ends = None;
     let mut harness = Harness::builder()
@@ -402,7 +658,7 @@ fn the_window_as_drawn() {
         .wgpu()
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
     harness.run();
-    crate::fixture::picture(&mut harness, "play");
+    harness
 }
 
 /// The window's layout, once it has one.
@@ -419,3 +675,336 @@ mod links;
 mod menus;
 mod pages;
 mod tabs;
+mod trainer_popup;
+
+/// A frame kit made here at 8 pixels thick, in `frames`' kits as
+/// `test_pack/plain`: runs 24 long and 12 deep, a dark rail on the outer 8
+/// and a light tooth every repeat reaching 4 further in; the top corners an
+/// L, the bottom corners a solid block, as a pack's cut badly may be.
+fn made_kit(frames: &std::path::Path) {
+    let folder = frames.join("kits").join("test_pack").join("plain");
+    std::fs::create_dir_all(&folder).expect("made");
+    let rail = image::Rgba([0x60, 0x40, 0x20, 0xff]);
+    let tooth = image::Rgba([0xe0, 0xd0, 0xa0, 0xff]);
+    let gold = image::Rgba([0xd4, 0xaf, 0x37, 0xff]);
+    // A run, along it `long` and `deep` across, its outer side as `outer`
+    // says: across, top or bottom; down, left or right.
+    let run = |name: &str, across: bool, outer_first: bool| {
+        let (long, deep) = (24u32, 12u32);
+        let (width, height) = if across { (long, deep) } else { (deep, long) };
+        let picture = image::RgbaImage::from_fn(width, height, |x, y| {
+            let (along, depth) = if across { (x, y) } else { (y, x) };
+            let inward = if outer_first { depth } else { deep - 1 - depth };
+            if inward < 8 {
+                rail
+            } else if along < 4 {
+                tooth
+            } else {
+                image::Rgba([0, 0, 0, 0])
+            }
+        });
+        picture.save(folder.join(name)).expect("saved");
+    };
+    run("top.png", true, true);
+    run("bottom.png", true, false);
+    run("left.png", false, true);
+    run("right.png", false, false);
+    let corner = |name: &str, l_at: Option<(bool, bool)>| {
+        let picture = image::RgbaImage::from_fn(16, 16, |x, y| match l_at {
+            // An L 8 thick along the sides the corner's outer edges are on.
+            Some((left, top)) => {
+                let side = if left { x < 8 } else { x >= 8 };
+                let end = if top { y < 8 } else { y >= 8 };
+                if side || end {
+                    gold
+                } else {
+                    image::Rgba([0, 0, 0, 0])
+                }
+            }
+            None => gold,
+        });
+        picture.save(folder.join(name)).expect("saved");
+    };
+    corner("tl.png", Some((true, true)));
+    corner("tr.png", Some((false, true)));
+    corner("bl.png", None);
+    corner("br.png", None);
+    std::fs::write(
+        folder.join("kit.toml"),
+        "bar = 8\noverhang = 4\ncorner = 16\nrun = 24\n",
+    )
+    .expect("written");
+}
+
+/// A theme wearing a frame kit: each window's border is the kit, round its
+/// title and what it holds, flush with its edge, egui's own edge gone; the
+/// teeth reach in only in each window's top half, and the solid bottom
+/// corners are cut to an L the frame's thickness.
+#[test]
+fn a_framed_window_wears_the_kit_as_its_border() {
+    let dir = std::env::temp_dir().join(format!("hydra-play-framed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    made_kit(&crate::frames::frames_in(&dir));
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .wgpu()
+        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), Scene::new());
+    let plain = hydra_ui::theme::Outfit::default();
+    let outfit = hydra_ui::theme::Outfit {
+        frame: Some("test_pack/plain".to_owned()),
+        shape: hydra_ui::theme::Shape {
+            frame_thickness: 16.0,
+            ..plain.shape
+        },
+        ..plain
+    };
+    crate::frames::keep_frames(&harness.ctx, &dir);
+    crate::theme::wear(&harness.ctx, &outfit);
+    harness.run();
+    assert!(
+        crate::frames::worn(&harness.ctx).is_some(),
+        "the kit read and worn"
+    );
+    harness.run();
+    crate::fixture::picture(&mut harness, "framed_play");
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Windows on layers stack by them, whatever is clicked: Vitals on 2 over
+/// Loadout and Injuries on 1, over Room on 0. A click on Room leaves it
+/// under them; a click on the lower of the two on layer 1 puts it over the
+/// other in the same frame, still under Vitals.
+#[test]
+fn windows_stack_by_their_layers() {
+    let mut harness = harness();
+    harness.run();
+    let ids: Vec<(&str, u32)> = ["Vitals", "Loadout", "Injuries", "Room"]
+        .into_iter()
+        .map(|title| {
+            let layout = harness.state().play.layout.as_ref().expect("fitted");
+            (title, layout.titled(title).expect("a window").id)
+        })
+        .collect();
+    let session = harness.state().play.session;
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        for (title, layer) in [("Vitals", 2), ("Loadout", 1), ("Injuries", 1)] {
+            let id = ids.iter().find(|(one, _)| *one == title).expect("found").1;
+            if let Some(holder) = layout.holders.iter_mut().find(|holder| holder.id == id) {
+                holder.set_layer(layer);
+            }
+        }
+    }
+    harness.run();
+    // Each window's place in egui's order, back to front: where it is
+    // drawn now, egui keeping a window's old place on a level it has left.
+    let place = |harness: &Harness<'_, Scene>, title: &str| -> usize {
+        let id = ids.iter().find(|(one, _)| *one == title).expect("found").1;
+        let window = super::holders::id(session, id);
+        harness
+            .ctx
+            .memory(|memory| {
+                memory
+                    .layer_ids()
+                    .position(|layer| layer.id == window && memory.areas().is_visible(&layer))
+            })
+            .expect("in egui's order")
+    };
+    let stacked = |harness: &Harness<'_, Scene>| {
+        let (vitals, room) = (place(harness, "Vitals"), place(harness, "Room"));
+        for title in ["Loadout", "Injuries"] {
+            let at = place(harness, title);
+            assert!(room < at && at < vitals, "{title} between Room and Vitals");
+        }
+    };
+    stacked(&harness);
+    let press = |harness: &mut Harness<'_, Scene>, title: &str| {
+        let at = harness.get_by_label(title).rect().center();
+        harness.hover_at(at);
+        harness.step();
+        harness.drag_at(at);
+        harness.step();
+        harness.drop_at(at);
+        harness.step();
+    };
+    press(&mut harness, "Room");
+    stacked(&harness);
+    let lower = if place(&harness, "Loadout") < place(&harness, "Injuries") {
+        "Loadout"
+    } else {
+        "Injuries"
+    };
+    let other = if lower == "Loadout" {
+        "Injuries"
+    } else {
+        "Loadout"
+    };
+    // Checked the frame it is pressed in: no frame shows it over Vitals.
+    let at = harness.get_by_label(lower).rect().center();
+    harness.hover_at(at);
+    harness.step();
+    harness.drag_at(at);
+    harness.step();
+    assert!(
+        place(&harness, lower) > place(&harness, other),
+        "{lower} over {other} the frame it is pressed"
+    );
+    stacked(&harness);
+    harness.drop_at(at);
+    harness.step();
+    stacked(&harness);
+}
+
+/// A character's zoom is its layout's: none until stepped, so Hydra's;
+/// a step goes from the zoom its window is drawn at, held in Hydra's
+/// bounds, and is kept with the layout.
+#[test]
+fn a_characters_zoom_is_its_layouts() {
+    let mut harness = harness();
+    harness.run();
+    let play = &mut harness.state_mut().play;
+    assert_eq!(play.zoom(), None, "Hydra's until stepped");
+    assert_eq!(play.zoom_by(1, 1.0), Some(1.1));
+    assert_eq!(play.zoom(), Some(1.1));
+    assert_eq!(
+        play.zoom_by(-30, 1.1),
+        Some(hydra_board::own::ZOOM_LEAST),
+        "no smaller than Hydra lets"
+    );
+    let written = serde_json::to_string(play.layout.as_ref().expect("fitted")).expect("written");
+    assert!(written.contains("\"zoom\":0.5"), "kept with the layout");
+}
+
+/// The title bar's centre sits on the bar's middle, whatever the sides
+/// hold; where that would run into the right side's items it slides left
+/// just enough to clear them, never onto the left side's.
+#[test]
+fn the_title_bars_centre_is_on_its_middle() {
+    use crate::play::titlebar::Item;
+    let centred = |width: f32| {
+        let mut harness = Harness::builder()
+            .with_size((width, 300.0))
+            .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), Scene::new());
+        harness.run();
+        if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+            layout.title.left = vec![Item::Room];
+            layout.title.center = vec![Item::Character, Item::Connection];
+            // A wide right side, every menu and switch on it, for the
+            // centre to clear.
+            layout.title.right = vec![
+                Item::Lock,
+                Item::Arrange,
+                Item::Drawers,
+                Item::Layout,
+                Item::Keys,
+                Item::Log,
+                Item::Menu,
+                Item::Settings,
+                Item::Zoom,
+            ];
+        }
+        // A frame to learn the centre's width, and one to draw it there.
+        harness.run();
+        harness.run();
+        let name = harness.get_by_label("Ashryn").rect();
+        let state = harness.get_by_label("Connected").rect();
+        let lock = harness.get_by_label("Lock").rect();
+        // The room's name in the bar, above the Room widget's.
+        let room = harness
+            .query_all_by_label_contains("Rawknuckle")
+            .map(|node| node.rect())
+            .min_by(|a, b| a.min.y.total_cmp(&b.min.y))
+            .expect("the room in the bar");
+        (name.union(state), lock, room)
+    };
+    let (group, lock, room) = centred(1400.0);
+    assert!(
+        (group.center().x - 700.0).abs() < 4.0,
+        "on the middle: {group:?}"
+    );
+    assert!(group.min.x > room.max.x && group.max.x < lock.min.x);
+    let (group, lock, room) = centred(1000.0);
+    assert!(
+        group.max.x <= lock.min.x,
+        "clear of the right: {group:?} {lock:?}"
+    );
+    assert!(
+        group.min.x >= room.max.x,
+        "clear of the left: {group:?} {room:?}"
+    );
+    assert!(
+        group.center().x < 500.0,
+        "slid left of the middle: {group:?}"
+    );
+}
+
+/// An effect list's page keeps how its rows are drawn with the layout, the
+/// list's own, and put back to the default, keeps nothing.
+#[test]
+fn an_effect_lists_rows_are_its_own_and_kept() {
+    let mut harness = harness();
+    harness.run();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .expect("laid out")
+        .add_widget(
+            Widget::Effects(crate::widget::status::Category::Buffs),
+            None,
+        );
+    let page = options::page_id(placed);
+    let mut change = |key: &str, to: Option<&str>| {
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, key, to)
+            .expect("changed");
+    };
+    change("spell_numbers", Some("on"));
+    change("bar_gap", Some("2"));
+    let rows = layout(&harness)
+        .effects
+        .get(&placed)
+        .cloned()
+        .expect("kept");
+    assert_eq!(rows.numbers, Some(true));
+    assert_eq!(rows.gap, Some(2));
+    let mut change = |key: &str, to: Option<&str>| {
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, key, to)
+            .expect("changed");
+    };
+    change("spell_numbers", None);
+    change("bar_gap", None);
+    assert!(
+        !layout(&harness).effects.contains_key(&placed),
+        "nothing kept"
+    );
+}
+
+/// A drawer's icon put on the bar opens its drawer and shuts it again, and
+/// says which it is to a screen reader. A new bar has none.
+#[test]
+fn a_drawers_icon_opens_and_shuts_it() {
+    let mut harness = harness();
+    harness.run();
+    assert!(
+        harness.query_by_label("Left drawer").is_none(),
+        "a new bar's"
+    );
+    bar_with(&mut harness, &[titlebar::Item::LeftDrawer]);
+    harness.get_by_label("Left drawer").click();
+    harness.run();
+    assert!(layout(&harness).drawers.left.open, "open");
+    harness.get_by_label("Left drawer").click();
+    harness.run();
+    assert!(!layout(&harness).drawers.left.open, "shut again");
+    assert_eq!(
+        titlebar::Item::of_key("left_drawer"),
+        Some(titlebar::Item::LeftDrawer)
+    );
+}

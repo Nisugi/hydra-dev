@@ -10,15 +10,15 @@
 // and loads the page with them; the page offers the way back to that list
 // as a link the app catches, `hydra://hydras`.
 //
-// A character is shown in one of three shapes: the workspace, its modules
+// A character is shown in one of three shapes: the wide layout, its modules
 // in five zones the player arranges; the side column, the phone's page with
 // its status drawer kept open beside the story; or the phone's page. By the
 // screen's width unless the device chose one (Settings): 900 pixels and wider
-// the workspace, 600 the side column. All draw from the same state, kept
+// the wide layout, 600 the side column. All draw from the same state, kept
 // here as Hydra's messages come.
 
-import { DesktopWorkspace } from "./workspace.js";
-import { createDesktopWorkspaceStore } from "./workspace-persistence.js";
+import { WideLayout } from "./wide.js";
+import { createLayoutStore } from "./layout-store.js";
 import {
   LineLog,
   Lines,
@@ -28,9 +28,11 @@ import {
   renderHands,
   renderHotbars,
   renderInjuries,
+  renderMerchants,
   renderSpells,
   renderRoom,
   renderVitals,
+  wearPrompt,
 } from "./modules.js";
 import { Phone, gauges } from "./phone.js";
 import { TouchWheel } from "./wheel.js";
@@ -41,6 +43,8 @@ import { read, where, write } from "./store.js";
 import { HighlightEditor, offerSelection } from "./highlights.js";
 import { InventoryPanel } from "./inventory.js";
 import { TasksPanel } from "./tasks.js";
+import { NotesPanel } from "./notes.js";
+import { TrainerPanel } from "./trainer.js";
 
 const PAIRING_KEY = "hydra.pairing";
 /** Kept for the visit only, so a reload in the app is still in the app. */
@@ -58,11 +62,11 @@ const SHAPES = [
   ["auto", "Fit the screen"],
   ["phone", "Phone"],
   ["medium", "Side column"],
-  ["workspace", "Workspace"],
+  ["wide", "Wide"],
 ];
 const SAID_FOR_MS = 8000;
 /** The streams the page shows, whose lines Hydra is asked for. */
-/** The streams the workspace has modules for. */
+/** The streams the wide layout has modules for. */
 const STREAMS = ["thoughts", "familiar"];
 /** The streams Hydra lists for the character shown, `[{ id, name }]`. */
 let known = [];
@@ -87,15 +91,19 @@ function store(key, value) {
 }
 
 // The pairing: from the address the first time, then from this browser.
-// The address may also name the character to show (`show=4`), and say the
-// HydraFE app holds the page (`app=1`).
+// The address may also name the character to show (`show=4`), say the
+// HydraFE app holds the page (`app=1`), and name a character to open by
+// its game and name (`open=GS3:Nisugi`): a push to phone tapped.
 let pairing = stored(PAIRING_KEY);
 let inApp = visitStored(APP_KEY) === "1";
+let opening = null;
 {
   const match = location.hash.match(/pairing=([0-9a-f]+)/i);
   const show = location.hash.match(/show=(\d+)/);
+  const open = location.hash.match(/open=([^&]+)/);
   const app = /(?:^#|&)app=1(?:&|$)/.test(location.hash);
   if (show) store(SHOWN_KEY, show[1]);
+  if (open) opening = decodeURIComponent(open[1]).toLowerCase();
   if (match) {
     pairing = match[1];
     store(PAIRING_KEY, pairing);
@@ -104,7 +112,19 @@ let inApp = visitStored(APP_KEY) === "1";
     inApp = true;
     visitStore(APP_KEY, "1");
   }
-  if (match || show || app) history.replaceState(null, "", location.pathname);
+  if (match || show || open || app) history.replaceState(null, "", location.pathname);
+}
+
+// In the app the page is the screen's width, whatever sticks out: without
+// this a wide part makes WebKit lay the page out wider than the screen,
+// and the header's right-hand buttons run off it.
+if (inApp) {
+  document
+    .querySelector('meta[name="viewport"]')
+    ?.setAttribute(
+      "content",
+      "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
+    );
 }
 
 function visitStored(key) {
@@ -144,7 +164,9 @@ function newPlay(message) {
     id: message.id,
     name: message.name,
     game: message.game,
-    lines: new Lines(),
+    lines: new Lines(message.story_lines ?? 1000),
+    // How many of each stream's lines are kept, as the character's settings say.
+    streamLines: message.stream_lines ?? 500,
     streams: new Map(),
     view: null,
     hotbars: null,
@@ -230,6 +252,13 @@ function reconnectNow() {
 // word, and the wait before the next try may have grown to ten seconds:
 // back after a while, or with no connection, the page connects at once.
 let hiddenAt = null;
+// Text copied out of the story goes to Hydra too, with its links found
+// again there, for `.note clip`.
+document.addEventListener("copy", () => {
+  const text = String(document.getSelection() ?? "");
+  if (text.trim()) send({ t: "clip", text });
+});
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     hiddenAt = Date.now();
@@ -240,6 +269,21 @@ document.addEventListener("visibilitychange", () => {
   if (socket === null || away >= AWAY_MS) reconnectNow();
 });
 
+/** The colours the theme gives lines by their names, as `--n-<name>`. */
+let namesWorn = {};
+
+/** Wear `names`' colours, taking off those the theme no longer gives. */
+function wearNames(names) {
+  const style = document.documentElement.style;
+  for (const name of Object.keys(namesWorn)) {
+    if (!(name in names)) style.removeProperty(`--n-${name}`);
+  }
+  for (const [name, color] of Object.entries(names)) {
+    style.setProperty(`--n-${name}`, color);
+  }
+  namesWorn = names;
+}
+
 function heard(message) {
   switch (message.t) {
     case "welcome":
@@ -249,7 +293,8 @@ function heard(message) {
       $("login-part").hidden = !message.login;
       send({ t: "theme", name: chosenTheme() });
       highlighter.reopened();
-      if (wanted !== null) send({ t: "attach", id: wanted });
+      pushPair();
+      if (wanted !== null && opening === null) send({ t: "attach", id: wanted });
       else showHub();
       break;
     case "refused":
@@ -266,19 +311,29 @@ function heard(message) {
       for (const [name, color] of Object.entries(message.colors)) {
         document.documentElement.style.setProperty(`--t-${name}`, color);
       }
+      wearNames(message.names || {});
+      wearPrompt(message.prompt);
       if (message.colors.canvas) {
         document.querySelector('meta[name="theme-color"]').content = message.colors.canvas;
       }
       break;
     case "hub":
       drawHub(message);
+      openPushed(message);
+      break;
+    case "push_paired":
+      // The app keeps which desktop this is, for the next push tapped.
+      window.webkit?.messageHandlers?.hydraPush?.postMessage({ desktop: message.desktop });
       break;
     case "attached":
       attached(message);
       break;
     case "detached":
+      hideAlerts();
       if (inventory.isOpen) inventory.close();
       if (tasks.isOpen) tasks.close();
+      if (trainer.isOpen) trainer.close();
+      if (notes.isOpen) notes.close();
       say(message.why);
       wanted = null;
       store(SHOWN_KEY, null);
@@ -294,7 +349,7 @@ function heard(message) {
       break;
     case "stream":
       if (play) {
-        if (!play.streams.has(message.id)) play.streams.set(message.id, new Lines(500));
+        if (!play.streams.has(message.id)) play.streams.set(message.id, new Lines(play.streamLines));
         const lines = play.streams.get(message.id);
         lines.take(message.from, message.lines);
         if (wide()) streamLogs.get(message.id)?.update(lines);
@@ -317,12 +372,18 @@ function heard(message) {
     case "hotbars":
       if (play) {
         play.hotbars = message;
-        if (wide()) workspace.render(play, ["hotbars"]);
+        if (wide()) wideLayout.render(play, ["hotbars"]);
         else phone.hotbars();
       }
       break;
     case "said":
       say(message.text);
+      break;
+    case "banners":
+      showAlerts(message);
+      break;
+    case "offer":
+      offer(message.text, message.url);
       break;
     case "doll":
       if (play) play.doll = message;
@@ -330,8 +391,14 @@ function heard(message) {
     case "inventory":
       inventory.set(message);
       break;
+    case "notes":
+      notes.set(message);
+      break;
     case "tasks":
       tasks.set(message);
+      break;
+    case "trainer":
+      trainer.set(message);
       break;
     case "highlights":
       highlighter.set(message);
@@ -344,7 +411,7 @@ function heard(message) {
       if (copying === "highlights") {
         copying = null;
         write("highlights", { text: message.text });
-        say("The highlights are this phone's copy now.");
+        say("The triggers are this phone's copy now.");
       }
       settings.resync();
       break;
@@ -356,7 +423,7 @@ function heard(message) {
       }
       settings.resync();
       break;
-    case "workspace":
+    case "layout":
       asked.get(message.ask)?.resolve(message);
       asked.delete(message.ask);
       break;
@@ -365,6 +432,53 @@ function heard(message) {
 
 // What Hydra answered, shown for a while where the page is.
 let saidTimer = null;
+
+// The banners floating over the page, a highlight's alerts, as Hydra's
+// Banners page says; a tap takes the ones shown away, and they are not
+// shown again.
+const alertsGone = new Set();
+let alertsShown = { banners: [] };
+const alertTimers = [];
+
+function drawAlerts() {
+  const box = $("alerts");
+  const message = alertsShown;
+  const showing = message.banners.filter((banner) => !alertsGone.has(banner.key));
+  box.replaceChildren();
+  box.hidden = showing.length === 0;
+  if (box.hidden) return;
+  box.dataset.across = message.across;
+  box.dataset.down = message.down;
+  box.style.width = `max(120px, ${Math.round(message.width * 100)}%)`;
+  for (const banner of showing) {
+    const strip = document.createElement("div");
+    strip.className = "alert";
+    strip.textContent = banner.text;
+    const ground = message.ground ?? "var(--t-warning)";
+    strip.style.background = `color-mix(in srgb, ${ground} ${Math.round(message.opacity * 100)}%, transparent)`;
+    if (message.text) strip.style.color = message.text;
+    box.append(strip);
+  }
+}
+
+function showAlerts(message) {
+  alertsShown = message;
+  for (const timer of alertTimers.splice(0)) clearTimeout(timer);
+  for (const banner of message.banners) {
+    alertTimers.push(setTimeout(() => {
+      alertsShown = { ...alertsShown, banners: alertsShown.banners.filter((b) => b.key !== banner.key) };
+      drawAlerts();
+    }, banner.left_ms));
+  }
+  drawAlerts();
+}
+
+function hideAlerts() {
+  alertsShown = { banners: [] };
+  alertsGone.clear();
+  for (const timer of alertTimers.splice(0)) clearTimeout(timer);
+  drawAlerts();
+}
 function say(text) {
   for (const id of ["hub-said", "play-said"]) {
     $(id).textContent = text;
@@ -377,6 +491,23 @@ function say(text) {
     $("play-said").hidden = true;
     $("desktop-said").textContent = "";
   }, SAID_FOR_MS);
+}
+
+// A link Hydra offers, shown where its answers are: a tap opens it, as a
+// page cannot unasked. It stays until the next answer.
+function offer(text, url) {
+  clearTimeout(saidTimer);
+  for (const id of ["hub-said", "play-said", "desktop-said"]) {
+    const where = $(id);
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = `${text}: tap to open`;
+    link.addEventListener("click", () => say(""));
+    where.replaceChildren(link);
+    where.hidden = false;
+  }
 }
 
 function tapped(link) {
@@ -404,6 +535,37 @@ function button(text, onClick) {
 }
 
 // ---- The hub. ----
+
+// Push to phone: in the HydraFE app, the phone's push token and sealing key
+// (`window.hydraPush`, set by the app) paired with this desktop each time
+// the page connects, so a token Apple changes reaches it. The app sets it
+// again through `hydraPushSet` when a token comes after the page has.
+function pushPair() {
+  const push = window.hydraPush;
+  if (!inApp || !push?.device || !push?.key) return;
+  send({
+    t: "push_pair",
+    device: push.device,
+    sandbox: Boolean(push.sandbox),
+    name: push.name || "Phone",
+    key: push.key,
+  });
+}
+
+window.hydraPushSet = (push) => {
+  window.hydraPush = push;
+  pushPair();
+};
+
+// A push tapped names its character (`open=`): shown once the hub lists it.
+function openPushed(hub) {
+  if (opening === null) return;
+  const card = hub.cards.find(
+    (card) => `${card.game}:${card.name}`.toLowerCase() === opening && !card.closed,
+  );
+  opening = null;
+  if (card) send({ t: "attach", id: card.id });
+}
 
 function showHub() {
   play = null;
@@ -497,17 +659,20 @@ $("login-form").addEventListener("submit", (event) => {
   send({ t: "characters", ...loginTyped });
 });
 
-// ---- The workspace's saving, over the socket. ----
+// ---- The wide layout's saving, over the socket. ----
 
 /** Requests asked of Hydra and not yet answered, by number. */
 const asked = new Map();
 let asks = 0;
 
-/** A `fetch` for the workspace's store: its requests asked over the socket. */
-function socketFetch(_endpoint, { method, body } = {}) {
+/**
+ * A `fetch` for the wide layout's store: its requests asked over the socket,
+ * each naming the character it is for.
+ */
+function socketFetch(_endpoint, { method, body, character } = {}) {
   return new Promise((resolve, reject) => {
     const ask = ++asks;
-    if (!send({ t: "workspace", ask, method, body: body ?? null })) {
+    if (!send({ t: "layout", ask, method, body: body ?? null, character: character ?? null })) {
       reject(new Error("Hydra is not answering"));
       return;
     }
@@ -516,6 +681,7 @@ function socketFetch(_endpoint, { method, body } = {}) {
         resolve({
           status: answer.status,
           ok: answer.status >= 200 && answer.status < 300,
+          shared: answer.shared,
           text: async () => answer.body ?? "",
         }),
       reject,
@@ -527,11 +693,11 @@ let localStore = null;
 try {
   localStore = window.localStorage;
 } catch {
-  // A private window: the workspace is kept with Hydra alone.
+  // A private window: the wide layout is kept with Hydra alone.
 }
 
-const workspace = new DesktopWorkspace($("desktop"), {
-  storage: createDesktopWorkspaceStore({
+const wideLayout = new WideLayout($("desktop"), {
+  storage: createLayoutStore({
     localStorage: localStore,
     fetchImpl: socketFetch,
     token: () => "paired",
@@ -543,7 +709,7 @@ const workspace = new DesktopWorkspace($("desktop"), {
       Object.values(snapshot.zones).flatMap((zone) => zone.modules.map((entry) => entry.id)),
     );
     for (const id of STREAMS) {
-      $("workspace").classList.toggle(`shows-${id}`, shown.has(id));
+      $("wide").classList.toggle(`shows-${id}`, shown.has(id));
     }
   },
 });
@@ -561,6 +727,24 @@ const phone = new Phone([], {
     el.className = "effect-list";
     renderEffects(el, play?.view, lists, "None");
     openForm(title, el);
+  },
+  // A chip's own rows: what it gathered, the ones up first, a named
+  // effect not up listed down.
+  chip: (chip) => {
+    const el = document.createElement("div");
+    el.className = "effect-list";
+    for (const row of chip.rows) {
+      const entry = document.createElement("div");
+      entry.className = "effect-entry";
+      if (!row.up) entry.classList.add("muted");
+      const name = document.createElement("span");
+      name.textContent = row.name;
+      const left = document.createElement("time");
+      left.textContent = row.up ? (row.left == null ? "" : clockOf(row.left)) : "down";
+      entry.append(name, left);
+      el.append(entry);
+    }
+    openForm(chip.name, el);
   },
 });
 // The wheel shown: this Hydra's, when it has one and the layout says it
@@ -584,7 +768,7 @@ const streamLogs = new Map(
 );
 
 function register(id, slices, render) {
-  workspace.register({ id, slices, render: (_state, context) => render(context.body) });
+  wideLayout.register({ id, slices, render: (_state, context) => render(context.body) });
 }
 
 register("story", ["reset"], () => desktopStory.fill(play.lines));
@@ -603,6 +787,7 @@ register("cooldowns", ["view"], (body) =>
 );
 register("conditions", ["view"], (body) => renderConditions(body, play.view));
 register("known-spells", ["view"], (body) => renderSpells(body, play.view, tapped));
+register("eg-merchants", ["view"], (body) => renderMerchants(body, play.view, tapped));
 register("injuries", ["view"], (body) => renderInjuries(body, play.view, play.doll));
 register("hotbars", ["hotbars"], (body) => renderHotbars(body, play.hotbars, press));
 
@@ -613,7 +798,9 @@ const mediumScreen = window.matchMedia("(min-width: 600px)");
 
 /** The shape this device chose, or `auto`. */
 function chosenShape() {
-  const chosen = stored(SHAPE_KEY);
+  // The wide shape was once kept by another name.
+  const kept = stored(SHAPE_KEY);
+  const chosen = kept === "workspace" ? "wide" : kept;
   return SHAPES.some(([id]) => id === chosen) ? chosen : "auto";
 }
 
@@ -625,18 +812,18 @@ function shape() {
   const chosen = chosenShape();
   if (!mediumScreen.matches) return "phone";
   if (chosen !== "auto") return chosen;
-  return wideScreen.matches ? "workspace" : "medium";
+  return wideScreen.matches ? "wide" : "medium";
 }
 
 function wide() {
-  return shape() === "workspace";
+  return shape() === "wide";
 }
 
 
 /**
  * The streams as the setting says: a chip for each with one, in order,
  * and the lines of those not in the story kept out of it; Hydra is asked
- * for the lines of the chips' and the workspace's.
+ * for the lines of the chips' and the wide layout's.
  */
 function restream() {
   const placed = streams(known);
@@ -646,12 +833,15 @@ function restream() {
   $("stream-style").textContent = out
     .map((id) => `#play #story [data-stream="${CSS.escape(id)}"] { display: none; }`)
     .join("\n");
+  // What the story shows changed: its prompts folded again to match.
+  phone.story.foldPrompts();
+  desktopStory.foldPrompts();
   if (!play) return;
   for (const { id } of chips) {
-    if (!play.streams.has(id)) play.streams.set(id, new Lines(500));
+    if (!play.streams.has(id)) play.streams.set(id, new Lines(play.streamLines));
   }
   for (const id of STREAMS) {
-    if (!play.streams.has(id)) play.streams.set(id, new Lines(500));
+    if (!play.streams.has(id)) play.streams.set(id, new Lines(play.streamLines));
   }
   send({ t: "streams", ids: [...new Set([...chips.map(({ id }) => id), ...STREAMS])] });
 }
@@ -698,7 +888,7 @@ function sync(kind, direction) {
     if (direction === "to") {
       const copy = read("highlights");
       if (typeof copy?.text !== "string") {
-        say("This phone has no copy of the highlights yet: copy from a computer first.");
+        say("This phone has no copy of the triggers yet: copy from a computer first.");
         return;
       }
       send({ t: "highlights_merge", text: copy.text });
@@ -732,9 +922,13 @@ function attached(message) {
   restream();
   $("name").textContent = message.name;
   $("desktop-name").textContent = `${message.name} · ${message.game}`;
-  workspace.setCharacter(`${message.game}:${message.name}`);
+  // The same character again (the connection came back): its layout is
+  // synchronized with Hydra again, a save that failed meanwhile sent.
+  if (!wideLayout.setCharacter(`${message.game}:${message.name}`)) wideLayout.resync();
   inventory.reopened();
   tasks.reopened();
+  trainer.reopened();
+  notes.reopened();
   showShape();
 }
 
@@ -747,7 +941,7 @@ function showShape() {
   $("play").hidden = desktop;
   document.body.classList.toggle("wide-play", desktop);
   if (desktop) {
-    workspace.render(play, null);
+    wideLayout.render(play, null);
     drawView();
   } else {
     phone.show(play, shape() === "medium");
@@ -763,7 +957,7 @@ function drawView() {
   if (wide()) {
     $("desktop-state").textContent = view.state;
     $("desktop-state").dataset.state = view.state === "Connected" ? "connected" : "";
-    workspace.render(play, ["view"]);
+    wideLayout.render(play, ["view"]);
     return;
   }
   phone.view();
@@ -896,6 +1090,10 @@ $("line").addEventListener("keydown", (event) => {
 });
 
 // ↻: the last line again; held, the lines before to pick from.
+$("alerts").addEventListener("click", () => {
+  for (const banner of alertsShown.banners) alertsGone.add(banner.key);
+  drawAlerts();
+});
 $("repeat").addEventListener("click", () => {
   const last = typed[typed.length - 1];
   if (last && !repeatHeld) send({ t: "send", line: last });
@@ -917,6 +1115,8 @@ walkTyped($("command-input"));
 function backToHub() {
   if (inventory.isOpen) inventory.close();
   if (tasks.isOpen) tasks.close();
+  if (trainer.isOpen) trainer.close();
+  if (notes.isOpen) notes.close();
   wanted = null;
   store(SHOWN_KEY, null);
   showHub();
@@ -947,6 +1147,12 @@ const buttons = new Buttons({
         break;
       case "tasks":
         tasks.open();
+        break;
+      case "trainer":
+        trainer.open();
+        break;
+      case "notes":
+        notes.open();
         break;
       case "settings":
         settings.open();
@@ -1073,6 +1279,12 @@ $("desktop-inventory").addEventListener("click", () => inventory.open());
 const tasks = new TasksPanel(send, tapped);
 $("drawer-tasks").addEventListener("click", () => tasks.open());
 $("desktop-tasks").addEventListener("click", () => tasks.open());
+const trainer = new TrainerPanel(send);
+$("drawer-trainer").addEventListener("click", () => trainer.open());
+$("desktop-trainer").addEventListener("click", () => trainer.open());
+const notes = new NotesPanel(send, tapped);
+$("drawer-notes").addEventListener("click", () => notes.open());
+$("desktop-notes").addEventListener("click", () => notes.open());
 $("view-open").addEventListener("click", () => settings.open());
 $("desktop-view").addEventListener("click", () => settings.open());
 wearTextSize();
@@ -1090,7 +1302,7 @@ $("sheet").addEventListener("click", (event) => {
 });
 $("sheet-close").addEventListener("click", closeMenu);
 
-window.addEventListener("pagehide", () => workspace.flush());
+window.addEventListener("pagehide", () => wideLayout.flush());
 
 // iOS does not shrink the page for the keyboard: it slides what is shown
 // over the page instead. The page follows what is shown (`--vvh`, and the

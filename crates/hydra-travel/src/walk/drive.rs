@@ -1,7 +1,7 @@
 //! The thin `async` layer round [`Trip`]: what has the socket and the
 //! clock. It joins the session (`SessionHandle::join`), keeps its own
 //! [`GameState`] by folding the frames that follow, says where the character
-//! is, sends what the trip says to send, does its [`Deed`]s ([`deeds`]), and
+//! is, sends what the trip says to send, does its [`Deed`]s (`deeds`), and
 //! stops when told.
 //!
 //! # When it stops

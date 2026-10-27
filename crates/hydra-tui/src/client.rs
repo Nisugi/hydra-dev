@@ -1,4 +1,4 @@
-//! The terminal's side of `hydra tui`: the terminal made raw and given to
+//! The terminal's side of `hydra-tui`: the terminal made raw and given to
 //! Hydra, which draws on it.
 //!
 //! Each key, paste, mouse event and resize goes to Hydra as it happens;

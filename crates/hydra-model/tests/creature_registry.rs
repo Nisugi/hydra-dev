@@ -60,7 +60,7 @@ fn a_refresh_that_omits_a_creature_drops_it_from_the_roster_but_not_the_registry
 }
 
 #[test]
-fn a_tags_snapshot_clears_absent_known_flags_but_leaves_message_statuses() {
+fn a_tags_snapshot_clears_every_status_it_carries_that_it_leaves_out() {
     let mut state = GameState::default();
     let mut parser = Parser::new();
     feed(&mut state, &mut parser, OBJS_TWO);
@@ -76,7 +76,9 @@ fn a_tags_snapshot_clears_absent_known_flags_but_leaves_message_statuses() {
             .get(2_418_562)
             .is_some_and(|c| c.has_status(StatusName::Blind, None))
     );
-    // the next tag says only hostile: stunned/prone/... are gone, blind stays
+    // The next tag says only hostile: stunned, prone and blind are gone
+    // alike. The tag carries blind, so a tag without it clears it; only a
+    // status the tag cannot carry outlives one.
     feed(
         &mut state,
         &mut parser,
@@ -85,7 +87,7 @@ fn a_tags_snapshot_clears_absent_known_flags_but_leaves_message_statuses() {
     let servant = state.creatures().get(2_418_562).expect("servant");
     assert!(!servant.has_status(StatusName::Stunned, None));
     assert!(!servant.has_status(StatusName::Prone, None));
-    assert!(servant.has_status(StatusName::Blind, None));
+    assert!(!servant.has_status(StatusName::Blind, None));
     assert!(servant.flag(Classification::Hostile));
 }
 

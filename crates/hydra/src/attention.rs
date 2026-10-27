@@ -252,6 +252,7 @@ mod tests {
                 sound: Some(sound.to_owned()),
                 volume: None,
                 notify: None,
+                push: None,
                 speak: None,
                 rumble: None,
             },

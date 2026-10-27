@@ -192,6 +192,7 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
                 sound: Some("ding.wav".to_owned()),
                 alert: Some(Say::Line(true)),
                 notify: Some(Say::Words("look!".to_owned())),
+                push: Some(Say::Line(true)),
                 ..rule("erratically")
             },
         ),
@@ -225,8 +226,10 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
             volume: None,
             alert: Some("The kobold is moving too erratically for that.".to_owned()),
             notify: Some("look!".to_owned()),
+            push: Some("The kobold is moving too erratically for that.".to_owned()),
             speak: None,
             rumble: None,
+            picture: None,
             cooldown: Duration::from_secs(3),
             timer: None,
             flag: None,
@@ -475,6 +478,26 @@ fn a_rumble_alone_calls() {
     assert_eq!(rumbles, [Some("knock")]);
 }
 
+/// A highlight that only speaks calls for its words.
+#[test]
+fn a_speak_alone_calls() {
+    let rules = file(vec![(
+        "stunned",
+        Rule {
+            speak: Some(Say::Words("Stunned".to_owned())),
+            ..rule("You are stunned")
+        },
+    )]);
+    let (matcher, _) = Matcher::new(&rules, "GS3:Ashryn");
+    let response = matcher.respond(&[StyledRun::plain("You are stunned for 3 rounds!")]);
+    let spoken: Vec<Option<&str>> = response
+        .fired
+        .iter()
+        .map(|fired| fired.speak.as_deref())
+        .collect();
+    assert_eq!(spoken, [Some("Stunned")]);
+}
+
 /// A highlight with `when` acts only where it holds; with no world, never.
 #[test]
 fn when_gates_a_highlight() {
@@ -618,37 +641,25 @@ fn a_substitute_writes_the_words_found() {
     assert_eq!(response.runs[0].color.as_deref(), Some("#ff0000"));
 }
 
-/// A redirect names its stream, the first highlight's that says; with
-/// copy, the line stays too.
+/// A redirect left on a highlight does nothing to the line: the stream
+/// rules move lines, and the highlight's is made one of theirs as the file
+/// is read.
 #[test]
-fn a_redirect_names_its_stream() {
-    let rules = file(vec![
-        (
-            "a loot",
-            Rule {
-                redirect: Some("loot".to_owned()),
-                copy: true,
-                ..rule("silver")
-            },
-        ),
-        (
-            "b also",
-            Rule {
-                redirect: Some("other".to_owned()),
-                ..rule("coins")
-            },
-        ),
-    ]);
+fn a_redirect_does_nothing_to_the_line() {
+    let rules = file(vec![(
+        "loot",
+        Rule {
+            redirect: Some("loot".to_owned()),
+            copy: true,
+            ..rule("silver")
+        },
+    )]);
     let (matcher, problems) = Matcher::new(&rules, "GS3:Ashryn");
     assert!(problems.is_empty(), "{problems:?}");
-    let response = matcher.respond(&[StyledRun::plain("You gather 50 silver coins.")]);
-    assert_eq!(response.redirect, Some(("loot".to_owned(), true)));
-    assert_eq!(
-        matcher
-            .respond(&[StyledRun::plain("Nothing here.")])
-            .redirect,
-        None
-    );
+    let line = [StyledRun::plain("You gather 50 silver coins.")];
+    let response = matcher.respond(&line);
+    assert_eq!(response.runs, line);
+    assert!(!response.squelched);
 }
 
 /// A flag or status with no name is refused; a condition alone may only
@@ -728,4 +739,262 @@ fn a_send_is_game_commands_alone() {
             "{approved:?}"
         );
     }
+}
+
+/// Words with `|` between them are several words, each trimmed, each
+/// standing alone when asked; a `|` and nothing else is refused.
+#[test]
+fn words_with_bars_between_are_several() {
+    let friends = Rule {
+        color: Some("#00ff00".to_owned()),
+        whole_word: true,
+        ..rule("Nisugi | Ashryn|Dicate ")
+    };
+    let matcher = matcher(vec![("friends", friends)]);
+    let response = matcher.respond(&[StyledRun::plain("Nisugi, Ashryn and Dicates wave.")]);
+    assert_eq!(
+        pieces(&response.runs),
+        [
+            piece("Nisugi", Some("#00ff00"), None),
+            piece(", ", None, None),
+            piece("Ashryn", Some("#00ff00"), None),
+            piece(" and Dicates wave.", None, None),
+        ]
+    );
+    let (_, problems) = Matcher::new(&file(vec![("bars", rule(" | "))]), "GS3:Ashryn");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+}
+
+/// A pattern that is only words, `\b` or nothing at their letters' edges,
+/// is read as its words; anything more is left a pattern.
+#[test]
+fn a_pattern_of_words_alone_is_read_as_its_words() {
+    let standing = |text: &str| Word::new(text, true);
+    let as_written = |text: &str| Word::new(text, false);
+    assert_eq!(
+        plain_words(r"\bNisugi\b|\bAshryn\b"),
+        Some(vec![standing("Nisugi"), standing("Ashryn")])
+    );
+    assert_eq!(
+        plain_words(r"\b(?:gigas skald|briar)\b"),
+        Some(vec![standing("gigas skald"), standing("briar")])
+    );
+    assert_eq!(
+        plain_words(r"Mr\. Ash|\[LNet\]"),
+        Some(vec![as_written("Mr. Ash"), as_written("[LNet]")])
+    );
+    for pattern in [
+        r"(Nisugi)",
+        r"^Nisugi",
+        r"\b\[LNet\]",
+        r"(?i)Nisugi",
+        r"Nisugi|",
+        r"\d+ points",
+        r"Nis\B",
+    ] {
+        assert_eq!(plain_words(pattern), None, "{pattern}");
+    }
+}
+
+/// Two highlights with one word both find it, and a word inside a longer
+/// one is found only where it stands alone, whichever is listed first.
+#[test]
+fn words_shared_or_inside_others_are_each_found() {
+    let coloured = |text: &str, color: &str, sound: &str| Rule {
+        color: Some(color.to_owned()),
+        sound: Some(sound.to_owned()),
+        whole_word: true,
+        ..rule(text)
+    };
+    let matcher = matcher(vec![
+        ("a rat", coloured("rat", "#ff0000", "rat.wav")),
+        ("b pirate", coloured("pirate", "#00ff00", "pirate.wav")),
+        ("c rat too", coloured("rat|cat", "#0000ff", "both.wav")),
+    ]);
+    let response = matcher.respond(&[StyledRun::plain("A pirate rat.")]);
+    assert_eq!(
+        pieces(&response.runs),
+        [
+            piece("A ", None, None),
+            piece("pirate", Some("#00ff00"), None),
+            piece(" ", None, None),
+            piece("rat", Some("#ff0000"), None),
+            piece(".", None, None),
+        ]
+    );
+    let sounds: Vec<_> = response
+        .fired
+        .iter()
+        .filter_map(|fired| fired.sound.as_deref())
+        .collect();
+    assert_eq!(sounds, ["rat.wav", "pirate.wav", "both.wav"]);
+}
+
+/// Words with letters past ASCII, capitals not counting, are found in any
+/// case as before: they keep a pattern of their own.
+#[test]
+fn words_past_ascii_are_found_in_any_case() {
+    let matcher = matcher(vec![(
+        "elf",
+        Rule {
+            color: Some("#00ff00".to_owned()),
+            ..rule("Éowyn|Ashryn")
+        },
+    )]);
+    let response = matcher.respond(&[StyledRun::plain("ÉOWYN and ashryn")]);
+    assert_eq!(
+        pieces(&response.runs),
+        [
+            piece("ÉOWYN", Some("#00ff00"), None),
+            piece(" and ", None, None),
+            piece("ashryn", Some("#00ff00"), None),
+        ]
+    );
+}
+
+/// The one search of plain words answers every line as a pattern for each
+/// highlight did: the same paint, hiding, calls and stream, over lines and
+/// highlights made to catch where the two could part -- words inside
+/// others, words sharing a start, words two highlights have, capitals,
+/// punctuation at a word's edge, a line coloured whole.
+#[test]
+fn the_one_search_answers_as_a_pattern_each_did() {
+    let lines = [
+        "You take aim and fire a faewood arrow at a grim gigas skald!",
+        "A grim gigas skald's aura absorbs some of the damage!",
+        "   ... and hit for 97 points of damage!",
+        "[LNet]-GSIV:Nisugi: \"rat pirates and pirate rats\"",
+        "Nisugi, Nis, NISUGI and nisugis wave.",
+        "The arrow sticks in a tattooed gigas berserker's right eye!",
+        "Ashryn just arrived.",
+        "Mr. Ash said, \"Ash, ash, ashes.\"",
+        "A kobold. A kobolds' den. kobold-kin.",
+        "ratpirate rat_pirate rat-pirate (rat) [pirate]",
+        "",
+        "skald skald skald",
+    ];
+    let rules = parting_highlights();
+    let (pooled, problems) = Matcher::new(&rules, "GS3:Ashryn");
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(pooled.compiled.pools.len(), 2, "words of both kinds pooled");
+    let (each, _) = Matcher::unpooled(&rules, "GS3:Ashryn");
+    assert!(each.compiled.pools.is_empty());
+    for line in lines {
+        let runs = [StyledRun::plain(line)];
+        assert_eq!(pooled.respond(&runs), each.respond(&runs), "{line}");
+    }
+}
+
+/// Highlights made to catch where the one search and a pattern for each
+/// could part: words inside others, words sharing a start, words two
+/// highlights have, capitals, a line coloured whole, patterns beside them.
+fn parting_highlights() -> HighlightFile {
+    let mut rules: Vec<(&str, Rule)> = Vec::new();
+    let mut add = |name: &'static str, rule: Rule| rules.push((name, rule));
+    let paint = |color: &str| Rule {
+        color: Some(color.to_owned()),
+        ..Rule::default()
+    };
+    add(
+        "a names",
+        Rule {
+            text: Some("Nis|Nisugi|Ashryn".to_owned()),
+            whole_word: true,
+            sound: Some("friend.wav".to_owned()),
+            ..paint("#ff0000")
+        },
+    );
+    add(
+        "b nis inside",
+        Rule {
+            text: Some("Nis".to_owned()),
+            ..paint("#00ff00")
+        },
+    );
+    add(
+        "c creatures",
+        Rule {
+            regex: Some(r"\bgigas skald\b|\bberserker\b|\bkobold\b".to_owned()),
+            ..paint("#0000ff")
+        },
+    );
+    add(
+        "d rats",
+        Rule {
+            text: Some("rat|pirate|rat pirates".to_owned()),
+            whole_word: true,
+            ..paint("#ffff00")
+        },
+    );
+    add(
+        "e capitals",
+        Rule {
+            text: Some("NISUGI|Ash".to_owned()),
+            case_sensitive: true,
+            whole_word: true,
+            notify: Some(Say::Line(true)),
+            ..paint("#ff00ff")
+        },
+    );
+    add(
+        "f channel",
+        Rule {
+            regex: Some(r"\[LNet\]".to_owned()),
+            line: true,
+            ..paint("#00ffff")
+        },
+    );
+    add(
+        "g damage",
+        Rule {
+            regex: Some(r"(\d+) points".to_owned()),
+            ..paint("#123456")
+        },
+    );
+    add(
+        "h arrow",
+        Rule {
+            regex: Some(r"\b(?:arrow|aim)\b".to_owned()),
+            squelch: true,
+            alert: Some(Say::Line(true)),
+            ..paint("#654321")
+        },
+    );
+    add(
+        "i skald again",
+        Rule {
+            text: Some("skald".to_owned()),
+            background: Some("#222222".to_owned()),
+            ..Rule::default()
+        },
+    );
+    file(rules)
+}
+
+/// What a trigger's pattern caught in a line, as the editor's Try it shows
+/// it: each group, one that caught nothing as none; words find but catch
+/// nothing; a line it does not find, nothing; a pattern that does not
+/// read, why.
+#[test]
+fn what_a_pattern_caught_is_told() {
+    let attacks = Rule {
+        regex: Some(r"(\w+) attacks (you)?".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        super::caught(&attacks, "A kobold attacks him"),
+        Ok(Some(vec![Some("kobold".to_owned()), None]))
+    );
+    let bob = Rule {
+        text: Some("Bob".to_owned()),
+        whole_word: true,
+        ..Rule::default()
+    };
+    assert_eq!(super::caught(&bob, "bob waves"), Ok(Some(Vec::new())));
+    assert_eq!(super::caught(&bob, "Bobby waves"), Ok(None));
+    let broken = Rule {
+        regex: Some("(".to_owned()),
+        ..Rule::default()
+    };
+    assert!(super::caught(&broken, "anything").is_err());
 }

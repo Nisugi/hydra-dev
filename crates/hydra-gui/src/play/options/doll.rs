@@ -40,17 +40,21 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf], now: Option<
         ),
         here: style != Style::Doll,
         from: None,
+        needs: None,
     }];
     rows.push(Row {
         key: "picture".to_owned(),
         label: "Picture".to_owned(),
-        help: "A picture of your own for the doll, from the dolls folder in Hydra's data \
-               folder; None draws a body. Calibrate it from the doll's right-click menu."
+        help: "A picture for the doll: your own from the dolls folder in Hydra's data \
+               folder, or a pack's; None draws a body. Calibrate it from the doll's \
+               right-click menu."
             .to_owned(),
         kind: overlay_choice(dolls),
         value: Value::Text(picture.clone().unwrap_or_default()),
         here: picture.is_some(),
         from: None,
+        // Only the Doll style draws a picture.
+        needs: (style != Style::Doll).then(|| "Set Style to Doll first.".to_owned()),
     });
     #[cfg(feature = "doll-infinite")]
     if style == Style::Infinite {
@@ -73,6 +77,7 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf], now: Option<
             value: Value::Text(backdrop_value(backdrop)),
             here: backdrop != Backdrop::Day,
             from: None,
+            needs: None,
         });
         rows.extend(lit);
         if backdrop == Backdrop::Colour {
@@ -85,6 +90,7 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf], now: Option<
                 value: Value::Text(colour.clone().unwrap_or_else(|| "#000000".to_owned())),
                 here: colour.is_some(),
                 from: None,
+                needs: None,
             });
         }
         rows.extend(status_rows(look));
@@ -178,6 +184,7 @@ fn status_rows(look: Option<&DollLook>) -> Vec<Row> {
                 here: !on.is_empty(),
                 value: Value::List(on),
                 from: None,
+                needs: None,
             }
         })
         .collect()
@@ -232,6 +239,7 @@ fn figure_rows(look: Option<&DollLook>) -> [Row; 2] {
             value: Value::Text(race.map(|race| race.name.clone()).unwrap_or_default()),
             here: chosen.is_some(),
             from: None,
+            needs: None,
         },
         Row {
             key: "figure".to_owned(),
@@ -248,6 +256,7 @@ fn figure_rows(look: Option<&DollLook>) -> [Row; 2] {
             value: Value::Text(shown.unwrap_or_default()),
             here: chosen.is_some(),
             from: None,
+            needs: None,
         },
     ]
 }
@@ -273,6 +282,7 @@ fn light_rows(look: Option<&DollLook>, backdrop: Backdrop, now: Option<u32>) -> 
         value: Value::Text(set.unwrap_or(own).to_string()),
         here: set.is_some(),
         from: None,
+        needs: None,
     };
     let mut rows = Vec::new();
     if backdrop != Backdrop::Day {
@@ -323,6 +333,7 @@ fn light_rows(look: Option<&DollLook>, backdrop: Backdrop, now: Option<u32>) -> 
             value: Value::Text(set.unwrap_or(own).to_string()),
             here: set.is_some(),
             from: None,
+            needs: None,
         });
     }
     rows

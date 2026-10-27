@@ -1,5 +1,5 @@
-//! The page's own tests, in Node (`assets/*.test.mjs`): the workspace's
-//! layout and the page's lines. Run when Node is on this computer, and said
+//! The page's own tests, in Node (`assets/*.test.mjs`): the wide layout
+//! and the page's lines. Run when Node is on this computer, and said
 //! to be skipped when it is not.
 
 #[test]

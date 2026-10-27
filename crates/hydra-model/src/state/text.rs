@@ -62,7 +62,7 @@ pub(crate) struct Pat(Option<Regex>);
 
 impl Pat {
     pub(crate) fn new(pattern: &str) -> Self {
-        Self(Regex::new(pattern).ok())
+        Self(crate::pattern::compile(pattern).ok())
     }
 
     pub(crate) fn is_match(&self, text: &str) -> bool {

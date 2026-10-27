@@ -32,12 +32,18 @@ pub struct Container {
     pub target: Option<String>,
     /// What is in it, in the game's order.
     pub items: Vec<RoomItem>,
+    /// When the game last sent it: declared, emptied or a line added, as
+    /// [`Inventory::changes`] counted then. A look in it, or a get or put,
+    /// changes it.
+    pub changed: u64,
 }
 
 /// Every container the session has been told of, by id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inventory {
     containers: BTreeMap<String, Container>,
+    /// Every change to any container, counted this session.
+    changes: u64,
 }
 
 impl Inventory {
@@ -53,6 +59,21 @@ impl Inventory {
         self.containers.is_empty()
     }
 
+    /// Every change the game has sent to any container this session, counted:
+    /// a container's [`Container::changed`] is this as it was then.
+    #[must_use]
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    /// The container `id`, made if new, marked changed now.
+    fn touch(&mut self, id: &str) -> &mut Container {
+        self.changes += 1;
+        let entry = self.containers.entry(id.to_owned()).or_default();
+        entry.changed = self.changes;
+        entry
+    }
+
     /// Every container, in id order.
     pub fn containers(&self) -> impl Iterator<Item = (&str, &Container)> {
         self.containers.iter().map(|(id, c)| (id.as_str(), c))
@@ -61,7 +82,7 @@ impl Inventory {
     /// `<container>`: declare it, keeping what is in it. The wire follows a
     /// declaration with `<clearContainer>` when it means to refill.
     fn declare(&mut self, id: &str, title: Option<&str>, target: Option<&str>) {
-        let entry = self.containers.entry(id.to_owned()).or_default();
+        let entry = self.touch(id);
         if let Some(title) = title {
             entry.title = Some(title.to_owned());
         }
@@ -72,7 +93,7 @@ impl Inventory {
 
     /// `<inv>`: one line of a container's listing.
     fn add_line(&mut self, id: &str, body: &Runs) {
-        let entry = self.containers.entry(id.to_owned()).or_default();
+        let entry = self.touch(id);
         for (index, run) in body.runs.iter().enumerate() {
             let Some(link) = run.link.as_ref() else {
                 continue;
@@ -121,8 +142,8 @@ impl super::GameState {
             // Emptied, still declared: a window that lost its title while
             // the wire refills it would flicker.
             Frame::ClearContainer { id } => {
-                if let Some(container) = self.inventory.containers.get_mut(id) {
-                    container.items.clear();
+                if self.inventory.containers.contains_key(id) {
+                    self.inventory.touch(id).items.clear();
                 }
             }
             Frame::DeleteContainer { id } => {

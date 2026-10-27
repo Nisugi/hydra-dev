@@ -10,6 +10,8 @@ hydra-net = { path = "../hydra-net" }
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-model = { path = "../hydra-model" }
 hydra-session = { path = "../hydra-session" }
+# The lookout, written as Hydra stops.
+hydra-lookout = { path = "../hydra-lookout" }
 hydra-gui = { path = "../hydra-gui" }
 # The terminal's screen, drawn here for each that attaches (`hydra tui`).
 hydra-tui = { path = "../hydra-tui" }
@@ -29,10 +31,17 @@ hydra-survey = { path = "../hydra-survey" }
 hydra-map = { path = "../hydra-map" }
 # What each part of Hydra holds, counted in a build with `measure`.
 hydra-mem = { path = "../hydra-mem" }
+# Hydra updating itself: a newer release found, fetched, checked and put in
+# place.
+hydra-update = { path = "../hydra-update" }
+# Recordings read back into the ledger: `hydra import`.
+hydra-import = { path = "../hydra-import" }
 tokio-util = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "signal", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The wall clock on the start-up log's first line.
+jiff = "0.2.37"
 # Passwords: the OS keyring first (service "hydra", keyed by lowercase account),
 # then HYDRA_PASSWORD_<ACCOUNT>, then a prompt.
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "vendored"] }
@@ -60,6 +69,13 @@ tao = { version = "0.37", default-features = false }
 # The sign-in entry, in the user's Run key: the version of the registry crate
 # whose windows-rs support crates are already in the lock file.
 windows-registry = "0.6"
+# The terminal Hydra was started from, attached in `main`: the one Win32
+# call of the binary's own.
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+# hydra.exe's icon, built into it on Windows (`build.rs`).
+[build-dependencies]
+embed-resource = "3"
 
 [features]
 default = ["speech"]
@@ -70,6 +86,10 @@ speech = ["dep:tts"]
 # what each part holds on the memory line: `cargo run --release -p hydra
 # --features measure -- serve`. Off in every other build.
 measure = ["hydra-mem/measure"]
+# The room survey offered: its Menu entry, its window and `.survey`, for
+# working on Hydra: `cargo build --release -p hydra --features survey`. Off
+# in a release.
+survey = ["hydra-gui/survey", "hydra-table/survey"]
 
 [lints]
 workspace = true

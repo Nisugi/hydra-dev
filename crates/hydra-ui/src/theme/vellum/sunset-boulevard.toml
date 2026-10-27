@@ -1,0 +1,34 @@
+# Vellum's "sunset-boulevard" theme, as Hydra wears it.
+name = "Sunset Boulevard"
+
+[recipe]
+seed = "#ff6f00"
+background = "#2d1b2e"
+scheme = "split"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#2d1b2e"
+surface = "#3a2440"
+raised = "#2d1b2e"
+inset = "#3a2440"
+line = "#8e24aa"
+line_strong = "#8e24aa"
+text = "#fff3e0"
+muted = "#ffccbc"
+selection = "#8e24aa"
+tab = "#ffab91"
+tab_shown = "#fff3e0"
+accent = "#ff6f00"
+link = "#ff9100"
+hydra = "#ff6f00"
+warning = "#ffd54f"
+wrong = "#f06292"
+speech = "#ffcc80"
+whisper = "#ffccbc"
+thought = "#f06292"
+command = "#fff3e0"
+unhurt = "#000000"

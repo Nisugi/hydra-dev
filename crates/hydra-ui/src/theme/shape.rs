@@ -76,6 +76,49 @@ impl Buttons {
     }
 }
 
+/// How a cell's tabs are drawn, so each reads as a tab to press: the shown
+/// tab always marked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabStyle {
+    /// Only their words, the shown one on the selection's ground.
+    Plain,
+    /// Their words, a line between each two.
+    Separated,
+    /// An edge round each, the shown one filled.
+    #[default]
+    Boxed,
+    /// Each on the tab ground, the shown one on its own.
+    Filled,
+}
+
+impl TabStyle {
+    /// Every style, in order.
+    pub const ALL: [TabStyle; 4] = [
+        TabStyle::Plain,
+        TabStyle::Separated,
+        TabStyle::Boxed,
+        TabStyle::Filled,
+    ];
+
+    /// Its name, as a theme file writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            TabStyle::Plain => "plain",
+            TabStyle::Separated => "separated",
+            TabStyle::Boxed => "boxed",
+            TabStyle::Filled => "filled",
+        }
+    }
+
+    /// The style called `name`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<TabStyle> {
+        TabStyle::ALL.into_iter().find(|style| style.name() == name)
+    }
+}
+
 /// Where a window's title sits in its title bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -136,6 +179,9 @@ pub struct Shape {
     pub corners: Corners,
     /// An edge's width, in points.
     pub stroke: f32,
+    /// The room inside a window's edge, round its title and what it holds,
+    /// in points; egui's is 6. A window wearing a frame keeps the frame's.
+    pub window_margin: u8,
     /// How roomy the controls are.
     pub density: Density,
     /// The scrollbar's width, in points.
@@ -156,6 +202,11 @@ pub struct Shape {
     pub title_align: TitleAlign,
     /// How a button is drawn at rest.
     pub buttons: Buttons,
+    /// How a cell's tabs are drawn, unless the cell says.
+    pub tabs: TabStyle,
+    /// How thick the frame round a window is drawn, in points, when the
+    /// theme wears one (`crate::frame`).
+    pub frame_thickness: f32,
 }
 
 impl Default for Shape {
@@ -163,6 +214,7 @@ impl Default for Shape {
         Self {
             corners: Corners::default(),
             stroke: 1.0,
+            window_margin: 6,
             density: Density::Normal,
             scrollbar: 6.0,
             shadows: true,
@@ -172,6 +224,8 @@ impl Default for Shape {
             title_height: 0.0,
             title_align: TitleAlign::Center,
             buttons: Buttons::Filled,
+            tabs: TabStyle::Boxed,
+            frame_thickness: 16.0,
         }
     }
 }
@@ -212,6 +266,9 @@ pub struct ShapeFile {
     /// The edge width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke: Option<f32>,
+    /// The room inside a window's edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_margin: Option<u8>,
     /// The density, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub density: Option<Density>,
@@ -239,6 +296,12 @@ pub struct ShapeFile {
     /// The button style, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buttons: Option<Buttons>,
+    /// The tab style, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<TabStyle>,
+    /// The frame's thickness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_thickness: Option<f32>,
 }
 
 impl ShapeFile {
@@ -262,6 +325,8 @@ impl ShapeFile {
                 panes: corner(mine.panes, theirs.panes),
             },
             stroke: differs(shape.stroke, base.stroke),
+            window_margin: (shape.window_margin != base.window_margin)
+                .then_some(shape.window_margin),
             density: (shape.density != base.density).then_some(shape.density),
             scrollbar: differs(shape.scrollbar, base.scrollbar),
             shadows: (shape.shadows != base.shadows).then_some(shape.shadows),
@@ -271,6 +336,8 @@ impl ShapeFile {
             title_height: differs(shape.title_height, base.title_height),
             title_align: (shape.title_align != base.title_align).then_some(shape.title_align),
             buttons: (shape.buttons != base.buttons).then_some(shape.buttons),
+            tabs: (shape.tabs != base.tabs).then_some(shape.tabs),
+            frame_thickness: differs(shape.frame_thickness, base.frame_thickness),
         }
     }
 
@@ -288,6 +355,7 @@ impl ShapeFile {
                 panes: corner(corners.panes, shape.corners.panes),
             },
             stroke: self.stroke.unwrap_or(shape.stroke).clamp(0.0, 8.0),
+            window_margin: self.window_margin.unwrap_or(shape.window_margin).min(32),
             density: self.density.unwrap_or(shape.density),
             scrollbar: self.scrollbar.unwrap_or(shape.scrollbar).clamp(2.0, 32.0),
             shadows: self.shadows.unwrap_or(shape.shadows),
@@ -306,6 +374,11 @@ impl ShapeFile {
                 .clamp(0.0, 64.0),
             title_align: self.title_align.unwrap_or(shape.title_align),
             buttons: self.buttons.unwrap_or(shape.buttons),
+            tabs: self.tabs.unwrap_or(shape.tabs),
+            frame_thickness: self
+                .frame_thickness
+                .unwrap_or(shape.frame_thickness)
+                .clamp(crate::frame::LEAST_THICKNESS, crate::frame::MOST_THICKNESS),
         }
     }
 }
@@ -317,10 +390,12 @@ mod tests {
     #[test]
     fn a_file_sets_what_it_says_and_keeps_the_rest_within_bounds() {
         let file: ShapeFile = toml::from_str(
-            "density = \"roomy\"\nscrollbar = 1\nbuttons = \"outlined\"\ntitle_align = \"left\"\npane_gap = 99\n[corners]\nbars = 0\nwindows = 40\n",
+            "density = \"roomy\"\nscrollbar = 1\nbuttons = \"outlined\"\ntitle_align = \"left\"\npane_gap = 99\nwindow_margin = 40\n[corners]\nbars = 0\nwindows = 40\n",
         )
         .expect("reads");
         let shape = file.over(Shape::default());
+        assert_eq!(shape.window_margin, 32, "at most");
+        assert_eq!(Shape::default().window_margin, 6, "egui's");
         assert_eq!(shape.corners.bars, 0);
         assert_eq!(shape.corners.windows, 32, "at most");
         assert_eq!(shape.corners.controls, 2, "the base's");
@@ -337,14 +412,34 @@ mod tests {
         assert!(ShapeFile::default().is_empty());
     }
 
+    /// A theme's tabs are boxed unless its file says another style, and a
+    /// style chosen is written by its name.
+    #[test]
+    fn tabs_are_boxed_unless_the_file_says() {
+        assert_eq!(Shape::default().tabs, TabStyle::Boxed);
+        let file: ShapeFile = toml::from_str("tabs = \"separated\"\n").expect("reads");
+        assert_eq!(file.over(Shape::default()).tabs, TabStyle::Separated);
+        assert!(toml::from_str::<ShapeFile>("tabs = \"round\"\n").is_err());
+        let shape = Shape {
+            tabs: TabStyle::Filled,
+            ..Shape::default()
+        };
+        let written = ShapeFile::differing(&shape, &Shape::default());
+        assert_eq!(written.tabs, Some(TabStyle::Filled));
+        assert_eq!(TabStyle::named("filled"), Some(TabStyle::Filled));
+        assert_eq!(TabStyle::named("round"), None);
+    }
+
     #[test]
     fn only_what_differs_is_written_and_reads_back() {
         let base = Shape::default();
         let mut shape = base;
         shape.corners.panes = 0;
         shape.bar_thickness = 14.0;
+        shape.window_margin = 0;
         let file = ShapeFile::differing(&shape, &base);
         assert_eq!(file.corners.panes, Some(0));
+        assert_eq!(file.window_margin, Some(0));
         assert_eq!(file.corners.controls, None);
         assert_eq!(file.bar_thickness, Some(14.0));
         assert_eq!(file.stroke, None);

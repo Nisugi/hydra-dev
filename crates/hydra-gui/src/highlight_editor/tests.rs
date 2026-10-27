@@ -31,6 +31,16 @@ fn bob() -> Rule {
 #[test]
 fn the_form_holds_every_part_of_a_highlight() {
     assert_eq!(Draft::of("Bob", &bob()).rule(), bob());
+    let pictured = Rule {
+        text: Some("pumpkin".to_owned()),
+        picture: Some("ebon/pumpkin.png".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("pumpkin", &pictured).rule(),
+        pictured,
+        "its picture"
+    );
     let pattern = Rule {
         regex: Some(r"^\[LNet\]".to_owned()),
         line: true,
@@ -59,8 +69,6 @@ fn the_form_holds_every_part_of_a_highlight() {
             condition: Box::new(hydra_ui::condition::Condition::RtActive),
         }),
         substitute: Some("[$1 attacks]".to_owned()),
-        redirect: Some("combat".to_owned()),
-        copy: true,
         flag: Some(Mark::Full {
             name: "fighting".to_owned(),
             seconds: Some(30),
@@ -86,12 +94,97 @@ fn the_form_holds_every_part_of_a_highlight() {
     assert_eq!(Draft::of("alone", &alone).rule(), alone);
 }
 
+/// The sentence under a trigger's name says what it does: what it looks
+/// for and on whom, each thing it does in the form's order, and what its
+/// cooldown holds back; a form with nothing to look for says what it needs.
+#[test]
+fn the_sentence_says_what_a_trigger_does() {
+    assert_eq!(
+        Draft::of("Bob", &bob()).sentence(),
+        "When the game says \"Bob\" (whole words, capitals as written), on Ashryn or \
+         GS3:Dicate: colours the words, plays ding.wav, shows the line in a banner and sends \
+         the notification \"Bob is here\". Its sound, banner and notification come at most \
+         once every 10 s."
+    );
+    let answer = Rule {
+        regex: Some(r"(\w+) attacks you".to_owned()),
+        when: Some(hydra_ui::condition::Condition::RtActive),
+        substitute: Some("[$1 attacks]".to_owned()),
+        flag: Some(Mark::Full {
+            name: "fighting".to_owned(),
+            seconds: Some(30),
+            clear: false,
+        }),
+        send: Some("target $1\rattack $1".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("answer", &answer).sentence(),
+        "When a line matches the pattern \"(\\w+) attacks you\", while its condition holds: \
+         writes \"[$1 attacks]\" in place of what it found, sets the flag fighting for 30 s \
+         and sends \"target $1\" and \"attack $1\". Its commands come at most once every 3 s."
+    );
+    let whisper = Rule {
+        text: Some("whispers to you".to_owned()),
+        push: Some(Say::Line(true)),
+        ..Rule::default()
+    };
+    assert!(
+        Draft::of("whisper", &whisper)
+            .sentence()
+            .ends_with("pushes the line to your phone. Its push comes at most once every 3 s."),
+        "{}",
+        Draft::of("whisper", &whisper).sentence()
+    );
+    let stun = Rule {
+        regex: Some(r"stunned(?: for (\d+) rounds)?".to_owned()),
+        timer: Some("stun".to_owned()),
+        seconds: Some(10),
+        caught: Some("$1".to_owned()),
+        times: Some(5),
+        down: Some("You shake off the stun".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("stun", &stun).sentence(),
+        "When a line matches the pattern \"stunned(?: for (\\d+) rounds)?\": starts the timer \
+         \"stun\" for $1 \u{d7} 5 s (10 s when the line says none), which \"You shake off the \
+         stun\" ends. Its timer comes at most once every 3 s."
+    );
+    let alone = Rule {
+        when: Some(hydra_ui::condition::Condition::RtActive),
+        flag: Some(Mark::Full {
+            name: "busy".to_owned(),
+            seconds: None,
+            clear: true,
+        }),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("alone", &alone).sentence(),
+        "Each time its condition comes to hold: clears the flag busy."
+    );
+    let names = Rule {
+        text: Some("Nisugi | Ashryn".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("names", &names).sentence(),
+        "When the game says \"Nisugi\" or \"Ashryn\": nothing yet."
+    );
+    assert!(
+        Draft::default()
+            .sentence()
+            .starts_with("It looks for nothing yet")
+    );
+}
+
 /// Draw `editor` over `file`, doing `then` to the harness after a first
 /// frame; what it asked.
 fn shown(editor: &mut Editor, file: &HighlightFile, then: &[&str]) -> Vec<Asked> {
     let asked = RefCell::new(Vec::new());
     let mut harness = Harness::builder()
-        .with_size((1000.0, 760.0))
+        .with_size((1000.0, 820.0))
         .build_ui(|ui| asked.borrow_mut().extend(editor.show(ui, file)));
     harness.run();
     for label in then {
@@ -158,6 +251,174 @@ fn a_new_highlight_is_saved_under_its_name() {
     assert_eq!(rule.text.as_deref(), Some("Nisugi"));
 }
 
+/// A new trigger opens Find it alone, every other section folded and
+/// saying it holds nothing; one chosen opens the sections it uses, each
+/// summed up in its header. Volume comes with a sound, the cooldown with
+/// something it holds back.
+#[test]
+fn the_sections_open_as_a_trigger_uses_them() {
+    let mut file = HighlightFile::default();
+    file.rules.insert("Bob".to_owned(), bob());
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 900.0))
+        .build_ui_state(
+            |ui, (editor, file): &mut (Editor, HighlightFile)| {
+                let _ = editor.show(ui, file);
+            },
+            (Editor::default(), file),
+        );
+    harness.run();
+    assert!(harness.query_by_label("Look for").is_some(), "Find it open");
+    for folded in ["Show it nothing", "Tell me nothing", "Do something nothing"] {
+        assert!(harness.query_by_label(folded).is_some(), "{folded}");
+    }
+    for unseen in ["Colour", "Sound", "Send", "Volume", "Cooldown"] {
+        assert!(harness.query_by_label(unseen).is_none(), "{unseen}");
+    }
+    let editor = &mut harness.state_mut().0;
+    editor.chosen = Some("Bob".to_owned());
+    editor.draft = Draft::of("Bob", &bob());
+    harness.run();
+    for header in [
+        "Find it words Bob \u{b7} capitals count \u{b7} whole words \u{b7} for Ashryn, GS3:Dicate",
+        "Show it Bob coloured",
+        "Tell me ding.wav \u{b7} banner \u{b7} notification",
+        "Do something nothing",
+    ] {
+        assert!(harness.query_by_label(header).is_some(), "{header}");
+    }
+    for shown in ["Colour", "Sound", "Volume", "Cooldown"] {
+        assert!(harness.query_by_label(shown).is_some(), "{shown}");
+    }
+    assert!(
+        harness.query_by_label("Send").is_none(),
+        "Do something folded"
+    );
+}
+
+/// Try it, under the pattern: what the pattern caught, `$1` first, and a
+/// line it does not find said so, as the line is typed.
+#[test]
+fn try_it_says_what_the_pattern_caught() {
+    let attacks = Rule {
+        regex: Some(r"(\w+) attacks you".to_owned()),
+        ..Rule::default()
+    };
+    let mut editor = Editor {
+        draft: Draft::of("answer", &attacks),
+        ..Editor::default()
+    };
+    editor.draft.test = "A kobold attacks you!".to_owned();
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 760.0))
+        .build_ui_state(
+            |ui, (editor, file): &mut (Editor, HighlightFile)| {
+                let _ = editor.show(ui, file);
+            },
+            (editor, HighlightFile::default()),
+        );
+    harness.run();
+    assert!(harness.query_by_label("Caught: $1 \"kobold\"").is_some());
+    harness.state_mut().0.draft.test = "A kobold waves.".to_owned();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("It does not match this line.")
+            .is_some()
+    );
+    assert!(harness.query_by_label_contains("Caught").is_none());
+}
+
+/// New asks what kind of trigger: each kind listed with what it is for;
+/// one chosen starts a new trigger ready for it, its own section open even
+/// before it holds anything, and the sections of the last new trigger not
+/// carried over.
+#[test]
+fn new_asks_what_kind() {
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 900.0))
+        .build_ui_state(
+            |ui, (editor, file): &mut (Editor, HighlightFile)| {
+                let _ = editor.show(ui, file);
+            },
+            (Editor::default(), HighlightFile::default()),
+        );
+    harness.run();
+    let new = |harness: &mut Harness<'_, (Editor, HighlightFile)>, kind: &str| {
+        harness.get_by_label("New").click();
+        harness.run();
+        harness.get_by_label(kind).click();
+        harness.run();
+    };
+    harness.get_by_label("New").click();
+    harness.run();
+    for kind in super::Kind::ALL {
+        assert!(
+            harness.query_by_label(kind.name()).is_some(),
+            "{}",
+            kind.name()
+        );
+        assert!(
+            harness.query_by_label(kind.about()).is_some(),
+            "{}",
+            kind.about()
+        );
+    }
+    harness.get_by_label("Send a command").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Send").is_some(),
+        "Do something open"
+    );
+    assert!(harness.query_by_label("Colour").is_none(), "Show it folded");
+    new(&mut harness, "Alert me");
+    assert!(harness.query_by_label("Tell me banner").is_some());
+    assert!(harness.query_by_label("Banner").is_some(), "Tell me open");
+    assert!(
+        harness.query_by_label("Send").is_none(),
+        "Do something folded again"
+    );
+    new(&mut harness, "Watch my character");
+    assert!(
+        harness
+            .query_by_label(
+                "Each time its condition comes to hold: shows \"Health is low\" in a banner. \
+                 Its banner comes at most once every 3 s."
+            )
+            .is_some()
+    );
+    assert!(
+        harness.query_by_label("Every one of").is_none(),
+        "one condition"
+    );
+    assert!(harness.query_by_label_contains("is under").is_none());
+    new(&mut harness, "Colour words");
+    let draft = &harness.state().0.draft;
+    assert!(draft.rule().color.is_some(), "a colour on");
+    assert!(harness.query_by_label("Colour").is_some(), "Show it open");
+    assert!(
+        harness.query_by_label("Banner").is_none(),
+        "Tell me folded again"
+    );
+}
+
+/// New's list of kinds, open over the editor.
+#[test]
+fn new_as_drawn() {
+    let mut file = HighlightFile::default();
+    file.rules.insert("Bob".to_owned(), bob());
+    let mut editor = Editor::default();
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 500.0))
+        .build_ui(|ui| {
+            let _ = editor.show(ui, &file);
+        });
+    harness.run();
+    harness.get_by_label("New").click();
+    harness.run();
+    crate::fixture::picture(&mut harness, "highlight_new");
+}
+
 #[test]
 fn the_editor_as_drawn() {
     let mut file = HighlightFile::default();
@@ -180,7 +441,7 @@ fn the_editor_as_drawn() {
     editor.draft = Draft::of("Bob", &bob());
     editor.draft.test = "[LNet]-GSIV:Bob: \"hello\"".to_owned();
     let mut harness = Harness::builder()
-        .with_size((1000.0, 760.0))
+        .with_size((1000.0, 860.0))
         .build_ui(|ui| {
             let _ = editor.show(ui, &file);
         });
@@ -231,7 +492,7 @@ fn a_trigger_as_drawn() {
     };
     editor.draft.test = "A kobold attacks you!".to_owned();
     let mut harness = Harness::builder()
-        .with_size((1000.0, 900.0))
+        .with_size((1000.0, 980.0))
         .build_ui(|ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let _ = editor.show(ui, &file);

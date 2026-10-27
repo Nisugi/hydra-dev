@@ -19,6 +19,10 @@ use crate::widget::LINE;
 /// How near the bottom edge a cell's bottom must be to keep to it.
 const TOUCHING: f32 = 0.5;
 
+/// The least a tab that shares the strip is given, when the widths given
+/// the others leave it less: every tab is then narrowed alike.
+const SHARING: f32 = 40.0;
+
 /// The smallest a cell becomes, when its window shrinks or it is resized.
 pub(crate) const SMALLEST: Vec2 = Vec2::new(20.0, LINE);
 
@@ -84,6 +88,8 @@ impl CustomGeometry for Custom {
                 tabs,
                 showing,
                 bar: Bar::default(),
+                look: None,
+                tab_height: None,
             }],
         }
     }
@@ -116,6 +122,8 @@ impl CustomGeometry for Custom {
             tabs,
             showing,
             bar: Bar::default(),
+            look: None,
+            tab_height: None,
         });
     }
 
@@ -243,16 +251,22 @@ pub(crate) fn stacks_at(rect: Rect, at: Pos2) -> bool {
         .contains(at)
 }
 
-/// A cell drawn at `at` holding `tabs` widgets: a rect for each tab, when
-/// it is a tab stack, in a strip along the side `bar` says -- one line
-/// tall across the top or bottom, the tabs side by side; or down the left
-/// or right, the tabs one under another, each a line tall -- and the rest,
+/// A cell drawn at `at` holding a tab of each of `widths`: a rect for each
+/// tab, when it is a tab stack, in a strip along the side `bar` says -- one
+/// line tall across the top or bottom, the tabs side by side, each as wide
+/// as its width or sharing what is left ([`across`]); or down the left or
+/// right, the tabs one under another, each a line tall -- and the rest,
 /// which the widget shown fills.
-pub(crate) fn tabs_and_body(at: Rect, tabs: usize, height: f32, bar: Bar) -> (Vec<Rect>, Rect) {
+pub(crate) fn tabs_and_body(
+    at: Rect,
+    widths: &[Option<f32>],
+    height: f32,
+    bar: Bar,
+) -> (Vec<Rect>, Rect) {
+    let tabs = widths.len();
     if tabs < 2 {
         return (Vec::new(), at);
     }
-    let count = f32::from(u16::try_from(tabs).unwrap_or(u16::MAX));
     let (strip, body) = match bar {
         Bar::Top => at.split_top_bottom_at_y(at.min.y + height),
         Bar::Bottom => {
@@ -275,15 +289,38 @@ pub(crate) fn tabs_and_body(at: Rect, tabs: usize, height: f32, bar: Bar) -> (Ve
             .filter(|tab| tab.max.y <= strip.max.y + 0.5)
             .collect()
     } else {
-        let width = strip.width() / count;
-        (0..tabs)
-            .map(|n| {
-                let x = strip.min.x + width * f32::from(u16::try_from(n).unwrap_or(u16::MAX));
-                Rect::from_min_size(pos2(x, strip.min.y), Vec2::new(width, height))
-            })
-            .collect()
+        across(strip, widths, height)
     };
     (rects, body)
+}
+
+/// Tabs side by side along `strip`, `height` tall: each given a width
+/// takes it, and those given none share what is left alike. Where that
+/// would leave a sharing tab less than [`SHARING`], every tab is narrowed
+/// alike to fit, a sharing one as if [`SHARING`] wide.
+fn across(strip: Rect, widths: &[Option<f32>], height: f32) -> Vec<Rect> {
+    let given: f32 = widths.iter().flatten().sum();
+    let sharing = widths.iter().filter(|width| width.is_none()).count();
+    let sharing = f32::from(u16::try_from(sharing).unwrap_or(u16::MAX));
+    let room = strip.width();
+    let (narrowed, share) = if given + sharing * SHARING > room {
+        let wanted = given + sharing * SHARING;
+        (room / wanted, SHARING * room / wanted)
+    } else if sharing > 0.0 {
+        (1.0, (room - given) / sharing)
+    } else {
+        (1.0, 0.0)
+    };
+    let mut x = strip.min.x;
+    widths
+        .iter()
+        .map(|width| {
+            let wide = width.map_or(share, |width| width * narrowed);
+            let tab = Rect::from_min_size(pos2(x, strip.min.y), Vec2::new(wide, height));
+            x += wide;
+            tab
+        })
+        .collect()
 }
 /// Every widget placed in a layout, and its tabs turned.
 impl Layout {
@@ -355,9 +392,9 @@ impl Layout {
         to.is_some_and(|to| cell.move_tab(at, to))
     }
 
-    /// Which side the strip of the cell holding tab `placed` runs along;
-    /// `None` for a widget in no cell.
-    pub(crate) fn tab_bar(&self, placed: u32) -> Option<Bar> {
+    /// The cell holding tab `placed`, in whichever custom window; `None`
+    /// for a widget in no cell.
+    fn cell_holding(&self, placed: u32) -> Option<&Cell> {
         self.holders
             .iter()
             .filter_map(|holder| match &holder.holds {
@@ -366,7 +403,52 @@ impl Layout {
             })
             .flat_map(|custom| custom.cells.iter())
             .find(|cell| cell.tabs.iter().any(|tab| tab.id == placed))
-            .map(|cell| cell.bar)
+    }
+
+    /// Which side the strip of the cell holding tab `placed` runs along;
+    /// `None` for a widget in no cell.
+    pub(crate) fn tab_bar(&self, placed: u32) -> Option<Bar> {
+        self.cell_holding(placed).map(|cell| cell.bar)
+    }
+
+    /// How the tabs of the cell holding tab `placed` are drawn, when the
+    /// cell says; `None` as the theme says, or for a widget in no cell.
+    pub(crate) fn tab_look(&self, placed: u32) -> Option<hydra_ui::theme::TabStyle> {
+        self.cell_holding(placed).and_then(|cell| cell.look)
+    }
+
+    /// How tall the tabs of the cell holding tab `placed` are, when the cell
+    /// says; `None` the theme's, or for a widget in no cell.
+    pub(crate) fn tab_height(&self, placed: u32) -> Option<u8> {
+        self.cell_holding(placed).and_then(|cell| cell.tab_height)
+    }
+
+    /// The tabs of the cell holding tab `placed` `height` tall, or the
+    /// theme's for none. Whether there was such a cell.
+    pub(crate) fn set_tab_height(&mut self, placed: u32, height: Option<u8>) -> bool {
+        match self.cell_of(placed) {
+            Some((cell, _)) => {
+                cell.tab_height = height;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The tabs of the cell holding tab `placed` drawn as `look`, or as the
+    /// theme says for none. Whether there was such a cell.
+    pub(crate) fn set_tab_look(
+        &mut self,
+        placed: u32,
+        look: Option<hydra_ui::theme::TabStyle>,
+    ) -> bool {
+        match self.cell_of(placed) {
+            Some((cell, _)) => {
+                cell.look = look;
+                true
+            }
+            None => false,
+        }
     }
 
     /// The strip of the cell holding tab `placed` along `bar`. Whether

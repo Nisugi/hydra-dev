@@ -79,6 +79,9 @@ pub(super) fn inventory(
             clicked = Some(Clicked::Command("inventory".to_owned()));
         }
         ui.weak(summary(snapshot));
+        if let Some(taken) = hydra_ui::inventory::taken(snapshot, state.game_time_now()) {
+            ui.weak(taken);
+        }
     });
     if !snapshot.is_known() {
         return clicked;

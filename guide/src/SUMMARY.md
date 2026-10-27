@@ -1,0 +1,39 @@
+# Summary
+
+[Hydra](index.md)
+[How Hydra works](how-it-works.md)
+
+# Getting started
+
+- [Install Hydra](start/install.md)
+- [Log a character in](start/login.md)
+- [The hub](start/hub.md)
+- [Start a team](start/teams.md)
+- [Hydra in the tray](start/tray.md)
+- [Run your own Lich](start/lich.md)
+- [Bring your setup from Wrayth or Vellum](start/bring-your-setup.md)
+
+# Guides
+
+- [Triggers](triggers/index.md)
+  - [Finding the line](triggers/finding.md)
+  - [What a trigger does](triggers/doing.md)
+  - [Examples](triggers/examples.md)
+- [Streams](streams.md)
+- [The lookout](lookout.md)
+- [Push to phone](push.md)
+- [Themes](themes/index.md)
+  - [Making the colours](themes/colours.md)
+  - [Pins](themes/pins.md)
+  - [Shape, frame and type](themes/shape.md)
+  - [Examples](themes/examples.md)
+- [Keybinds, macros and hotbars](macros/index.md)
+  - [Macros](macros/macros.md)
+  - [Keybinds and hotbars](macros/hotbars.md)
+- [Reports](reports.md)
+- [Login rewards and store Simucoins](rewards.md)
+
+# Reference
+
+- [For developers](reference/developers.md)
+- [HydraFE privacy policy](privacy.md)

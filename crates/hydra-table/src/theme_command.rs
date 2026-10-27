@@ -11,7 +11,8 @@
 //!   folder, named for the file unless said; a theme already there is never
 //!   written over.
 //!
-//! Hydra's own theme is chosen on the *Window* page; this does not reach it.
+//! Hydra's own theme is chosen on Hydra's *Hub* page; this does not reach
+//! it.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ const HELP: &[&str] = &[
     "theme mine <name> | off          this character's own theme, for its window",
     "theme accent <#rrggbb> | off     its own accent colour",
     "theme import <file> [as <name>]  a Wrayth settings file's or skin's colours as a theme",
-    "Hydra's own theme is chosen in Settings, on the Window page.",
+    "Hydra's own theme is chosen in Settings, on Hydra's Hub page.",
 ];
 
 /// What a line of `.theme` asks.
@@ -93,11 +94,11 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
         let table = matches!(asked, Ok(Asked::Help));
         let said = asked.and_then(|asked| run(&dir, &roster_name, asked));
         let notice = match said {
-            Ok(lines) if table => Notice::table(NoticeKind::Info, lines),
+            Ok(lines) if table => crate::commands::table_or_help(lines, HELP),
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, format!("Theme: {why}")),
         };
-        handle.say_unlogged(notice.answering());
+        handle.say(notice.answering());
         Some(Claimed::Done)
     })
 }

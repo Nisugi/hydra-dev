@@ -134,6 +134,7 @@ impl Layout {
         self.hotbars.remove(&id);
         self.minimaps.remove(&id);
         self.timers.remove(&id);
+        self.effects.remove(&id);
         self.faces.remove(&id);
         self.lines.remove(&id);
         self.dolls.remove(&id);
@@ -142,6 +143,9 @@ impl Layout {
         self.labels.remove(&id);
         self.tabs.remove(&id);
         self.rosters.remove(&id);
+        self.indicators.remove(&id);
+        self.customs.remove(&id);
+        self.compasses.remove(&id);
     }
 
     /// Window `holder` behind every other: first among the holders, which
@@ -354,6 +358,14 @@ impl Layout {
         self.placed()
             .into_iter()
             .any(|placed| placed.widget == Widget::Travel)
+    }
+
+    /// Whether a Notes widget is here, showing or a tab behind another: the
+    /// notes file is read once one is.
+    pub(crate) fn notes(&self) -> bool {
+        self.placed()
+            .into_iter()
+            .any(|placed| placed.widget == Widget::Notes)
     }
 
     /// Whether a minimap is here, showing or a tab behind another: the map

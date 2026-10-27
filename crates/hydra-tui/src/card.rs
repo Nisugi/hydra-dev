@@ -320,6 +320,24 @@ fn own(
             pieces.push(Piece::new(format!(" {said}"), colors.text(token)));
             line(buf, area, &pieces);
         }
+        CardPart::Character => {
+            let mut pieces = vec![Piece::new(
+                seat.name.clone(),
+                colors.text(Token::Accent).add_modifier(Modifier::BOLD),
+            )];
+            if let Some(nickname) = nickname.filter(|nickname| !nickname.is_empty()) {
+                pieces.push(Piece::new(format!(" ({nickname})"), colors.muted()));
+            }
+            line(buf, area, &pieces);
+        }
+        CardPart::Connection => {
+            let (said, token) = hydra_board::connection(lifecycle);
+            line(
+                buf,
+                area,
+                &[Piece::new(said.to_owned(), colors.text(token))],
+            );
+        }
         CardPart::Whereabouts => {
             let piece = if lifecycle == State::Closed {
                 // Why it closed: Hydra's last word on it, a refused login, say.
@@ -439,6 +457,8 @@ mod tests {
                 }],
                 showing: 0,
                 bar: Bar::Top,
+                look: None,
+                tab_height: None,
             }],
         };
         assert_eq!(size(&tiny), (NARROWEST, SHORTEST));
@@ -537,6 +557,8 @@ mod tests {
                 }],
                 showing: 0,
                 bar: Bar::Top,
+                look: None,
+                tab_height: None,
             }],
         };
         let area = Rect::new(0, 0, 39, 4);

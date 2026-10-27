@@ -53,7 +53,10 @@ fn a_file_theme_is_edited_as_it_is() {
     let mut themes = Themes::built_in();
     themes.add(
         Theme::parse(
-            "base = \"Light\"\n[pins]\nhealth = \"#112233\"\n[shape.corners]\nwindows = 9\n",
+            concat!(
+                "base = \"Light\"\n[pins]\nhealth = \"#112233\"\n[shape.corners]\nwindows = 9\n",
+                "[names.flare]\nacid = \"#00ff00\"\n",
+            ),
             "ember",
         )
         .expect("reads"),
@@ -70,6 +73,12 @@ fn a_file_theme_is_edited_as_it_is() {
     let draft = editor.draft(&themes);
     assert_eq!(draft.shape.corners.windows, Some(9));
     assert_eq!(draft.pins.len(), 1);
+    assert_eq!(
+        draft.names.get("flare:acid"),
+        Some(&Some([0x00, 0xff, 0x00]))
+    );
+    let outfit = editor.outfit(&themes).expect("worn");
+    assert_eq!(outfit.palette.named("flare:acid"), Some([0x00, 0xff, 0x00]));
 }
 
 #[test]
@@ -127,11 +136,44 @@ fn worn_while_editing_the_draft_is_sent_once_per_change() {
         "sent again for the change"
     );
     editor.wearing = false;
+    let mut harness = drawn_with(editor, themes);
+    crate::fixture::picture(&mut harness, "theme_editor");
+}
+
+/// `editor` drawn over `themes`, once.
+pub(crate) fn drawn_with(mut editor: Editor, themes: Themes) -> Harness<'static, ()> {
     let mut harness = Harness::builder()
         .with_size((1000.0, 700.0))
-        .build_ui(|ui| {
+        .build_ui(move |ui| {
             let _ = editor.show(ui, &themes, &super::Names::default());
         });
     harness.run();
-    crate::fixture::picture(&mut harness, "theme_editor");
+    harness
+}
+
+/// The editor open over its default draft, drawn once.
+pub(crate) fn drawn() -> Harness<'static, ()> {
+    let editor = Editor {
+        open: true,
+        ..Editor::default()
+    };
+    drawn_with(editor, Themes::built_in())
+}
+
+/// The draft set as the guide's pictures set it.
+impl Editor {
+    /// The draft's recipe: its seed, scheme and pins.
+    pub(crate) fn recipe_mut(&mut self) -> &mut hydra_ui::theme::Recipe {
+        &mut self.recipe
+    }
+
+    /// The draft's shape.
+    pub(crate) fn shape_mut(&mut self) -> &mut hydra_ui::theme::Shape {
+        &mut self.shape
+    }
+
+    /// The theme the draft is laid over; none, nothing.
+    pub(crate) fn set_base(&mut self, base: Option<&str>) {
+        self.base = base.map(str::to_owned);
+    }
 }

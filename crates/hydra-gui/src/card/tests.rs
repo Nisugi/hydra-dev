@@ -35,6 +35,36 @@ fn hydras_card_shows_the_character_and_its_buttons() {
     assert_eq!(harness.state(), &[HubAction::Ask(HubRequest::Remove(1))]);
 }
 
+/// The name and the connection each have a part of their own beside the
+/// part that shows both: each shows its own, and the connection follows
+/// the session's.
+#[test]
+fn the_name_and_the_connection_each_stand_alone() {
+    let alone = |widget| Custom::rows("Card", vec![vec![Placed { id: 1, widget }]], [200.0, 20.0]);
+    let (seat, _lines) = Seat::idle(1, "Ashryn");
+    let harness_of = |part| harness(Arc::clone(&seat), alone(Widget::Card(part)));
+    let named = harness_of(CardPart::Character);
+    assert!(named.query_by_label("Ashryn").is_some());
+    assert!(
+        named.query_by_label("Connected").is_none(),
+        "the name alone"
+    );
+    drop(named);
+    let connected = harness_of(CardPart::Connection);
+    assert!(connected.query_by_label("Connected").is_some());
+    assert!(
+        connected.query_by_label("Ashryn").is_none(),
+        "the connection alone"
+    );
+    drop(connected);
+    seat.end();
+    let closed = harness_of(CardPart::Connection);
+    assert!(
+        closed.query_by_label("Closed").is_some(),
+        "as the session is now"
+    );
+}
+
 /// Once it has closed, its buttons reconnect or remove it.
 #[test]
 fn a_closed_characters_card_reconnects_it() {
@@ -84,5 +114,45 @@ fn a_widget_added_goes_below_and_the_design_is_kept() {
     assert_eq!(ids.len(), unique.len(), "a new id");
     cards.save();
     assert_eq!(Cards::load(&data).design, cards.design);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A size the file gives that no card may have is held to what one may:
+/// a card the hub could not tile is never laid out; one that is not a
+/// size is Hydra's own card's.
+#[test]
+fn a_cards_size_from_its_file_is_held() {
+    let data = std::env::temp_dir().join(format!("hydra-cards-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("its folder");
+    let mut card = hydras();
+    card.keep(Vec2::new(-500.0, 84.0));
+    hydra_board::card::save(&mut crate::store::Later::default(), &data, &card);
+    crate::store::flush();
+    assert_eq!(
+        Cards::load(&data).design.inside(),
+        Vec2::new(SMALLEST.x, 84.0)
+    );
+    assert_eq!(held(Vec2::new(f32::INFINITY, 84.0)), hydras().inside());
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A cards file that does not read is kept beside as `.unread` when the
+/// next save lands, never written over by Hydra's own card.
+#[test]
+fn a_cards_file_that_does_not_read_is_kept_aside() {
+    let data = std::env::temp_dir().join(format!("hydra-cards-unread-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("its folder");
+    std::fs::write(data.join(hydra_board::card::FILE), "not json").expect("broken");
+    let mut cards = Cards::load(&data);
+    assert_eq!(cards.design, hydras(), "read as Hydra's own");
+    cards.save();
+    crate::store::flush();
+    let aside = hydra_board::kept::unread(&data.join(hydra_board::card::FILE));
+    assert_eq!(
+        std::fs::read_to_string(&aside).ok().as_deref(),
+        Some("not json")
+    );
     let _ = std::fs::remove_dir_all(&data);
 }

@@ -7,14 +7,14 @@
 //! background. A file in the `themes` folder adds one more, holding only
 //! what it says.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use super::shape::{Shape, ShapeFile};
 use super::typeface::{Type, TypeFile};
-use super::{Palette, Recipe, Rgb, Scheme, Token, generate, hex, parse_hex};
+use super::{Palette, PromptLook, Recipe, Rgb, Scheme, Token, generate, hex, parse_hex};
 
 /// What a theme resolves to when it is worn: its palette, its shape and
 /// its type.
@@ -26,8 +26,8 @@ pub struct Outfit {
     pub shape: Shape,
     /// The fonts and their sizes.
     pub kind: Type,
-    /// The frame drawn round its windows, by its recipe's name; none, a
-    /// plain edge.
+    /// The frame drawn round its windows, by its kit's name, `pack/style`
+    /// (`crate::frame`); none, a plain edge.
     pub frame: Option<String>,
 }
 
@@ -72,12 +72,20 @@ pub struct Theme {
     pub recipe: RecipeFile,
     /// Tokens kept as written.
     pub pins: BTreeMap<Token, Rgb>,
+    /// Kinds of line drawn as the story's own text: pinned to `none`.
+    pub plain: BTreeSet<Token>,
+    /// Lines of a kind named one by one given a colour of their own, by
+    /// their preset (`flare:acid`); `None`, drawn as the story's own text.
+    /// A name no table has now is kept as written.
+    pub names: BTreeMap<String, Option<Rgb>>,
+    /// Prompt characters given a look of their own (`[prompt]`).
+    pub prompt: BTreeMap<char, PromptLook>,
     /// The parts of the shape it sets.
     pub shape: ShapeFile,
     /// The parts of the type it sets.
     pub kind: TypeFile,
-    /// The frame round its windows, by its recipe's name; left out, the
-    /// base's; empty, none though the base has one.
+    /// The frame round its windows, by its kit's name, `pack/style`; left
+    /// out, the base's; empty, none though the base has one.
     pub frame: Option<String>,
 }
 
@@ -120,6 +128,10 @@ struct File {
     recipe: RecipeFile,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pins: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    names: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    prompt: BTreeMap<String, PromptFile>,
     #[serde(default, skip_serializing_if = "ShapeFile::is_empty")]
     shape: ShapeFile,
     #[serde(default, rename = "type", skip_serializing_if = "TypeFile::is_empty")]
@@ -182,11 +194,15 @@ impl Theme {
     pub const LIGHT: &str = "Light";
 
     /// **Despana**: a dark slate chrome round Hydra's plain colours
-    /// ([`Token::bare`]), every one pinned.
+    /// ([`Token::bare`]), every one pinned but those plain until a theme
+    /// pins them ([`Token::plain_unless_pinned`]).
     #[must_use]
     pub fn despana() -> Self {
-        let mut pins: BTreeMap<Token, Rgb> =
-            Token::ALL.into_iter().map(|t| (t, t.bare())).collect();
+        let mut pins: BTreeMap<Token, Rgb> = Token::ALL
+            .into_iter()
+            .filter(|token| !token.plain_unless_pinned())
+            .map(|t| (t, t.bare()))
+            .collect();
         for (token, css) in [
             (Token::Canvas, [0x0d, 0x11, 0x15]),
             (Token::Surface, [0x18, 0x1e, 0x24]),
@@ -210,6 +226,9 @@ impl Theme {
                 ..RecipeFile::default()
             },
             pins,
+            plain: BTreeSet::new(),
+            names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -229,6 +248,9 @@ impl Theme {
                 ..RecipeFile::default()
             },
             pins: BTreeMap::new(),
+            plain: BTreeSet::new(),
+            names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -244,18 +266,33 @@ impl Theme {
     pub fn parse(text: &str, stem: &str) -> Result<Self, String> {
         let file: File = toml::from_str(text).map_err(|why| why.to_string())?;
         let mut pins = BTreeMap::new();
+        let mut plain = BTreeSet::new();
         for (name, colour) in &file.pins {
             let token = Token::named(name).ok_or_else(|| format!("`{name}` is not a token"))?;
+            if colour.eq_ignore_ascii_case("none") {
+                if !token.may_be_plain() {
+                    return Err(format!(
+                        "{name} = `none`: only a kind of line can be left plain"
+                    ));
+                }
+                plain.insert(token);
+                continue;
+            }
             let rgb =
                 parse_hex(colour).ok_or_else(|| format!("{name} = `{colour}` is not a colour"))?;
             pins.insert(token, rgb);
         }
+        let names = names_read(&file.names)?;
+        let prompt = prompt_read(&file.prompt)?;
         file.recipe.over(Recipe::default())?;
         Ok(Self {
             name: file.name.unwrap_or_else(|| stem.to_owned()),
             base: file.base,
             recipe: file.recipe,
             pins,
+            plain,
+            names,
+            prompt,
             shape: file.shape,
             kind: file.kind,
             frame: file.frame,
@@ -273,7 +310,14 @@ impl Theme {
                 .pins
                 .iter()
                 .map(|(token, rgb)| (token.name().to_owned(), hex(*rgb)))
+                .chain(
+                    self.plain
+                        .iter()
+                        .map(|token| (token.name().to_owned(), "none".to_owned())),
+                )
                 .collect(),
+            names: names_written(&self.names),
+            prompt: prompt_written(&self.prompt),
             shape: self.shape.clone(),
             kind: self.kind.clone(),
             frame: self.frame.clone(),
@@ -291,12 +335,86 @@ pub struct Themes {
     pub problems: Vec<String>,
 }
 
+/// Vellum's terminal themes, as Hydra themes: each its own seed and
+/// background, every dial written, the colours Vellum gives pinned and the
+/// rest harmonised from them. By file name, in Vellum's order.
+const VELLUM: [(&str, &str); 36] = [
+    ("dark", include_str!("vellum/dark.toml")),
+    ("light", include_str!("vellum/light.toml")),
+    ("nord", include_str!("vellum/nord.toml")),
+    ("dracula", include_str!("vellum/dracula.toml")),
+    ("solarized-dark", include_str!("vellum/solarized-dark.toml")),
+    (
+        "solarized-light",
+        include_str!("vellum/solarized-light.toml"),
+    ),
+    ("monokai", include_str!("vellum/monokai.toml")),
+    ("gruvbox-dark", include_str!("vellum/gruvbox-dark.toml")),
+    ("night-owl", include_str!("vellum/night-owl.toml")),
+    ("catppuccin", include_str!("vellum/catppuccin.toml")),
+    ("cyberpunk", include_str!("vellum/cyberpunk.toml")),
+    ("retro-terminal", include_str!("vellum/retro-terminal.toml")),
+    ("apex", include_str!("vellum/apex.toml")),
+    (
+        "minimalist-warm",
+        include_str!("vellum/minimalist-warm.toml"),
+    ),
+    ("forest-creek", include_str!("vellum/forest-creek.toml")),
+    ("synthwave", include_str!("vellum/synthwave.toml")),
+    ("ocean-depths", include_str!("vellum/ocean-depths.toml")),
+    ("forest-canopy", include_str!("vellum/forest-canopy.toml")),
+    (
+        "sunset-boulevard",
+        include_str!("vellum/sunset-boulevard.toml"),
+    ),
+    ("arctic-night", include_str!("vellum/arctic-night.toml")),
+    ("cyberpunk-neon", include_str!("vellum/cyberpunk-neon.toml")),
+    (
+        "sepia-parchment",
+        include_str!("vellum/sepia-parchment.toml"),
+    ),
+    (
+        "lavender-dreams",
+        include_str!("vellum/lavender-dreams.toml"),
+    ),
+    ("cherry-blossom", include_str!("vellum/cherry-blossom.toml")),
+    (
+        "slate-professional",
+        include_str!("vellum/slate-professional.toml"),
+    ),
+    ("autumn-harvest", include_str!("vellum/autumn-harvest.toml")),
+    (
+        "high-contrast-light",
+        include_str!("vellum/high-contrast-light.toml"),
+    ),
+    (
+        "high-contrast-dark",
+        include_str!("vellum/high-contrast-dark.toml"),
+    ),
+    ("deuteranopia", include_str!("vellum/deuteranopia.toml")),
+    ("protanopia", include_str!("vellum/protanopia.toml")),
+    ("tritanopia", include_str!("vellum/tritanopia.toml")),
+    ("monochrome", include_str!("vellum/monochrome.toml")),
+    ("low-blue-light", include_str!("vellum/low-blue-light.toml")),
+    ("photophobia", include_str!("vellum/photophobia.toml")),
+    ("adhd-focus", include_str!("vellum/adhd-focus.toml")),
+    ("reduced-motion", include_str!("vellum/reduced-motion.toml")),
+];
+
 impl Themes {
     /// The built-ins alone.
     #[must_use]
     pub fn built_in() -> Self {
+        let mut themes = vec![Theme::despana(), Theme::light()];
+        // Vellum's themes, each a recipe of its own; one that would not read
+        // is a fault of the build, caught by its test, and left out.
+        themes.extend(
+            VELLUM
+                .iter()
+                .filter_map(|(stem, text)| Theme::parse(text, stem).ok()),
+        );
         Self {
-            themes: vec![Theme::despana(), Theme::light()],
+            themes,
             problems: Vec::new(),
         }
     }
@@ -391,6 +509,24 @@ impl Themes {
                 .over(recipe)
                 .map_err(|why| format!("{}: {why}", theme.name))?;
             recipe.pins.extend(theme.pins.iter().map(|(t, c)| (*t, *c)));
+            // A theme's own word on a kind of line, a colour or none, over
+            // its base's.
+            for token in theme.pins.keys() {
+                recipe.plain.remove(token);
+            }
+            for token in &theme.plain {
+                recipe.pins.remove(token);
+                recipe.plain.insert(*token);
+            }
+            recipe.names.extend(
+                theme
+                    .names
+                    .iter()
+                    .map(|(name, color)| (name.clone(), *color)),
+            );
+            recipe
+                .prompt
+                .extend(theme.prompt.iter().map(|(c, look)| (*c, *look)));
             shape = theme.shape.over(shape);
             kind = theme.kind.over(kind);
         }
@@ -467,6 +603,116 @@ impl Themes {
     }
 }
 
+/// One `[prompt]` entry: a colour alone, or a colour and a ground.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+enum PromptFile {
+    /// `R = "#e05050"`.
+    Fg(String),
+    /// `S = { fg = "#e0a030", bg = "#302010" }`.
+    Both {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fg: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bg: Option<String>,
+    },
+}
+
+/// A file's `[prompt]` table as each character's look.
+fn prompt_read(table: &BTreeMap<String, PromptFile>) -> Result<BTreeMap<char, PromptLook>, String> {
+    let colour = |key: &str, written: &str| {
+        parse_hex(written).ok_or_else(|| format!("[prompt] {key} = `{written}` is not a colour"))
+    };
+    let mut looks = BTreeMap::new();
+    for (key, entry) in table {
+        let mut chars = key.chars();
+        let (Some(character), None) = (chars.next(), chars.next()) else {
+            return Err(format!(
+                "[prompt] `{key}`: one character of the prompt, as R or !"
+            ));
+        };
+        let look = match entry {
+            PromptFile::Fg(fg) => PromptLook {
+                fg: Some(colour(key, fg)?),
+                bg: None,
+            },
+            PromptFile::Both { fg, bg } => PromptLook {
+                fg: fg.as_deref().map(|fg| colour(key, fg)).transpose()?,
+                bg: bg.as_deref().map(|bg| colour(key, bg)).transpose()?,
+            },
+        };
+        looks.insert(character, look);
+    }
+    Ok(looks)
+}
+
+/// Each character's look as a file's `[prompt]` table.
+fn prompt_written(looks: &BTreeMap<char, PromptLook>) -> BTreeMap<String, PromptFile> {
+    looks
+        .iter()
+        .map(|(character, look)| {
+            let entry = match (look.fg, look.bg) {
+                (Some(fg), None) => PromptFile::Fg(hex(fg)),
+                (fg, bg) => PromptFile::Both {
+                    fg: fg.map(hex),
+                    bg: bg.map(hex),
+                },
+            };
+            (character.to_string(), entry)
+        })
+        .collect()
+}
+
+/// A file's `[names.<kind>]` tables as presets and their colours.
+///
+/// # Errors
+///
+/// A kind not named one by one, or a colour that does not read.
+fn names_read(
+    file: &BTreeMap<String, BTreeMap<String, String>>,
+) -> Result<BTreeMap<String, Option<Rgb>>, String> {
+    let mut names = BTreeMap::new();
+    for (kind, colors) in file {
+        if !crate::combat_line::NAMED
+            .iter()
+            .any(|(named, _)| named == kind)
+        {
+            return Err(format!(
+                "[names.{kind}]: only a flare and a status on you are coloured by name"
+            ));
+        }
+        for (name, color) in colors {
+            let color =
+                if color.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(parse_hex(color).ok_or_else(|| {
+                        format!("[names.{kind}] {name} = `{color}` is not a colour")
+                    })?)
+                };
+            names.insert(format!("{kind}:{name}"), color);
+        }
+    }
+    Ok(names)
+}
+
+/// Presets and their colours as a file's `[names.<kind>]` tables.
+fn names_written(
+    names: &BTreeMap<String, Option<Rgb>>,
+) -> BTreeMap<String, BTreeMap<String, String>> {
+    let mut file: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for (preset, color) in names {
+        let Some((kind, name)) = preset.split_once(':') else {
+            continue;
+        };
+        file.entry(kind.to_owned()).or_default().insert(
+            name.to_owned(),
+            color.map_or_else(|| "none".to_owned(), hex),
+        );
+    }
+    file
+}
+
 /// The file a theme named `name` is written to in the themes folder: its
 /// name in lower case, each character not a letter or digit a `-`.
 #[must_use]
@@ -486,6 +732,27 @@ pub fn file_stem(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every one of Vellum's themes reads, is worn, and has a name of its
+    /// own; Dracula wears the colours Vellum gives it, and what Vellum
+    /// leaves out comes from its own seed, not Despana.
+    #[test]
+    fn vellums_themes_are_built_in_and_worn_as_vellum_has_them() {
+        for (stem, text) in VELLUM {
+            assert!(Theme::parse(text, stem).is_ok(), "{stem} reads");
+        }
+        let themes = Themes::built_in();
+        let mut names: Vec<String> = themes.names();
+        assert_eq!(names.len(), 2 + VELLUM.len());
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 2 + VELLUM.len(), "every name its own");
+        let dracula = themes.outfit("Dracula").expect("worn").palette;
+        assert_eq!(dracula.get(Token::Canvas), [0x28, 0x2a, 0x36]);
+        assert_eq!(dracula.get(Token::Accent), [0xff, 0x79, 0xc6]);
+        let despana = themes.outfit(Theme::DEFAULT).expect("worn").palette;
+        assert_ne!(dracula.get(Token::Creature), despana.get(Token::Creature));
+    }
 
     #[test]
     fn despana_is_what_hydra_drew_with_the_pages_chrome_round_it() {
@@ -556,6 +823,9 @@ mod tests {
             base: Some("b".to_owned()),
             recipe: RecipeFile::default(),
             pins: BTreeMap::new(),
+            plain: BTreeSet::new(),
+            names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -565,6 +835,9 @@ mod tests {
             base: Some("a".to_owned()),
             recipe: RecipeFile::default(),
             pins: BTreeMap::new(),
+            plain: BTreeSet::new(),
+            names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -603,7 +876,9 @@ mod tests {
         std::fs::write(dir.join("bad.toml"), "name = 3\n").unwrap();
         std::fs::write(dir.join("notes.txt"), "not a theme").unwrap();
         let themes = Themes::load(&dir);
-        assert_eq!(themes.names(), ["Despana", "Light", "ember"]);
+        let names = themes.names();
+        assert_eq!(names.len(), 2 + VELLUM.len() + 1, "the built-ins and ember");
+        assert_eq!(names.last().map(String::as_str), Some("ember"));
         assert_eq!(themes.problems.len(), 1, "{:?}", themes.problems);
         assert!(themes.problems[0].contains("bad.toml"));
         assert!(Themes::load(&dir.join("missing")).get("Light").is_some());
@@ -651,5 +926,153 @@ mod tests {
         };
         assert!(themes.outfit_for(Theme::DEFAULT, &bad).is_err());
         assert_eq!(file_stem(" Nishi Front 21 "), "nishi-front-21");
+    }
+
+    /// A kind of line pinned to `none` is drawn as the story's own text; a
+    /// theme over that base can colour it again; the file keeps it; and
+    /// `none` for what is no kind of line is refused.
+    #[test]
+    fn a_kind_of_line_can_be_left_plain() {
+        let plain = Theme::parse(
+            "base = \"Despana\"\n[pins]\ncreature_death = \"none\"\n",
+            "Plain",
+        )
+        .unwrap();
+        assert!(plain.plain.contains(&Token::CreatureDeath));
+        assert_eq!(Theme::parse(&plain.to_toml(), "x").unwrap(), plain);
+        let coloured = Theme::parse(
+            "base = \"Plain\"\n[pins]\ncreature_death = \"#ff0000\"\n",
+            "Coloured",
+        )
+        .unwrap();
+        let mut themes = Themes::built_in();
+        themes.add(plain);
+        themes.add(coloured);
+        let palette = themes.outfit("Plain").unwrap().palette;
+        assert_eq!(
+            palette.get(Token::CreatureDeath),
+            palette.get(Token::Text),
+            "drawn as the text"
+        );
+        assert_ne!(palette.get(Token::CreaturePrep), palette.get(Token::Text));
+        let palette = themes.outfit("Coloured").unwrap().palette;
+        assert_eq!(palette.get(Token::CreatureDeath), [0xff, 0x00, 0x00]);
+        assert!(
+            Theme::parse("[pins]\nhealth = \"none\"\n", "x")
+                .unwrap_err()
+                .contains("only a kind of line")
+        );
+    }
+
+    /// The prompt's characters: a colour alone or a colour and a ground,
+    /// read and written back, over the base's, the four defaults from the
+    /// theme's own colours where a theme says nothing, `>` left faint.
+    #[test]
+    fn prompt_characters_are_coloured_by_the_theme() {
+        let based = Theme::parse(
+            concat!(
+                "[prompt]\n",
+                "R = \"#e05050\"\n",
+                "S = { fg = \"#e0a030\", bg = \"#302010\" }\n",
+            ),
+            "Based",
+        )
+        .unwrap();
+        assert_eq!(
+            based.prompt.get(&'S'),
+            Some(&PromptLook {
+                fg: Some([0xe0, 0xa0, 0x30]),
+                bg: Some([0x30, 0x20, 0x10])
+            })
+        );
+        assert_eq!(Theme::parse(&based.to_toml(), "x").unwrap(), based);
+        let over = Theme::parse(
+            "base = \"Based\"
+[prompt]
+H = \"#8080ff\"\n",
+            "Over",
+        )
+        .unwrap();
+        let mut themes = Themes::built_in();
+        themes.add(based);
+        themes.add(over);
+        let palette = themes.outfit("Over").unwrap().palette;
+        assert_eq!(
+            palette.prompt('R').and_then(|look| look.fg),
+            Some([0xe0, 0x50, 0x50]),
+            "the base's"
+        );
+        assert_eq!(
+            palette.prompt('H').and_then(|look| look.fg),
+            Some([0x80, 0x80, 0xff]),
+            "its own"
+        );
+        assert_eq!(
+            palette.prompt('!').and_then(|look| look.fg),
+            Some(palette.get(Token::Wrong)),
+            "the default: as an error"
+        );
+        assert_eq!(palette.prompt('>'), None, "faint");
+        assert!(
+            Theme::parse(
+                "[prompt]
+RS = \"#ffffff\"\n",
+                "x"
+            )
+            .is_err(),
+            "one character"
+        );
+    }
+
+    /// A flare or a status on the character coloured by its name: read and
+    /// written back, laid over its base's names, `none` drawn as the text,
+    /// a name no table has kept, and a kind not named one by one refused.
+    #[test]
+    fn a_line_can_be_coloured_by_its_name() {
+        let named = Theme::parse(
+            concat!(
+                "base = \"Despana\"\n",
+                "[names.flare]\nacid = \"#00ff00\"\nnot_yet_a_flare = \"#0000ff\"\n",
+                "[names.status_you]\nstunned = \"none\"\n",
+            ),
+            "Named",
+        )
+        .unwrap();
+        assert_eq!(
+            named.names.get("flare:acid"),
+            Some(&Some([0x00, 0xff, 0x00]))
+        );
+        assert_eq!(named.names.get("status_you:stunned"), Some(&None));
+        assert!(named.names.contains_key("flare:not_yet_a_flare"), "kept");
+        assert_eq!(Theme::parse(&named.to_toml(), "x").unwrap(), named);
+        let over = Theme::parse(
+            "base = \"Named\"\n[names.flare]\nacid = \"#ff0000\"\n",
+            "Over",
+        )
+        .unwrap();
+        let mut themes = Themes::built_in();
+        themes.add(named);
+        themes.add(over);
+        let palette = themes.outfit("Over").unwrap().palette;
+        assert_eq!(
+            palette.named("flare:acid"),
+            Some([0xff, 0x00, 0x00]),
+            "its own"
+        );
+        assert_eq!(
+            palette.named("flare:not_yet_a_flare"),
+            Some([0x00, 0x00, 0xff]),
+            "its base's"
+        );
+        assert_eq!(
+            palette.named("status_you:stunned"),
+            Some(palette.get(Token::Text))
+        );
+        assert_eq!(palette.named("flare:fire"), None, "its kind's");
+        assert!(
+            Theme::parse("[names.speech]\nhello = \"#ffffff\"\n", "x")
+                .unwrap_err()
+                .contains("[names.speech]")
+        );
     }
 }

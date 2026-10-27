@@ -1,0 +1,74 @@
+
+Gemstone 1: <d cmd='gem equip 1'>a round hematite jewel</d> (greater binding)
+    * <d cmd='gem info tridentsunderer'>Charl's Dominion: Trident of the Sunderer</d> (Rank 1 of 3)
+    * <d cmd='gem info battlegrace'>Grace of the Battlecaster</d> (Rank 5 of 5)
+    * <d cmd='gem info pixiemischief'>Pixie's Mischief</d> (Rank 3 of 3)
+
+Gemstone 2: <d cmd='gem unequip 2'>a knapped ale brown jewel</d><pushBold/> (equipped)<popBold/> (greater binding)
+    * <d cmd='gem info stamprism'>Stamina Prism</d> (Rank 2 of 5)
+    * <d cmd='gem info chamshroud'>Chameleon Shroud</d> (Rank 4 of 5)
+
+Gemstone 3: <d cmd='gem equip 3'>an oval emerald jewel</d> (lesser binding)
+    * <d cmd='gem info breathnymph'>Charl's Dominion: Breath of the Nymph</d> (Rank 1 of 5)
+
+Gemstone 4: <d cmd='gem unequip 4'>a pointed brandy-hued jewel</d><pushBold/> (equipped)<popBold/> (greater binding)
+    * <d cmd='gem info ephemera'>Ephemera's Extension</d> (Rank 5 of 5)
+    * <d cmd='gem info mephiticbrume'>Mephitic Brume</d> (Rank 1 of 5)
+
+Gemstone 5: <d cmd='gem equip 5'>an unfinished crystalline jewel</d> (greater binding)
+    * <d cmd='gem info twisttheknife'>Twist the Knife</d> (Rank 1 of 5)
+    * <d cmd='gem info limitbreakohb'>Limit Break: Blunt Weapons</d> (Rank 1 of 5)
+
+Gemstone 6: <d cmd='gem unequip 6'>a broken sanguine jewel</d><pushBold/> (equipped)<popBold/> (greater binding)
+    * <d cmd='gem info boldbrawler'>Bold Brawler</d> (Rank 1 of 5)
+    * <d cmd='gem info hunterafter'>Hunter's Afterimage</d> (Rank 3 of 5)
+    * <d cmd='gem info mirrorimage'>Mirror Image</d> (Rank 1 of 5)
+
+Gemstone 7: <d cmd='gem unequip 7'>an ovate lavender jewel</d><pushBold/> (equipped)<popBold/> (lesser binding)
+    * <d cmd='gem info journeybegin'>Journey's Beginning</d>
+
+Gemstone 8: <d cmd='gem equip 8'>an etched violet jewel</d> (lesser binding)
+    * <d cmd='gem info metamorphicshield'>Metamorphic Shield</d> (Rank 1 of 5)
+
+Gemstone 9: <d cmd='gem equip 9'>an octagonal glacial blue jewel</d> (lesser binding)
+    * <d cmd='gem info seraphicveil'>Seraphic Veil</d> (Rank 1 of 5)
+
+Gemstone 10: <d cmd='gem equip 10'>a pampel-cut jade jewel</d> (lesser binding)
+    * <d cmd='gem info journeytactic'>Journeyman Tactician</d> (Rank 1 of 5)
+
+Gemstone 11: <d cmd='gem equip 11'>a marquise-cut mauve jewel</d> (lesser binding)
+    * <d cmd='gem info etherflux'>Ether Flux</d>
+    * <d cmd='gem info epossess'>Evanescent Possession</d>
+
+Gemstone 12: <d cmd='gem equip 12'>a tear-shaped persimmon jewel</d> (lesser binding)
+    * <d cmd='gem info hivegiftenlight'>The Hive: Gift of Enlightenment</d> (Rank 1 of 5)
+    * <d cmd='gem info dispulsionward'>Reflective Ward</d> (Rank 1 of 5)
+
+Gemstone 13: <d cmd='gem equip 13'>a radiant-cut black jewel</d> (lesser binding)
+    * <d cmd='gem info jdefender'>Journeyman Defender</d> (Rank 1 of 5)
+    * <d cmd='gem info perfectconduct'>Charl's Dominion: Perfect Conduction</d>
+
+Gemstone 14: <d cmd='gem equip 14'>an etched pale blue jewel</d> (lesser binding)
+    * <d cmd='gem info hiveastral'>The Hive: Astral Spark</d> (Rank 1 of 5)
+
+Gemstone 15: <d cmd='gem equip 15'>a pointed umber jewel</d> (lesser binding)
+    * <d cmd='gem info spiritflow'>Spirit Flow</d> (Rank 1 of 5)
+    * <d cmd='gem info perfectconduct'>Charl's Dominion: Perfect Conduction</d>
+
+Gemstone 16: <d cmd='gem equip 16'>a rectangular persimmon jewel</d> (lesser binding)
+    * <d cmd='gem info hivegiftenlight'>The Hive: Gift of Enlightenment</d> (Rank 1 of 5)
+
+Gemstone 17: <d cmd='gem equip 17'>an octagonal saffron jewel</d> (lesser binding)
+    * <d cmd='gem info bloodprism'>Blood Prism</d> (Rank 1 of 5)
+
+Gemstone 18: <d cmd='gem equip 18'>an oval malachite jewel</d> (lesser binding)
+    * <d cmd='gem info spiritflow'>Spirit Flow</d> (Rank 1 of 5)
+
+Gemstone 19: <d cmd='gem equip 19'>an angular storm grey jewel</d> (lesser binding)
+    * <d cmd='gem info tastebrutality'>Taste of Brutality</d> (Rank 1 of 5)
+
+Gemstone 20: <d cmd='gem equip 20'>an angular atramentous jewel</d> (lesser binding)
+    * <d cmd='gem info hivegiftenlight'>The Hive: Gift of Enlightenment</d> (Rank 1 of 5)
+
+See <d cmd='gem slots all'>GEM SLOTS ALL</d> to view your equipped Gemstones.
+<prompt time="1791994724">&gt;</prompt>

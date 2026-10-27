@@ -101,14 +101,23 @@ pub(super) struct Cursor<'a> {
     pub deferred_casts: Vec<EvId>,
     /// Attacker of the last inbound event saved this chunk.
     pub last_inbound_attacker: Option<Actor>,
+    /// The creature whose cast gesture this chunk read last: its spell's
+    /// lines name no caster, and the ones at other creatures are its.
+    pub last_creature_cast: Option<Actor>,
     /// The event a one-hit side effect cut in front of.
     pub single_hit_parent: Option<EvId>,
     /// The bow a nock line named, until the swing that follows.
     pub nocked: Option<String>,
     /// The flare whose damage and crit lines are arriving.
     pub flare_ctx: Option<FlareRef>,
+    /// Our ensorcell flare last placed: the line after it says which
+    /// benefit it gave (`flares.rs`).
+    pub ensorcell: Option<FlareRef>,
     /// Flares seen before the swing they belong to.
     pub pending_flares: Vec<FlareEvent>,
+    /// `You feel drained.` was said and no flare of ours has taken it yet:
+    /// the gauntlets' tell, which marks the flare they lend.
+    pub gloves_tell: bool,
     /// A spawn-class flare awaiting its sequence bracket: `(name, weapon)`.
     pub spawn_pending: Option<(String, Option<Actor>)>,
     pub active_spawn: Option<ActiveSpawn>,
@@ -137,6 +146,11 @@ pub(super) struct Cursor<'a> {
     /// Facts with no recognised initiation anywhere in the chunk.
     pub orphan_hits: Vec<Hit>,
     pub orphan_outcomes: Vec<OutcomeKind>,
+    /// Each line of this chunk that announced a flare, with the flare's
+    /// name: what a frontend colours by (`marks.rs`). A flare moves between
+    /// events, and is held from one chunk to the next, as it is claimed; the
+    /// line it was announced on is certain only here.
+    pub announced: Vec<(usize, String)>,
 }
 
 impl<'a> Cursor<'a> {
@@ -157,10 +171,13 @@ impl<'a> Cursor<'a> {
             pending_release_cast: None,
             deferred_casts: Vec::new(),
             last_inbound_attacker: None,
+            last_creature_cast: None,
             single_hit_parent: None,
             nocked: None,
             flare_ctx: None,
+            ensorcell: None,
             pending_flares: Vec::new(),
+            gloves_tell: false,
             spawn_pending: None,
             active_spawn: None,
             pending_echoes: VecDeque::new(),
@@ -175,6 +192,7 @@ impl<'a> Cursor<'a> {
             foreign_latch: None,
             orphan_hits: Vec::new(),
             orphan_outcomes: Vec::new(),
+            announced: Vec::new(),
         }
     }
 

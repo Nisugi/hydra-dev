@@ -1,0 +1,177 @@
+# VellumFE Keybind Configuration
+# This file contains all keyboard bindings
+# Editable via .addkeybind/.keybinds commands or directly in this file
+#
+# TERMINAL COMPATIBILITY NOTE:
+# If backspace doesn't work, your terminal may be sending "delete" instead.
+# Try changing the line below from:
+#   backspace = "cursor_backspace"
+# to:
+#   delete = "cursor_backspace"
+#
+# To find what key code your terminal sends, run with RUST_LOG=debug
+# and check ~/.vellum-fe/vellum-fe.log for "KEY EVENT" lines
+#
+# Available actions:
+#   send_command, cursor_left, cursor_right, cursor_word_left, cursor_word_right,
+#   cursor_home, cursor_end, cursor_backspace, cursor_delete, cursor_delete_word,
+#   cursor_clear_line, copy, paste, select_all,
+#   previous_command, next_command, send_last_command, send_second_last_command,
+#   switch_current_window, scroll_current_window_up_one, scroll_current_window_down_one,
+#   scroll_current_window_up_page, scroll_current_window_down_page,
+#   start_search, next_search_match, prev_search_match, clear_search,
+#   toggle_performance_stats, interact_mode,
+#   target_next, target_previous,
+#   tts_next, tts_previous, tts_pause_resume, tts_mute_toggle
+
+# ═══════════════════════════════════════════════════════════════════════════
+# APPLICATION KEYBINDS (Always active, highest priority)
+# ═══════════════════════════════════════════════════════════════════════════
+# These keybinds work in all modes and cannot be overridden by user keybinds.
+# Change these to customize your application-wide shortcuts.
+
+[app]
+quit = "ctrl+c"                    # Exit VellumFE
+start_search = "ctrl+f"            # Open search mode
+next_search_match = "ctrl+pagedown"  # Jump to next search result
+prev_search_match = "ctrl+pageup"    # Jump to previous search result
+close_window = "esc"               # Close dialogs, exit modes
+
+# ═══════════════════════════════════════════════════════════════════════════
+# MENU KEYBINDS (Active when in menus, forms, browsers, or editors)
+# ═══════════════════════════════════════════════════════════════════════════
+# These keybinds provide unified navigation across all widgets.
+# They have lower priority than global keybinds but higher than user keybinds.
+
+[menu]
+# Navigation
+navigate_up = "up"
+navigate_down = "down"
+navigate_left = "left"
+navigate_right = "right"
+page_up = "pageup"
+page_down = "pagedown"
+home = "home"
+end = "end"
+
+# Field navigation (forms/editors)
+next_field = "tab"
+previous_field = "shift+tab"
+
+# Actions
+select = "enter"              # Select item, toggle checkbox, activate
+cancel = "esc"                # Close widget, cancel action
+save = "ctrl+s"               # Save changes (case-insensitive)
+delete = "delete"             # Delete selected item
+toggle = "space"              # Toggle boolean/checkbox
+
+# List management (browsers)
+add = "a"                     # Add new item
+edit = "e"                    # Edit selected item
+move_up = "shift+up"          # Move item up in list
+move_down = "shift+down"      # Move item down in list
+
+# Dropdown/enum cycling
+cycle_forward = "right"       # Cycle dropdown/enum forward
+cycle_backward = "left"       # Cycle dropdown/enum backward
+
+# Filter toggle (browsers with filtering)
+toggle_filter = "f"           # Toggle category filter
+
+# ═══════════════════════════════════════════════════════════════════════════
+# USER KEYBINDS (Game mode only)
+# ═══════════════════════════════════════════════════════════════════════════
+# These keybinds only work when you're not in a menu, form, or browser.
+
+[user]
+# Basic command input navigation
+right = "cursor_right"
+left = "cursor_left"
+up = "previous_command"
+down = "next_command"
+home = "cursor_home"
+end = "cursor_end"
+backspace = "cursor_backspace"  # Change to "delete" if backspace doesn't work
+delete = "cursor_delete"
+enter = "send_command"
+tab = "switch_current_window"
+
+# Word movement
+"ctrl+left" = "cursor_word_left"
+"ctrl+right" = "cursor_word_right"
+"ctrl+w" = "cursor_delete_word"  # Delete word backward
+
+# Command history shortcuts
+"ctrl+r" = "send_last_command"  # Repeat last command
+"ctrl+t" = "send_second_last_command"  # Repeat second-to-last command
+
+# Window scrolling
+page_up = "scroll_current_window_up_page"
+page_down = "scroll_current_window_down_page"
+"alt+page_up" = "scroll_current_window_up_one"
+"alt+page_down" = "scroll_current_window_down_one"
+
+# Search
+"ctrl+f" = "start_search"
+f3 = "next_search_match"  # Find next
+"shift+f3" = "prev_search_match"  # Find previous
+esc = "clear_search"  # Exit search mode
+"ctrl+page_up" = "prev_search_match"  # Alternative binding
+"ctrl+page_down" = "next_search_match"  # Alternative binding
+
+# Performance stats
+f12 = "toggle_performance_stats"
+
+# Interact mode (GUI): cycle room entities with arrows, Enter opens the
+# context menu, Esc exits. Built for controller d-pads via key mappers.
+f6 = "interact_mode"
+
+# Field-order target cycling: step the reticule to the creature immediately
+# right/left AS DRAWN on the creature field, sending an explicit target
+# #<id>. Not the game's TARGET NEXT (room order = newest-first stack), and
+# unlike it, stepping backwards works. Corpses are always skipped — the game
+# cannot target dead creatures. Unbound by default (arrows belong to the
+# command line); uncomment to use:
+# "alt+]" = "target_next"
+# "alt+[" = "target_previous"
+
+# Text-to-Speech (Accessibility)
+# Ctrl+Alt combinations avoid terminal interception
+# Enable in Settings > Speech (GUI) or with .tts on
+"ctrl+alt+left" = "tts_previous"       # Previous message (sequential, includes read)
+"ctrl+alt+right" = "tts_next"          # Next message (sequential, includes read)
+"ctrl+alt+up" = "tts_next_unread"      # Skip to next unread message
+"ctrl+alt+down" = "tts_stop"           # Stop current speech
+f7 = "tts_increase_volume"             # Increase TTS volume by 0.1
+f8 = "tts_decrease_volume"             # Decrease TTS volume by 0.1
+f9 = "tts_increase_rate"               # Increase TTS speech rate by 0.1
+f10 = "tts_decrease_rate"              # Decrease TTS speech rate by 0.1
+f11 = "tts_mute_toggle"                # Toggle TTS mute (stops speech, prevents new speech)
+
+# Numpad movement macros (inline table syntax required for HashMap deserialization)
+#
+# Numpad keys use word-form names (num_plus, not "num_+") because a literal '+' in a
+# key name collides with the '+' that separates modifiers. Word form is what makes
+# modifier combos work: "ctrl+num_plus", "alt+num_8", "ctrl+alt+num_divide".
+# The old symbol spellings are still accepted when loading existing configs.
+#
+# Note on shift+numpad: Windows temporarily overrides NumLock while Shift is held, so
+# the numpad reports its navigation twin. VellumFE recovers the numpad identity, so
+# shift+numpad binds do work - but they are indistinguishable from the same physical
+# key with NumLock off.
+num_1 = { macro_text = "sw\r" }
+num_2 = { macro_text = "s\r" }
+num_3 = { macro_text = "se\r" }
+num_4 = { macro_text = "w\r" }
+num_5 = { macro_text = "out\r" }
+num_6 = { macro_text = "e\r" }
+num_7 = { macro_text = "nw\r" }
+num_8 = { macro_text = "n\r" }
+num_9 = { macro_text = "ne\r" }
+num_0 = { macro_text = "down\r" }
+num_decimal = { macro_text = "up\r" }
+num_plus = { macro_text = "look\r" }
+num_minus = { macro_text = "info\r" }
+num_multiply = { macro_text = "exp\r" }
+num_divide = { macro_text = "health\r" }
+

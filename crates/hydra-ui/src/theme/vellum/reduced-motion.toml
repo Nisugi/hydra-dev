@@ -1,0 +1,34 @@
+# Vellum's "reduced-motion" theme, as Hydra wears it.
+name = "Reduced Motion"
+
+[recipe]
+seed = "#7ea3cc"
+background = "#2b2d30"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#2b2d30"
+surface = "#333538"
+raised = "#2b2d30"
+inset = "#333538"
+line = "#5a5d61"
+line_strong = "#5a5d61"
+text = "#d4d4d4"
+muted = "#9d9d9d"
+selection = "#5a5d61"
+tab = "#b4b4b4"
+tab_shown = "#d4d4d4"
+accent = "#7ea3cc"
+link = "#88a3c4"
+hydra = "#7ea3cc"
+warning = "#d4a959"
+wrong = "#c66363"
+speech = "#9d9d9d"
+whisper = "#b4b4b4"
+thought = "#a0a0a0"
+command = "#d4d4d4"
+unhurt = "#000000"

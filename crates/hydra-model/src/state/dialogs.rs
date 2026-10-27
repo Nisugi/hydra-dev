@@ -49,14 +49,23 @@ fn claimed(id: &str) -> bool {
 /// One part of a dialog, as the game sent it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Part {
-    /// `<label>`: its text.
-    Label(String),
-    /// `<progressBar>`: its percent, and its words.
+    /// `<label>`: its text, and every attribute as sent: where it sits
+    /// (`top`, `left`, `align`, its anchors) and how it is aligned
+    /// (`justify`).
+    Label {
+        /// `value=`.
+        text: String,
+        /// Its attributes, in wire order.
+        attrs: Attrs,
+    },
+    /// `<progressBar>`: its percent, its words, and every attribute as sent.
     Bar {
         /// `value=`.
         percent: u32,
         /// `text=`.
         text: String,
+        /// Its attributes, in wire order.
+        attrs: Attrs,
     },
     /// Any other widget: its tag, and every attribute as sent.
     Widget {
@@ -166,13 +175,21 @@ impl Dialogs {
                 id,
                 value,
                 dialog: Some(dialog),
-                ..
-            } => self.put(dialog, id, Part::Label(value.clone())),
+                attrs,
+            } => self.put(
+                dialog,
+                id,
+                Part::Label {
+                    text: value.clone(),
+                    attrs: attrs.clone(),
+                },
+            ),
             Frame::ProgressBar(bar) => {
                 if let Some(dialog) = &bar.dialog {
                     let part = Part::Bar {
                         percent: bar.percent,
                         text: bar.text.clone(),
+                        attrs: bar.attrs.clone(),
                     };
                     self.put(dialog, &bar.id, part);
                 }

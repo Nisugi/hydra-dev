@@ -24,7 +24,7 @@ use crate::commands::Handler;
 /// What `.timer help` says.
 const HELP: &[&str] = &[
     "timer <name> <time>   a countdown of your own: 90, 90s, 5m or 1m30s; again, it starts over",
-    "timer <name>          for its default duration, as its highlight gives it",
+    "timer <name>          for its default duration, as its trigger gives it",
     "timer <name> 5m buff  shown with the buffs: active spell, buff, debuff, cooldown or custom",
     "timer <name> off      clears it",
     "timer                 the timers running, and what is left of each",
@@ -179,11 +179,11 @@ pub(crate) fn family(handle: SessionHandle, character: String) -> Handler {
         let character = character.clone();
         crate::commands::spawn(async move {
             let say = |kind, lines: Vec<String>| {
-                handle.say_unlogged(Notice::prose(kind, lines).answering());
+                handle.say(Notice::prose(kind, lines).answering());
             };
             // The usage and the listing have columns.
             let table = |lines: Vec<String>| {
-                handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
+                handle.say(crate::commands::table_or_help(lines, HELP).answering());
             };
             let Some(snapshot) = handle.snapshot().await else {
                 return;
@@ -216,7 +216,7 @@ pub(crate) fn family(handle: SessionHandle, character: String) -> Handler {
                     None => say(
                         NoticeKind::Warn,
                         vec![format!(
-                            "Timer {name} has no default duration: .timer {name} <time>, as 90, 5m or 1m30s; or give a highlight the timer {name} and its duration."
+                            "Timer {name} has no default duration: .timer {name} <time>, as 90, 5m or 1m30s; or give a trigger the timer {name} and its duration."
                         )],
                     ),
                 },
@@ -342,6 +342,7 @@ mod tests {
             &login,
             alone,
             &crate::lich_command::Lichs::default(),
+            hydra_session::stream_rules::StreamRules::default(),
         );
         let running = tokio::spawn(session.run());
         let wait = Duration::from_secs(5);

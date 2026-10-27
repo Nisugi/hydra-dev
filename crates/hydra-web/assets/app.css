@@ -52,6 +52,11 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
+/* Nothing makes the page wider than the screen: a part too wide for it is
+   cut, not the header's buttons. */
+html, body { max-width: 100%; overflow-x: hidden; }
+#play { min-width: 0; max-width: 100%; overflow-x: clip; }
+
 button, input {
   font: inherit;
   color: inherit;
@@ -83,6 +88,31 @@ button, input {
   background: var(--t-warning);
   color: var(--t-canvas);
   text-align: center;
+}
+
+/* A highlight's banners, floating over the page where Hydra's Banners
+   page says; nothing under them moves. */
+#alerts {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  cursor: pointer;
+}
+#alerts[hidden] { display: none; }
+#alerts[data-down="top"] { top: calc(env(safe-area-inset-top) + 44px); }
+#alerts[data-down="middle"] { top: 50%; transform: translateY(-50%); }
+#alerts[data-down="bottom"] { bottom: calc(env(safe-area-inset-bottom) + 64px); }
+#alerts[data-across="left"] { left: 8px; }
+#alerts[data-across="right"] { right: 8px; }
+#alerts[data-across="centre"] { left: 50%; translate: -50% 0; }
+#alerts .alert {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--t-warning);
+  color: var(--t-canvas);
 }
 
 /* The hub. */
@@ -316,6 +346,7 @@ button, input {
   font-variant-numeric: tabular-nums;
 }
 .pill.good { border-color: var(--t-good, var(--t-accent)); }
+.pill.custom { border-color: var(--chip, var(--t-accent)); color: var(--chip, var(--t-text)); }
 .pill.bad { border-color: var(--t-muted); }
 .pill.warn { color: var(--t-warn, #d9b44f); border-color: currentColor; }
 .pill.critical { color: var(--t-wrong); border-color: currentColor; }
@@ -398,6 +429,26 @@ body.hide-pills #play .status-row { display: none; }
 .story .line { min-height: 1.4em; }
 .story .gap { text-align: center; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 0.92em; }
+/* A prompt with nothing shown since the last: its lines went to streams. */
+.line.prompt.folded { display: none; }
+/* Help: commands in one column, what each does in the other, wrapping in it. */
+.line.help {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 1.2em;
+  row-gap: 0.1em;
+  margin: 0.3em 0;
+}
+.line.help .help-heading {
+  grid-column: 1 / -1;
+  margin-top: 0.6em;
+  font-weight: 600;
+  font-size: 1.05em;
+  color: var(--t-text);
+}
+.line.help .help-note { grid-column: 1 / -1; color: var(--t-text); }
+.line.help .help-command { color: var(--t-accent); padding-left: 0.5em; }
+.line.help .help-says { color: var(--t-text); }
 .bottom {
   position: absolute;
   right: 12px;
@@ -464,13 +515,13 @@ a.link, span.link {
 .sheet hr { border: none; border-top: 1px solid var(--t-line); margin: 8px 0; }
 
 /* A stream whose module shows is left out of the story. */
-.workspace.shows-thoughts .story-pane [data-stream="thoughts"],
-.workspace.shows-familiar .story-pane [data-stream="familiar"] {
+.wide.shows-thoughts .story-pane [data-stream="thoughts"],
+.wide.shows-familiar .story-pane [data-stream="familiar"] {
   display: none;
 }
 
-/* The workspace's own links and room entities in the theme's colours. */
-.workspace .link { color: inherit; }
+/* The wide layout's own links and room entities in the theme's colours. */
+.wide .link { color: inherit; }
 .room-player { color: var(--t-player); }
 .room-object { color: var(--t-object); }
 .room-creature { color: var(--t-creature); }
@@ -587,6 +638,12 @@ a.link, span.link {
 /* Over a translucent drawer the head is as translucent. */
 .drawer > .drawer-head { background: inherit; }
 .drawer .who-row { padding: 4px 0; }
+/* A target's line: its parts a space apart, wrapping unless the name is to
+   give way to its noun, when the line is measured whole. */
+.target-row { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
+.target-row.nowrap { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.target-bar { width: 100%; background: var(--t-inset); border-radius: 2px; margin: 0 0 4px; overflow: hidden; }
+.target-fill { height: 100%; }
 .drawer h2 {
   margin: 14px 0 6px;
   color: var(--t-accent);
@@ -791,7 +848,7 @@ body.shape-medium .veil {
 .set-row button:disabled { opacity: 0.35; }
 :where(.settings) .drawer-head button { background: transparent; border: 0; color: inherit; font-size: 20px; }
 
-/* The hotbars: a panel on the phone, a module in the workspace. */
+/* The hotbars: a panel on the phone, a module in the wide layout. */
 .hotbar-title {
   margin: 12px 0 6px;
   color: var(--t-accent);
@@ -823,7 +880,7 @@ body.shape-medium .veil {
   color: var(--t-warning);
 }
 .hotbar-problem { color: var(--t-wrong); font-size: 12px; }
-.workspace .hotbar-button { min-height: 32px; font-size: 0.75rem; }
+.wide .hotbar-button { min-height: 32px; font-size: 0.75rem; }
 
 /* The highlights editor, over the settings. */
 .highlights { z-index: 16; }
@@ -1015,12 +1072,26 @@ textarea.hl-input { width: 100%; resize: vertical; font: inherit; font-size: 15p
 }
 .task-description { margin: 6px 0 0; white-space: pre-wrap; }
 
+/* The skill trainer: the character, its points, and a row a skill. */
+.trainer-sheet { margin: 4px 0; }
+.trainer-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.trainer-table th { text-align: left; font-weight: normal; padding: 10px 4px 2px; letter-spacing: 0.06em; }
+.trainer-table td { padding: 3px 4px; border-top: 1px solid var(--t-line); }
+.trainer-table td.num { text-align: right; width: 3.5em; }
+.trainer-table td.goal-changed { color: var(--t-accent); font-weight: 600; }
+.trainer-table td.steps { white-space: nowrap; width: 5.5em; text-align: right; }
+.trainer-table td.steps button { min-width: 2.2em; padding: 2px 6px; }
+.trainer-controls[hidden] { display: none; }
+.trainer-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.trainer-row input { flex: 1; min-width: 8em; }
+.trainer-steps button[aria-pressed="true"] { border-color: var(--t-accent); color: var(--t-accent); }
+
 /* The injury doll: the body drawn plainly, a dot on each hurt part. */
 .injuries-body { display: flex; gap: 12px; align-items: flex-start; }
 .injuries-body .doll { flex: none; width: 96px; height: 128px; }
-.workspace .injuries-body { height: 100%; overflow: auto; }
-.workspace .injuries-body .doll { width: 54px; height: 72px; }
-.workspace .doll-list { font-size: 12px; }
+.wide .injuries-body { height: 100%; overflow: auto; }
+.wide .injuries-body .doll { width: 54px; height: 72px; }
+.wide .doll-list { font-size: 12px; }
 .doll-letter { font: 600 9px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .doll-dot circle { stroke: #000; stroke-width: 0.6; }
 .doll-rank {
@@ -1044,3 +1115,29 @@ textarea.hl-input { width: 100%; resize: vertical; font: inherit; font-size: 15p
 .spell-circle:first-child { margin-top: 0; }
 .spell-row { display: flex; gap: 8px; min-height: 28px; align-items: baseline; }
 .spell-number { min-width: 2.6em; color: var(--t-muted); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* A picture a script placed in the story, between its lines. */
+.line.picture img { display: block; max-width: 100%; max-height: 1024px; object-fit: contain; margin: 4px 0; }
+
+/* The notes: the names beside the note chosen, edited in place. */
+.notes-panes { display: flex; gap: 12px; min-height: 240px; }
+.notes-side { flex: 0 0 150px; display: flex; flex-direction: column; gap: 6px; }
+.notes-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.notes-writer { color: var(--t-muted); font-weight: 600; margin-top: 6px; }
+.notes-name { text-align: left; background: none; border: 0; color: inherit; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+.notes-name.chosen { background: var(--t-inset); }
+.notes-make { display: flex; gap: 4px; }
+.notes-make input { flex: 1; min-width: 0; }
+.notes-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.notes-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.notes-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes-text { width: 100%; box-sizing: border-box; font: inherit; }
+@media (max-width: 600px) { .notes-panes { flex-direction: column; } .notes-side { flex-basis: auto; } }
+
+/* The Ebon Gate merchants at work: a block each, the rules folded. */
+.merchant-list { display: flex; flex-direction: column; gap: 10px; font-size: 13px; line-height: 1.4; }
+.merchant + .merchant { border-top: 1px solid var(--t-line); padding-top: 8px; }
+.merchant-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.merchant-head > time { color: var(--t-muted); font-variant-numeric: tabular-nums; }
+.merchant-room { color: var(--t-muted); }
+.merchant-rules > summary { color: var(--t-muted); cursor: pointer; }

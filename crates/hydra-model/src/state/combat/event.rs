@@ -175,6 +175,48 @@ pub struct Hit {
     pub line: usize,
 }
 
+/// What one hand held as a swing was made: the item's `exist` id when the
+/// wire gave one, and its words.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeldItem {
+    /// `exist=`, the item's identity: two bows of one noun are two bows.
+    pub id: Option<i64>,
+    /// The hand tag's text: `glowbark long bow`.
+    pub name: String,
+}
+
+/// Both hands as a swing was made, from the `<right>` and `<left>` tags
+/// the game sends on every change. A bow is held in the left hand; the
+/// right holds the arrow nocked, or whatever else was in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Held {
+    /// The right hand; `None` when empty or never told.
+    pub right: Option<HeldItem>,
+    /// The left hand; `None` when empty or never told.
+    pub left: Option<HeldItem>,
+}
+
+impl Held {
+    /// The item in either hand whose words are `name`, when one is.
+    #[must_use]
+    pub fn holding(&self, name: &str) -> Option<&HeldItem> {
+        [self.left.as_ref(), self.right.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|item| item.name == name)
+    }
+}
+
+/// The barrier spells up as an attack came in: what could have stopped
+/// it, so a rate has its denominator.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Barriers {
+    /// Wall of Thorns (640): a block before any roll, one attack in five.
+    pub thorns: bool,
+    /// Barkskin (605): the next hit absorbed.
+    pub bark: bool,
+}
+
 /// A flare that rode an attack, with what it did.
 #[allow(clippy::struct_excessive_bools)] // see `Crit`
 #[derive(Debug, Clone, PartialEq)]
@@ -200,6 +242,16 @@ pub struct FlareEvent {
     pub outcomes: Vec<OutcomeKind>,
     /// Its own roll lines.
     pub resolutions: Vec<Resolution>,
+    /// What the line said of it beyond its name, from its definition:
+    /// barkskin's `physical_endured`, `magical_crumbled` and the two between.
+    pub kind: Option<String>,
+    /// Set off by a creature's attack on us, never by a swing of ours: the
+    /// thorns' block, the bark's absorb, an image taking the blow. It is
+    /// that attack's, and no swing of ours may claim it.
+    pub reactive: bool,
+    /// The gauntlets' flare, lent to the weapon: the chunk said `You feel
+    /// drained.` before it, which is the gloves' tell and costs stamina.
+    pub gloves: bool,
     /// Fired BEFORE the swing line (dispel-on-nock, ensorcell's veil): never
     /// the cause of a status the swing's own crit inflicts afterwards.
     pub pre: bool,
@@ -280,6 +332,17 @@ pub struct AttackEvent {
     pub aimed: bool,
     /// The weapon, from the swing line or the def.
     pub weapon: Option<String>,
+    /// A volley's round this arrow fell in, from one: a volley is loosed
+    /// once and its hails fall over the rounds after. `None` for any other
+    /// attack.
+    pub round: Option<u8>,
+    /// What the hands held as the swing was made; stamped by the state as
+    /// the chunk closes, from the hand tags, for our own swings only.
+    pub hands: Option<Held>,
+    /// The barrier spells up as a creature's attack came in; stamped by
+    /// the state as the chunk closes, from the active spells, for inbound
+    /// attacks only.
+    pub barriers: Option<Barriers>,
     /// Opened by a bare `cast` gesture the spell line superseded.
     pub via_cast: bool,
     /// The flare that spawned it.
@@ -487,13 +550,39 @@ pub struct ChunkFacts {
     /// time of their own, and a chunk of facts alone -- a confirmed death --
     /// still has to be recorded at one. `None`: no clock was known.
     pub at: Option<u32>,
+    /// The chunk's lines the reader found to be a flare, a status landing on
+    /// the character or a killing blow, for a frontend to colour
+    /// ([`super::marks`]).
+    pub marks: Vec<super::marks::LineMark>,
+    /// How many living hostile creatures the room held as the chunk closed,
+    /// before this chunk's kills were counted: what a flare that spreads to
+    /// other targets could have reached.
+    pub room_targets: usize,
+    /// The character's gemstones, when they changed since the last chunk
+    /// that carried them: the first listing, a gemstone equipped or
+    /// unequipped. A recorder keeps the last it was handed; a set cannot
+    /// change in combat, so a change ends a hunt.
+    pub gemstones: Option<std::sync::Arc<crate::state::character::gemstones::Gemstones>>,
+    /// The items worn, when the worn list changed since the last chunk that
+    /// carried it: the game sends the list with most attacks, so a recorder
+    /// keeps the last it was handed as what the swings after wore.
+    pub worn: Option<std::sync::Arc<Vec<crate::state::containers::ItemRef>>>,
+    /// The effects up, when the set changed since the last chunk that
+    /// carried it: a spell cast or ended, a buff, debuff or cooldown come or
+    /// gone, the bark formed or crumbled. A recorder keeps the last it was
+    /// handed as what was up until the next.
+    pub effects: Option<std::sync::Arc<Vec<crate::state::effects::ActiveEffect>>>,
 }
 
 impl ChunkFacts {
-    /// Nothing at all.
+    /// Nothing at all: no event, no fact, and no set of gemstones to carry.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         // `at` is when, not what: a stamped chunk with nothing in it is empty
-        self.events.is_empty() && self.facts.is_empty()
+        self.events.is_empty()
+            && self.facts.is_empty()
+            && self.gemstones.is_none()
+            && self.worn.is_none()
+            && self.effects.is_none()
     }
 }

@@ -362,7 +362,44 @@ fn spells_by_number() -> &'static BTreeMap<u16, Spell> {
 /// be a second exception to the no-globals rule for no gain.
 struct Tables {
     spells: BTreeMap<u16, Spell>,
+    /// Each spell's number by its name, lowercased: asked for by every
+    /// tracked effect every frame.
+    by_name: std::collections::HashMap<String, u16>,
     landings: Vec<Landing>,
+    /// The timer effects the game never lists in a dialog, known by their
+    /// messages alone.
+    timers: Vec<TimerMessage>,
+}
+
+/// A timer effect's messages, compiled: the line that puts it up, the line
+/// that takes it down, and how long it lasts when the table states it.
+struct TimerMessage {
+    spell: u16,
+    name: String,
+    /// `^(?:message)$`: the whole line.
+    up: regex::Regex,
+    down: Option<regex::Regex>,
+    /// How long it lasts, in seconds; none when the table does not say.
+    secs: Option<u32>,
+}
+
+/// A timer effect's message seen: the effect goes up, or comes down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TimerChange {
+    /// Its up message: the effect is on, for `secs` when known.
+    Up {
+        /// The spell.
+        spell: u16,
+        /// Its name, as the dialogs would show it.
+        name: String,
+        /// How long it lasts, in seconds; none when the table does not say.
+        secs: Option<u32>,
+    },
+    /// Its down message: the effect is off.
+    Down {
+        /// The spell.
+        spell: u16,
+    },
 }
 
 /// One message that starts a per-character cooldown, compiled.
@@ -403,7 +440,7 @@ fn table() -> &'static Tables {
                     // does not compile is left out, and
                     // `every_cooldown_message_compiles` counts them so that
                     // is loud rather than silent.
-                    let pattern = regex::Regex::new(&format!("^(?:{source})$")).ok()?;
+                    let pattern = crate::pattern::compile(&format!("^(?:{source})$")).ok()?;
                     Some(Landing {
                         spell: spell.number,
                         kind: *kind,
@@ -412,8 +449,83 @@ fn table() -> &'static Tables {
                 })
             })
             .collect();
-        Tables { spells, landings }
+        let timers = spells
+            .values()
+            .filter(|spell| spell.is(Role::Timer))
+            .filter_map(|spell| {
+                let up =
+                    crate::pattern::compile(&format!("^(?:{})$", spell.message_up.as_deref()?))
+                        .ok()?;
+                let down = spell
+                    .message_down
+                    .as_deref()
+                    .and_then(|down| crate::pattern::compile(&format!("^(?:{down})$")).ok());
+                let secs = spell
+                    .duration(CastType::SelfCast)
+                    .and_then(Duration::minutes)
+                    .and_then(seconds);
+                Some(TimerMessage {
+                    spell: spell.number,
+                    name: spell.name.trim().to_owned(),
+                    up,
+                    down,
+                    secs,
+                })
+            })
+            .collect();
+        // The first spell of a name keeps it, as a scan found it.
+        let mut by_name = std::collections::HashMap::new();
+        for spell in spells.values() {
+            by_name
+                .entry(spell.name.trim().to_ascii_lowercase())
+                .or_insert(spell.number);
+        }
+        Tables {
+            spells,
+            by_name,
+            landings,
+            timers,
+        }
     })
+}
+
+/// `minutes` as whole seconds; none for a duration that is no length.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked in range first
+fn seconds(minutes: f32) -> Option<u32> {
+    let secs = (minutes * 60.0).round();
+    (secs >= 0.0 && secs <= f32::from(u16::MAX)).then_some(secs as u32)
+}
+
+/// A line that puts a timer effect up or takes it down: one the game never
+/// lists in a dialog, so its messages are the only word of it. `None` for
+/// any other line.
+#[must_use]
+pub fn timer_change(line: &str) -> Option<TimerChange> {
+    let line = line.trim();
+    if line.is_empty() {
+        return None;
+    }
+    table().timers.iter().find_map(|timer| {
+        if timer.up.is_match(line) {
+            return Some(TimerChange::Up {
+                spell: timer.spell,
+                name: timer.name.clone(),
+                secs: timer.secs,
+            });
+        }
+        timer
+            .down
+            .as_ref()
+            .is_some_and(|down| down.is_match(line))
+            .then_some(TimerChange::Down { spell: timer.spell })
+    })
+}
+
+/// How many timer effects have an up message that compiles: what
+/// [`timer_change`] watches for.
+#[must_use]
+pub fn timer_messages() -> usize {
+    table().timers.len()
 }
 
 /// A line that starts a per-character cooldown, and who it lands on.
@@ -559,9 +671,11 @@ pub fn spell(number: u16) -> Option<&'static Spell> {
 /// A spell by name, case-insensitively.
 #[must_use]
 pub fn spell_named(name: &str) -> Option<&'static Spell> {
-    spells_by_number()
-        .values()
-        .find(|spell| spell.name.eq_ignore_ascii_case(name.trim()))
+    let table = table();
+    table
+        .by_name
+        .get(&name.trim().to_ascii_lowercase())
+        .and_then(|number| table.spells.get(number))
 }
 
 /// Every spell, by number.

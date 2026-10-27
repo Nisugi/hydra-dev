@@ -43,6 +43,8 @@ fn a_fully_known_session() -> GameState {
         "<progressBar id='mana' value='42'/>",
         "<prompt time=\"1789775821\">R&gt;</prompt>\n",
     ));
+    // A cast roundtime, as `<castTime value=...>` sets it.
+    state.cast_time_ends = Some(1_789_775_826);
     // An effect, in the shape a real `incant 515` carried.
     state.effects.insert(
         "515".to_owned(),
@@ -132,6 +134,11 @@ fn facts_the_burst_omits_return_to_unknown() {
         state.roundtime_ends,
         Some(1_789_775_824),
         "an absolute server epoch survives a reconnect -- clearing it made          `in_roundtime` report `Some(false)` during a live roundtime"
+    );
+    assert_eq!(
+        state.cast_time_ends,
+        Some(1_789_775_826),
+        "cast roundtime is an absolute server epoch too"
     );
     assert!(
         !state.effects.is_empty(),

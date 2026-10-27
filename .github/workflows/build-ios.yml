@@ -38,13 +38,17 @@ jobs:
     name: Build (iOS, TestFlight upload)
     # App Store Connect takes only builds made with the current iOS SDK, so
     # the runner is pinned to the Xcode that has it.
-    runs-on: ${{ inputs.runner }}
+    # self-hosted alone would match any of the author's machines: the Mac
+    # is asked for by name.
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "macOS"]') || inputs.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
+      # The author's machine keeps its target folder between runs.
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
 
       - name: Build Hydra for the phone
         run: cargo build --release -p hydra-ios --target aarch64-apple-ios

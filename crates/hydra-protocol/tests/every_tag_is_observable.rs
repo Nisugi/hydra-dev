@@ -63,6 +63,10 @@ const OBSERVABLE_VIA: &[(&str, &str)] = &[
     ("left", "dispatched whole; body is LeftHand.item"),
     ("right", "dispatched whole; body is RightHand.item"),
     ("worldEvent", "dispatched whole; body is WorldEvent.text"),
+    (
+        "egMerchant",
+        "dispatched whole; body is EbonGateMerchant.text",
+    ),
     ("dialogData", "the next ProgressBar.dialog becomes None"),
 ];
 

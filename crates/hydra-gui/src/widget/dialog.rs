@@ -2,18 +2,21 @@
 //! (`hydra_model::state::dialogs`): the Betrayer panel's blood points and
 //! items, the combat panel's buttons, a panel an event adds.
 //!
-//! Drawn in the order its parts came, one to a line: a label's text, a bar, a
-//! button, a link or a drop-down that sends its command. Not where the game
-//! places each part: its anchors, percent coordinates and `justify` bitfield
-//! are not used yet. A part that sends nothing and says nothing, an edit box or
-//! a skin, is left out.
+//! When its parts say where they go, each is put there
+//! (`hydra_ui::dialog_layout`): its offsets and anchors placed in the game's
+//! pixels, scaled to the widget's width, a label aligned as its `justify`
+//! says. Otherwise they are drawn in the order they came, one to a line. A
+//! part is a label's text, a bar, or a button, link, picture or drop-down
+//! that sends its command; one that sends nothing and says nothing, an edit
+//! box or a skin, is drawn as nothing.
 //!
 //! A command starting `_` is the client's own and is sent without an echo,
 //! as a dragged item is (`crate::carry`); any other is sent as typed. A
 //! dialog of another character's, followed, sends nothing.
 
 use hydra_model::GameState;
-use hydra_model::state::dialogs::Part;
+use hydra_model::state::dialogs::{Dialog, Part};
+use hydra_ui::dialog_layout;
 
 use super::Clicked;
 
@@ -36,10 +39,17 @@ pub(super) fn dialog(
         ui.weak("Closed by the game.");
     }
     let mut sent = None;
-    ui.add_enabled_ui(own, |ui| {
-        for (part_id, part) in &dialog.parts {
-            if let Some(command) = draw_part(ui, part_id, part) {
-                sent = Some(command);
+    let placed = dialog_layout::place(
+        dialog_layout::controls_of(dialog),
+        dialog_layout::declared_height(dialog),
+    );
+    ui.add_enabled_ui(own, |ui| match placed {
+        Some(placed) => sent = positioned(ui, dialog, &placed),
+        None => {
+            for (part_id, part) in &dialog.parts {
+                if let Some(command) = draw_part(ui, part_id, part) {
+                    sent = Some(command);
+                }
             }
         }
     });
@@ -47,16 +57,67 @@ pub(super) fn dialog(
     sent.map(Clicked::FromGame)
 }
 
+/// Draw each part where the dialog's layout puts it, scaled to the width
+/// the widget has; the command one sent, when one did.
+fn positioned(
+    ui: &mut egui::Ui,
+    dialog: &Dialog,
+    (places, (width, height)): &dialog_layout::Placed<usize>,
+) -> Option<String> {
+    let scale = (ui.available_width() / width).clamp(0.5, 3.0);
+    let (whole, _) = ui.allocate_exact_size(
+        egui::vec2(width * scale, height * scale),
+        egui::Sense::hover(),
+    );
+    let mut sent = None;
+    for (at, (x, y, w, h)) in places {
+        let Some((id, part)) = dialog.parts.get(*at) else {
+            continue;
+        };
+        // A point others hang from, as UberBar's wound pictures are.
+        if *w <= 0.0 || *h <= 0.0 {
+            continue;
+        }
+        let place = egui::Rect::from_min_size(
+            whole.min + egui::vec2(x * scale, y * scale),
+            egui::vec2(w * scale, h * scale),
+        );
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(place).layout(aligned(part)));
+        if let Some(command) = draw_part(&mut inside, id, part) {
+            sent = Some(command);
+        }
+    }
+    sent
+}
+
+/// How a part's contents sit in its place: a label as its `justify` says,
+/// its low two bits left, centre or right; the rest from the left.
+fn aligned(part: &Part) -> egui::Layout {
+    let Part::Label { attrs, .. } = part else {
+        return egui::Layout::left_to_right(egui::Align::Center);
+    };
+    let justify = attrs
+        .iter()
+        .find(|(name, _)| name == "justify")
+        .and_then(|(_, value)| value.parse::<u8>().ok())
+        .unwrap_or(0);
+    match justify & 3 {
+        1 => egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+        2 => egui::Layout::right_to_left(egui::Align::Center),
+        _ => egui::Layout::left_to_right(egui::Align::Center),
+    }
+}
+
 /// Draw one part; the command it sends, when clicked or chosen.
 fn draw_part(ui: &mut egui::Ui, id: &str, part: &Part) -> Option<String> {
     let attrs = match part {
-        Part::Label(text) => {
+        Part::Label { text, .. } => {
             if !text.trim().is_empty() {
                 ui.label(text);
             }
             return None;
         }
-        Part::Bar { percent, text } => {
+        Part::Bar { percent, text, .. } => {
             let fill = f32::from(u16::try_from(*percent).unwrap_or(100).min(100)) / 100.0;
             ui.add(egui::ProgressBar::new(fill).text(text));
             return None;
@@ -183,6 +244,7 @@ mod tests {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    notes: None,
                     trainer: None,
                     hydra: true,
                 };
@@ -208,5 +270,80 @@ mod tests {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
             ["trade points", "_cmbtpl configure dialog"]
         );
+    }
+
+    /// A dialog whose labels hang from each other is drawn as they hang: a
+    /// value on its name's row, right of it, the next name below.
+    #[test]
+    fn a_dialogs_labels_are_put_where_their_anchors_say() {
+        use hydra_protocol::Frame;
+        let mut ashryn = snapshot();
+        let label = |id: &str, value: &str, place: &[(&str, &str)]| Frame::Label {
+            id: id.to_owned(),
+            value: value.to_owned(),
+            dialog: Some("UberBar".to_owned()),
+            attrs: place
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+        };
+        for frame in [
+            Frame::DialogOpen {
+                id: "UberBar".to_owned(),
+                title: None,
+                attrs: Vec::new(),
+            },
+            label(
+                "ublog",
+                "Today:",
+                &[("top", "4"), ("left", "5"), ("width", "80")],
+            ),
+            label(
+                "ublogv",
+                "1,234",
+                &[("anchor_left", "ublog"), ("top", "4"), ("left", "0")],
+            ),
+            label(
+                "ubhour",
+                "AVG/Hr:",
+                &[
+                    ("anchor_top", "ublog"),
+                    ("top", "2"),
+                    ("left", "5"),
+                    ("width", "80"),
+                ],
+            ),
+        ] {
+            ashryn.state.apply(&frame);
+        }
+        let story = story();
+        let widget = Widget::Dialog("UberBar".to_owned());
+        let mut harness = Harness::builder()
+            .with_size((300.0, 200.0))
+            .build_ui(move |ui| {
+                let seen = Seen {
+                    snapshot: Some(&ashryn),
+                    story: &story,
+                    who: None,
+                    open: &[],
+                    tags: None,
+                    minimap: None,
+                    travel: None,
+                    notes: None,
+                    trainer: None,
+                    hydra: true,
+                };
+                let _ = widget.draw(ui, &seen, Id::new("dialog"));
+            });
+        harness.run();
+        let today = harness.get_by_label("Today:").rect();
+        let value = harness.get_by_label("1,234").rect();
+        let hour = harness.get_by_label("AVG/Hr:").rect();
+        assert!(value.left() > today.right() - 1.0, "right of its name");
+        assert!(
+            (value.center().y - today.center().y).abs() < 2.0,
+            "on its name's row"
+        );
+        assert!(hour.top() >= today.bottom() - 1.0, "the next name below");
     }
 }

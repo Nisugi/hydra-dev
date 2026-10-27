@@ -25,7 +25,15 @@ pub(super) fn draw(
     chosen: &super::Chosen,
 ) -> Option<super::Clicked> {
     let state = seen.snapshot.map(|snapshot| &snapshot.state);
-    let look = chosen.look.clone().or_else(|| widget.bar_look());
+    // A panel shows its stat's emblem: the widget says which.
+    let look = chosen
+        .look
+        .clone()
+        .or_else(|| widget.bar_look())
+        .map(|mut look| {
+            look.stat = widget.emblem(look.second_emblem);
+            look
+        });
     let lines = chosen.lines.unwrap_or_default();
     let look = look.as_ref();
     let named = |label: &str| {
@@ -42,9 +50,16 @@ pub(super) fn draw(
     };
     match widget {
         // Never for another character's compass: a click would move this
-        // window's character.
+        // window's character. A set's pictures once they are read, and words
+        // till then.
         Widget::Compass => {
-            return room::compass(ui, state, seen.who.is_none()).map(super::Clicked::Send);
+            let goes = seen.who.is_none();
+            let pictured = chosen
+                .compass
+                .as_deref()
+                .and_then(|set| crate::compass_art::compass(ui, state, set, goes));
+            let went = pictured.map_or_else(|| room::compass(ui, state, goes), |drawn| drawn.went);
+            return went.map(super::Clicked::Send);
         }
         Widget::Combat => {
             let mut clicked = None;
@@ -128,7 +143,8 @@ pub(super) fn draw(
         Widget::Trainer => {
             let mut clicked = None;
             scrolled(ui, &mut |ui| {
-                clicked = super::trainer::trainer(ui, seen.trainer, chosen.profiles.as_deref());
+                clicked =
+                    super::trainer::trainer(ui, seen.trainer, chosen.profiles.as_deref(), false);
             });
             return clicked;
         }
@@ -145,7 +161,12 @@ pub(super) fn draw(
         Widget::Containers => {
             let mut clicked = None;
             let own = seen.who.is_none();
-            scrolled(ui, &mut |ui| clicked = lists::containers(ui, state, own));
+            scrolled(ui, &mut |ui| {
+                clicked = match &chosen.containers {
+                    Some(shown) if own => super::containers::containers(ui, state, shown, id),
+                    _ => lists::containers(ui, state, own),
+                };
+            });
             return clicked;
         }
         Widget::Bestiary => {
@@ -166,6 +187,16 @@ pub(super) fn draw(
             return sent;
         }
         Widget::WorldEvents => scrolled(ui, &mut |ui| status::world_events(ui, state)),
+        // Another character's links only show: its ids are not this
+        // window's to send.
+        Widget::EbonGateMerchants => {
+            let mut clicked = None;
+            let own = seen.who.is_none();
+            scrolled(ui, &mut |ui| {
+                clicked = super::merchants::merchants(ui, id, state, own);
+            });
+            return clicked;
+        }
         Widget::Story => {
             return super::lines::story(ui, seen.story, (seen.open, seen.hydra), (id, lines));
         }
@@ -173,9 +204,8 @@ pub(super) fn draw(
             return super::lines::stream(ui, seen, stream_id, (id, lines));
         }
         Widget::Hydra => hydra(ui, &seen.story.said, id),
-        // The place of the command line: the window draws the line itself
-        // here once its widgets are drawn (`play.rs`), so this only holds
-        // the room.
+        // A play window draws its command line here itself (`play/draw.rs`);
+        // drawn anywhere else, it only holds the room.
         Widget::Input => {
             ui.allocate_space(ui.available_size());
         }
@@ -188,6 +218,7 @@ pub(super) fn draw(
         Widget::GameState => super::state::game_state(ui, state, seen.who, id),
         Widget::Lag => lag(ui, seen.story, &named("Lag")),
         Widget::Travel => return super::travel::travel(ui, seen.travel, seen.who.is_none()),
+        Widget::Notes => return super::notes::notes(ui, id, seen.notes, seen.who.is_none()),
         Widget::Health => vital(
             ui,
             &named("HP"),
@@ -216,6 +247,7 @@ pub(super) fn draw(
             T::Spirit,
             look,
         ),
+        Widget::Vitals => vitals_stack(ui, state, look),
         Widget::FieldExperience => vital(
             ui,
             &named("Field"),
@@ -359,7 +391,30 @@ pub(super) fn draw(
         Widget::Resources => scrolled(ui, &mut |ui| character::resources(ui, state)),
         Widget::Objectives => scrolled(ui, &mut |ui| character::objectives(ui, state)),
         Widget::Indicator(indicator) => {
-            status::indicator(ui, *indicator, state, &named(indicator.name()));
+            status::indicator(
+                ui,
+                *indicator,
+                state,
+                &named(indicator.name()),
+                chosen.indicator.as_ref(),
+            );
+        }
+        // Another character's is lit by its state alone: its flags and
+        // custom statuses are its own window's.
+        Widget::CustomIndicator => {
+            let custom = chosen.custom.as_ref();
+            let name = custom.map_or(super::custom_indicator::UNNAMED, |custom| custom.name());
+            let marks = seen
+                .who
+                .is_none()
+                .then_some((&seen.story.flags, &seen.story.statuses));
+            super::custom_indicator::draw(
+                ui,
+                custom,
+                (state, marks),
+                (&named(name), chosen.indicator.as_ref()),
+                id,
+            );
         }
         Widget::Statuses => {
             let now = state.and_then(hydra_model::GameState::game_time_now);
@@ -369,12 +424,14 @@ pub(super) fn draw(
         }
         Widget::Effects(category) => {
             let mut clicked = None;
+            let look = chosen.effects.clone().unwrap_or_default();
             scrolled(ui, &mut |ui| {
                 clicked = super::effects::list(
                     ui,
                     *category,
                     state,
                     (chosen.tracked.as_ref(), chosen.circles.as_ref()),
+                    &look,
                 );
             });
             return clicked;
@@ -386,15 +443,20 @@ pub(super) fn draw(
             });
             return clicked;
         }
+        Widget::Chip => {
+            super::chip::draw(ui, id, chosen.chip.as_ref(), state, chosen.tracked.as_ref());
+            return None;
+        }
         Widget::Timers => {
             let mut clicked = None;
             let look = chosen.timers.clone().unwrap_or_default();
+            let rows = chosen.effects.clone().unwrap_or_default();
             scrolled(ui, &mut |ui| {
                 clicked = super::effects::timers(
                     ui,
                     state,
                     (chosen.tracked.as_ref(), chosen.circles.as_ref()),
-                    &look,
+                    (&look, &rows),
                 );
             });
             return clicked;
@@ -463,20 +525,116 @@ fn vital(ui: &mut egui::Ui, label: &str, vital: Option<Vital>, token: T, look: O
     ui.add(drawn.fitted(ui));
 }
 
+/// The vitals stacked (`bar::stack`): the spirit orb in the centre, the
+/// health, mana and stamina rings round it, in the largest square the
+/// widget has, centred. The rings draw with `look`'s fill strip, strip
+/// background and track; the orb with the glass Hydra ships.
+fn vitals_stack(ui: &mut egui::Ui, state: Option<&GameState>, look: Option<&bar::Look>) {
+    use bar::stack::{Art, Part, Stack};
+    let part = |vital: Option<Vital>, token: T| Part {
+        amount: vital.map(|vital| Amount {
+            percent: vital.percent,
+            current: vital.current,
+            max: vital.max,
+        }),
+        color: theme::color(ui.ctx(), token),
+    };
+    let fill = look
+        .and_then(|look| look.fill_image.as_deref())
+        .and_then(|path| crate::pictures::strip(ui.ctx(), path))
+        .map(|image| (image.id(), image.size_vec2()));
+    let background = look
+        .and_then(|look| look.background.as_deref())
+        .and_then(|path| {
+            let image = crate::pictures::strip(ui.ctx(), path)?;
+            Some(bar::Background::Strip {
+                image: image.id(),
+                size: image.size_vec2(),
+                span: crate::pictures::strip_spans(ui.ctx(), path),
+            })
+        });
+    let stack = Stack {
+        spirit: part(state.and_then(GameState::spirit), T::Spirit),
+        rings: [
+            part(state.and_then(GameState::health), T::Health),
+            part(state.and_then(GameState::mana), T::Mana),
+            part(state.and_then(GameState::stamina), T::Stamina),
+        ],
+        art: Art {
+            fill,
+            background,
+            track: look.map_or_else(bar::Track::default, |look| look.track),
+            glass: bar::orb_glass(ui.ctx()),
+        },
+    };
+    let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+    let words = stack.words();
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::ProgressIndicator,
+            ui.is_enabled(),
+            words.clone(),
+        )
+    });
+    if ui.is_rect_visible(rect) {
+        stack.paint(ui.painter(), rect);
+    }
+}
+
 /// `bar` as `look` says, its images among it.
 pub(super) fn as_looks<'a>(ui: &egui::Ui, bar: Bar<'a>, look: Option<&bar::Look>) -> Bar<'a> {
     let Some(look) = look else {
         return bar;
     };
     let mut drawn = bar.look(look);
-    if let Some(overlay) = look.overlay.as_deref().and_then(|path| overlay(ui, path)) {
-        drawn = drawn.overlay(overlay);
+    // An orb's overlay is its rim, whole, or a vessel, whose inside is the
+    // orb's fill seen through its mask; a panel's an emblem style, its
+    // stat's picture in it; a ring's or a bar's a kit folder.
+    if let Some(path) = look.overlay.as_deref() {
+        if look.fills == bar::Fills::Panel {
+            let picture = look.stat.and_then(|stat| {
+                let file = std::path::Path::new(path).join(format!("{stat}.png"));
+                image(ui, &file.to_string_lossy())
+            });
+            if let Some(picture) = picture {
+                drawn = drawn.emblem(picture.id());
+            }
+        } else if look.fills != bar::Fills::Orb {
+            if let Some(kit) = crate::pictures::kit(ui.ctx(), path) {
+                drawn = drawn.kit(kit);
+            }
+        } else if crate::pictures::is_vessel(path) {
+            let fill = look.fill_image.as_deref();
+            if let Some(vessel) = crate::pictures::vessel(ui.ctx(), path, fill) {
+                drawn = drawn.vessel(vessel);
+            }
+        } else if let Some(overlay) = overlay(ui, path) {
+            drawn = drawn.overlay(overlay);
+        }
     }
-    if let Some(image) = look.background.as_deref().and_then(|path| image(ui, path)) {
-        drawn = drawn.background(image.id());
+    // An orb's background is its glass, whole; a ring's or a bar's a strip
+    // from a pack, which says whether it spans.
+    if let Some(path) = look.background.as_deref() {
+        if look.fills == bar::Fills::Orb {
+            if let Some(image) = image(ui, path) {
+                drawn = drawn.background(image.id());
+            }
+        } else if let Some(image) = crate::pictures::strip(ui.ctx(), path) {
+            let span = crate::pictures::strip_spans(ui.ctx(), path);
+            drawn = drawn.track_strip(image.id(), image.size_vec2(), span);
+        }
     }
-    if let Some(image) = look.fill_image.as_deref().and_then(|path| image(ui, path)) {
-        drawn = drawn.fill_image(image.id());
+    // A ring's or a bar's fill is a strip, wrapped round or laid along it:
+    // read so it repeats. An orb's is laid over its square.
+    let fill = look.fill_image.as_deref().and_then(|path| {
+        if look.fills == bar::Fills::Orb {
+            image(ui, path)
+        } else {
+            crate::pictures::strip(ui.ctx(), path)
+        }
+    });
+    if let Some(image) = fill {
+        drawn = drawn.fill_image(image.id(), image.size_vec2());
     }
     drawn
 }

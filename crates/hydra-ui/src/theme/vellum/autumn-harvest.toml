@@ -1,0 +1,34 @@
+# Vellum's "autumn-harvest" theme, as Hydra wears it.
+name = "Autumn Harvest"
+
+[recipe]
+seed = "#ff6f00"
+background = "#2a1810"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#2a1810"
+surface = "#3e2723"
+raised = "#2a1810"
+inset = "#3e2723"
+line = "#bf360c"
+line_strong = "#bf360c"
+text = "#fff8e1"
+muted = "#ffe0b2"
+selection = "#bf360c"
+tab = "#ffcc80"
+tab_shown = "#fff8e1"
+accent = "#ff6f00"
+link = "#ff9800"
+hydra = "#ff6f00"
+warning = "#ffc107"
+wrong = "#d32f2f"
+speech = "#ffb74d"
+whisper = "#ffe0b2"
+thought = "#ffcc80"
+command = "#fff8e1"
+unhurt = "#000000"

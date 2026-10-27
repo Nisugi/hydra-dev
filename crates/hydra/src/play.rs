@@ -9,6 +9,7 @@
 use std::time::{Duration, Instant};
 
 use hydra_protocol::Frame;
+use hydra_session::stream_rules::StreamRules;
 use hydra_session::{Event, State, SupervisedSession};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::error::RecvError;
@@ -21,6 +22,10 @@ use crate::render::Renderer;
 /// How long a quit waits for the game to close the connection.
 const QUIT_DEADLINE: Duration = Duration::from_secs(10);
 
+/// How long Hydra waits, as it stops, for the recording still being
+/// written: a stalled disk may hold it a while.
+const FILES_SETTLE: Duration = Duration::from_secs(30);
+
 /// Log in and play until the session ends.
 ///
 /// # Errors
@@ -31,7 +36,8 @@ pub async fn run(target: Target) -> Result<(), String> {
     let handle = session.handle();
     let alone = crate::relay::alone(&handle, &login.game_code, &login.character);
     let lichs = crate::lich_command::Lichs::default();
-    crate::commands::install(&handle, &login, alone, &lichs);
+    // Terminal play keeps no stream rules: `.history export` sorts nothing again.
+    crate::commands::install(&handle, &login, alone, &lichs, StreamRules::default());
     crate::table::give_typing(&handle, &login.game_code, &login.character);
     lichs.once_ready(&handle, &format!("{}:{}", login.game_code, login.character));
     let cancel = session.cancel_token();
@@ -126,7 +132,20 @@ pub async fn run(target: Target) -> Result<(), String> {
         Ok(end) => eprintln!("\n[hydra] session ended: {:?}", end.stopped_because),
         Err(e) => eprintln!("\n[hydra] the session task failed: {e}"),
     }
+    hydra_lookout::save_all();
+    settle_files().await;
     Ok(())
+}
+
+/// The recording settles on a thread of its own: waited for, or the
+/// process ends with its tail unwritten.
+async fn settle_files() {
+    let settled = tokio::task::spawn_blocking(|| hydra_net::behind::settle_all(FILES_SETTLE))
+        .await
+        .unwrap_or(false);
+    if !settled {
+        eprintln!("[hydra] the recording was still being written as Hydra stopped");
+    }
 }
 
 /// The character's login and a supervised session for it, not yet running:
@@ -139,6 +158,12 @@ pub async fn run(target: Target) -> Result<(), String> {
 pub fn supervised(target: Target) -> Result<(Login, SupervisedSession<LiveConnector>), String> {
     let login = target.resolve()?;
     let password = account::password(&login.account).map_err(|e| e.to_string())?;
-    let session = crate::session::supervised_with(&login, password, crate::session::crit_tables())?;
+    // The stream rules in the data folder, read once.
+    let rules = hydra_session::stream_rules::StreamRules::default();
+    if let Some(why) = hydra_board::stream_rules::load(&account::data_dir(), &rules) {
+        eprintln!("{why}");
+    }
+    let session =
+        crate::session::supervised_with(&login, password, crate::session::crit_tables(), &rules)?;
     Ok((login, session))
 }

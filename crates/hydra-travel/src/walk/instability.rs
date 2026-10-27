@@ -89,8 +89,11 @@ pub enum Sensed {
     /// Pulled towards a strong one in this place: the three lines after,
     /// the room's title, description and exits.
     Pulled {
+        /// The room's title, as the first line after the pull.
         title: String,
+        /// The room's description, as the second.
         description: String,
+        /// The room's exits, as the third: `Obvious paths: ...`.
         paths: String,
     },
     /// The walker stands in it.

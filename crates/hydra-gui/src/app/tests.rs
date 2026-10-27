@@ -59,7 +59,13 @@ fn sent(lines: &mut mpsc::UnboundedReceiver<String>) -> Vec<String> {
 fn harness<'a>(app: App) -> Harness<'a, App> {
     let mut harness = Harness::builder()
         .with_size((1200.0, 900.0))
-        .build_ui_state(|ui, app: &mut App| app.draw(ui), app);
+        .build_ui_state(
+            |ui, app: &mut App| {
+                crate::fixture::steady_cursor(ui.ctx());
+                app.draw(ui);
+            },
+            app,
+        );
     harness.run();
     harness
 }
@@ -176,37 +182,25 @@ fn a_bound_key_sends_on_its_window() {
     );
 }
 
-/// The commands a key's macro sends, in order: those before a wait at
-/// once, the rest once it is over, and a wait's frame asked for.
+/// A key's macro is a chain the session runs, its waits the session's:
+/// the window keeps nothing back. A seat with no session sends each
+/// command at once, in order, and a chain that reads wrong sends nothing.
 #[test]
-fn a_macro_waits_between_its_commands() {
+fn a_macro_is_a_chain_the_session_runs() {
     let data = data("waits");
     let (mut app, seat, mut lines, _runtime) = ashryn(&data);
     let seats = [Arc::clone(&seat)];
     let now = Instant::now();
-    let made = Macro::Send("stance off\rprep 118\rs1.5\rcast\rs1\rstance def".to_owned());
-    app.send_macro(&seat, &made, now);
-    assert_eq!(sent(&mut lines), ["stance off", "prep 118"]);
+    let made = Macro::Send("stance off, prep 118, s1.5, cast, rt, stance def".to_owned());
+    App::send_macro(&seat, &made);
     assert_eq!(
-        app.send_due(&seats, now + Duration::from_millis(1400)),
-        Some(Duration::from_millis(100)),
-        "nothing yet, and a frame asked for when the first is due"
+        sent(&mut lines),
+        ["stance off", "prep 118", "cast", "stance def"],
+        "an idle seat, with no session to run the chain, sends its commands"
     );
-    assert_eq!(
-        app.send_due(&seats, now + Duration::from_millis(1500)),
-        Some(Duration::from_secs(1))
-    );
-    assert_eq!(sent(&mut lines), ["cast"]);
     assert_eq!(app.send_due(&seats, now + Duration::from_secs(3)), None);
-    assert_eq!(sent(&mut lines), ["stance def"]);
-
-    // A command due on a character that has gone is dropped, not kept for
-    // a seat that may be given out again; the wait it was in is over.
-    let now = Instant::now();
-    app.send_macro(&seat, &Macro::Send("s1\rhide".to_owned()), now);
-    assert_eq!(app.send_due(&[], now + Duration::from_secs(2)), None);
-    assert_eq!(app.send_due(&seats, now + Duration::from_secs(3)), None);
-    assert!(sent(&mut lines).is_empty(), "gone: its hide is dropped");
+    App::send_macro(&seat, &Macro::Send("s1, rt".to_owned()));
+    assert!(sent(&mut lines).is_empty(), "nothing to send");
 }
 
 /// A key that fills the input puts its text there, not sent, the cursor
@@ -468,9 +462,9 @@ fn a_key_bound_on_the_page_binds_and_moves_between_files() {
 fn the_page_waiting_takes_the_forks_key() {
     let data = data("waiting");
     let (mut app, seat, _lines, _runtime) = ashryn(&data);
-    app.settings.open_at(
+    app.editors.open_at(
         Some(format!("{}:{}", seat.game, seat.name)),
-        Some(crate::settings_menu::KEYS),
+        crate::editors_menu::Editor::Keybinds,
     );
     let mut harness = harness(app);
     // A frame for the menu's scrolled contents to settle.
@@ -498,6 +492,44 @@ fn the_page_waiting_takes_the_forks_key() {
         harness.query_by_label("Numpad8").is_some(),
         "the new key's row, waiting for what it does"
     );
+}
+
+/// A key pressed with a modifier, while the Keys page waits for one, is
+/// taken with it held: the modifier's own press, which comes first, is
+/// passed over, never taken for the key.
+#[test]
+fn the_page_waiting_takes_a_key_with_its_modifier() {
+    let data = data("modifier");
+    let (mut app, seat, _lines, _runtime) = ashryn(&data);
+    app.editors.open_at(
+        Some(format!("{}:{}", seat.game, seat.name)),
+        crate::editors_menu::Editor::Keybinds,
+    );
+    let mut harness = harness(app);
+    // A frame for the menu's scrolled contents to settle.
+    harness.run();
+    harness.get_by_label("Add a key").click();
+    harness.run();
+    let press = |key| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::ALT,
+    };
+    harness.event(press(egui::Key::AltLeft));
+    harness.run();
+    assert!(
+        harness.query_by_label_contains("AltLeft").is_none(),
+        "Alt alone is no key"
+    );
+    harness.event(press(egui::Key::Num1));
+    harness.run();
+    assert!(
+        harness.query_by_label("Alt+Digit1").is_some(),
+        "the new key's row, Alt held"
+    );
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 /// The play window with the keyboard is the one whose keys the fork is told
@@ -590,7 +622,8 @@ fn a_letter_nothing_binds_is_still_typed() {
     );
 }
 
-mod settings;
+mod editors;
+pub(crate) mod settings;
 
 /// `.keys import` of a player's Wrayth set: its keys into Ashryn's own
 /// file, bound at once, the story answering; the line never sent to the
@@ -641,7 +674,75 @@ fn keys_import_brings_a_wrayth_set_into_the_characters_keys() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
-/// `.controller` opens the settings menu at the Controller page, the
+/// `.keys import` of Vellum's folder: its global keys into every
+/// character's, Vellum's own defaults left; Ashryn's profile into Ashryn's
+/// keys, a key every character's now does left out; a profile of a
+/// character Hydra does not know named, not imported; never the game's.
+#[test]
+fn keys_import_brings_vellums_folder_into_each_characters_keys() {
+    let data = data("import-vellum");
+    std::fs::create_dir_all(data.join("layouts")).expect("a folder");
+    let vellum = data.join(".vellum-fe");
+    let shipped = include_str!("../../../hydra-board/tests/fixtures/vellum_keybinds.toml");
+    let write = |file: &str, text: &str| {
+        let path = vellum.join(file);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        std::fs::write(path, text).expect("written");
+    };
+    write(
+        "global/keybinds.toml",
+        &format!("{shipped}\n\"ctrl+f5\" = {{ macro_text = \"stance offensive\\r\" }}\n"),
+    );
+    write(
+        "profiles/Ashryn/keybinds.toml",
+        "[user]\nf5 = { macro_text = \"hide\\r\" }\n\"ctrl+f5\" = { macro_text = \"stance offensive\\r\" }\n",
+    );
+    write(
+        "profiles/Zorak/keybinds.toml",
+        "[user]\nf5 = { macro_text = \"search\\r\" }\n",
+    );
+    let (mut app, seat, mut lines, _runtime) = ashryn(&data);
+    app.seat(&[Arc::clone(&seat)]);
+    app.asked(
+        &egui::Context::default(),
+        &[Arc::clone(&seat)],
+        &seat,
+        Asked::Send(format!(".keys import {}", vellum.display())),
+    );
+    assert!(sent(&mut lines).is_empty(), "never the game's");
+    let every = std::fs::read_to_string(data.join(crate::keys::FILE)).expect("written");
+    let mine = std::fs::read_to_string(app.mine_path(&seat)).expect("written");
+    let answered: Vec<String> = seat
+        .story()
+        .lines
+        .iter()
+        .filter_map(|(_, shown)| match shown {
+            hydra_ui::Shown::Said(notice) => Some(notice.lines().join(" ")),
+            _ => None,
+        })
+        .collect();
+    let _ = std::fs::remove_dir_all(&data);
+    assert!(every.contains("stance offensive"), "{every}");
+    assert!(!every.contains("sw"), "Vellum's own numpad left: {every}");
+    assert!(mine.contains("hide"), "{mine}");
+    assert!(
+        !mine.contains("stance"),
+        "every character's does it: {mine}"
+    );
+    for words in [
+        "1 imported from global/keybinds.toml into every character's keys",
+        "56 still at Vellum's own defaults",
+        "1 imported from profiles/Ashryn/keybinds.toml into Ashryn's keys; 1 already so",
+        "Not characters Hydra knows, so not imported: Zorak.",
+    ] {
+        assert!(
+            answered.iter().any(|said| said.contains(words)),
+            "{words}: {answered:?}"
+        );
+    }
+}
+
+/// `.controller` opens the Editors window at the Controller page, the
 /// character's own or with `global` every character's; never the game's.
 #[test]
 fn controller_opens_its_settings_page() {
@@ -657,11 +758,13 @@ fn controller_opens_its_settings_page() {
     };
     ask(&mut app, ".controller");
     assert!(sent(&mut lines).is_empty(), "never the game's");
-    assert!(app.settings.open);
-    assert_eq!(app.settings.page(), Some(crate::settings_menu::CONTROLLER));
-    assert_eq!(app.settings.character(), Some("GS3:Ashryn"));
+    assert_eq!(
+        app.editors.showing(),
+        Some(crate::editors_menu::Editor::Controller)
+    );
+    assert_eq!(app.editors.character(), Some("GS3:Ashryn"));
     ask(&mut app, ".controller global");
-    assert_eq!(app.settings.character(), None);
+    assert_eq!(app.editors.character(), None);
     ask(&mut app, ".controller reload");
     assert!(sent(&mut lines).is_empty());
     let _ = std::fs::remove_dir_all(&data);
@@ -884,5 +987,63 @@ fn opened_again_the_windows_open_only_the_play_windows_left_open() {
     app.write_waiting();
     assert!(open.window_kept());
     assert!(!shut.window_kept());
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A frame that panics is caught, and every window is asked to close: the
+/// characters play on behind them rather than ending with Hydra.
+#[test]
+fn a_frame_that_panics_closes_the_windows() {
+    let mut harness = Harness::builder().build_ui_state(
+        |ui, caught: &mut Option<bool>| {
+            let drawn = shielded(|| panic!("a fault while drawing"));
+            if !drawn {
+                close_all(ui.ctx());
+            }
+            *caught = Some(drawn);
+        },
+        None,
+    );
+    // One frame: a window asked to close asks for another, so this never
+    // settles.
+    harness.step();
+    assert_eq!(harness.state(), &Some(false), "caught");
+    let root = &harness.output().viewport_output[&egui::ViewportId::ROOT];
+    assert!(
+        root.commands.contains(&egui::ViewportCommand::Close),
+        "{:?}",
+        root.commands
+    );
+}
+
+/// A character reconnected is a new seat: its window is carried over as it
+/// was, the history typed into it still there, rather than read again from
+/// a file a save may not have reached.
+#[test]
+fn a_reconnected_character_keeps_its_window() {
+    let data = data("reconnected");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime");
+    let sessions = Sessions::default();
+    let (first, _first) = Seat::idle(1, "Ashryn");
+    sessions.attach(Arc::clone(&first));
+    let mut app = App::new(sessions.clone(), runtime.handle().clone(), &data);
+    app.seat(&sessions.glance(Instant::now()).seats);
+    let typed = app
+        .characters
+        .get_mut(&1)
+        .expect("seated")
+        .play
+        .type_line("look");
+    assert_eq!(typed.as_deref(), Some("look"));
+
+    sessions.detach(1);
+    let (again, _again) = Seat::idle(2, "Ashryn");
+    sessions.attach(Arc::clone(&again));
+    app.seat(&sessions.glance(Instant::now()).seats);
+    assert!(!app.characters.contains_key(&1), "the old seat is gone");
+    let play = &app.characters.get(&2).expect("seated again").play;
+    assert_eq!(play.history_lines(), ["look"], "carried over");
     let _ = std::fs::remove_dir_all(&data);
 }

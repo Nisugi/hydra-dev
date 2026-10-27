@@ -29,6 +29,9 @@ use ratatui::style::Style;
 use super::{Bit, Row, Seen, State, button, link, note, word};
 use crate::theme::{Colors, rgb};
 
+/// What parts a hotbar button's press: its bar's name, then its id.
+pub const HOTBAR_APART: char = '\u{1f}';
+
 /// The quick bar: its pages along the top, then the page shown.
 pub(super) fn quick(seen: &Seen<'_>) -> Vec<Row> {
     let colors = seen.colors;
@@ -176,7 +179,6 @@ pub(super) fn hotbar(seen: &Seen<'_>, state: &State, width: u16) -> Vec<Row> {
         rows.push(names);
     }
     let bar = &file.bars[page];
-    let symbol = seat.symbols(data).0;
     let unknown = GameState::default();
     let none = Flags::default();
     let world = seen
@@ -211,16 +213,14 @@ pub(super) fn hotbar(seen: &Seen<'_>, state: &State, width: u16) -> Vec<Row> {
             }
             let face = fitted(&label, cell.saturating_sub(1));
             let style = face_style(&look, colors);
-            let pressed = seen
-                .own
-                .then(|| {
-                    hydra_board::hotbar_command(&file, (&bar.name, &button_of.id), &world, symbol)
-                        .ok()
-                })
-                .flatten();
-            row.push(match pressed {
-                Some(command) => button(face, style, format!("typed:{command}")),
-                None => word(face, style),
+            row.push(if seen.own {
+                button(
+                    face,
+                    style,
+                    format!("hotbar:{}{HOTBAR_APART}{}", bar.name, button_of.id),
+                )
+            } else {
+                word(face, style)
             });
             row.push(word(" ", colors.canvas()));
         }
@@ -320,7 +320,9 @@ mod tests {
         assert_eq!(text[0], "  Hide      Stand");
         assert_eq!(
             hits.at(2, 0),
-            Some(&Target::Button(format!("{PRESS}typed:hide")))
+            Some(&Target::Button(format!(
+                "{PRESS}hotbar:hunt{HOTBAR_APART}a"
+            )))
         );
         let _ = std::fs::remove_dir_all(&data);
     }

@@ -1,0 +1,34 @@
+# Vellum's "sepia-parchment" theme, as Hydra wears it.
+name = "Sepia Parchment"
+
+[recipe]
+seed = "#daa520"
+background = "#2b2419"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#2b2419"
+surface = "#3a2f23"
+raised = "#2b2419"
+inset = "#3a2f23"
+line = "#8b7355"
+line_strong = "#8b7355"
+text = "#f4e8d0"
+muted = "#d4c5a9"
+selection = "#8b7355"
+tab = "#e8d5b0"
+tab_shown = "#f4e8d0"
+accent = "#daa520"
+link = "#cd853f"
+hydra = "#daa520"
+warning = "#ff8c00"
+wrong = "#dc143c"
+speech = "#d2b48c"
+whisper = "#d4c5a9"
+thought = "#e8d5b0"
+command = "#f4e8d0"
+unhurt = "#000000"

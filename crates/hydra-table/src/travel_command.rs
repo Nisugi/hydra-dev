@@ -79,10 +79,10 @@ pub(crate) fn family(
             };
             let notice = match said {
                 Ok(Said::Lines(lines)) => Notice::prose(NoticeKind::Info, lines),
-                Ok(Said::Table(lines)) => Notice::table(NoticeKind::Info, lines),
+                Ok(Said::Table(lines)) => crate::commands::table_or_help(lines, HELP),
                 Err(why) => Notice::line(NoticeKind::Error, format!("Travel: {why}")),
             };
-            handle.say_unlogged(notice.answering());
+            handle.say(notice.answering());
         });
         Some(Claimed::Done)
     })
@@ -666,6 +666,9 @@ async fn go(
     whom: Option<String>,
     claim: Claim,
 ) -> Result<Said, String> {
+    // Out of a player's shop first: no map holds one, so where the walk
+    // starts could not be told from inside it.
+    leave_a_shop(handle).await;
     let here = here(handle, dir, roster_name).await?;
     let (instance, name) = crate::pages::who(roster_name)?;
     let _ = file::save_last_room(dir, instance, name, here.room.0);
@@ -703,7 +706,11 @@ async fn go(
                 // No way there: said before setting out, so the walk under
                 // way is not stopped for one that cannot go.
                 if !reachable(&here, goal) && into.is_none() {
-                    return by_sea(&here, &what, format!("I know no way to {what} from here."));
+                    let none = match side_unknown(&here) {
+                        Some(why) => format!("I know no way to {what} from here: {why}"),
+                        None => format!("I know no way to {what} from here."),
+                    };
+                    return by_sea(&here, &what, none);
                 }
                 Ok(Way::Land(goal, into))
             }
@@ -765,6 +772,47 @@ async fn go(
         },
     };
     Ok(Said::Lines(vec![said]))
+}
+
+/// How long a step out of a player's shop is waited for.
+const SHOP_STEP: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Step out of a player's shop, when the character stands in one the map
+/// does not know (`hydra_travel::walk::preflight::out_of_a_shop`): each
+/// step's arrival waited for, a few seconds at most.
+async fn leave_a_shop(handle: &SessionHandle) {
+    let Ok(map) = map().await else {
+        return;
+    };
+    let Some(snapshot) = handle.snapshot().await else {
+        return;
+    };
+    if route::here(&map, &snapshot.state, None).is_some() {
+        return;
+    }
+    let Some(steps) = hydra_travel::walk::preflight::out_of_a_shop(&snapshot.state.room) else {
+        return;
+    };
+    for step in steps {
+        let before = handle
+            .snapshot()
+            .await
+            .map(|snapshot| snapshot.state.arrivals);
+        if !handle.write(&step, hydra_session::Origin::Travel).await {
+            return;
+        }
+        let until = tokio::time::Instant::now() + SHOP_STEP;
+        while tokio::time::Instant::now() < until {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let now = handle
+                .snapshot()
+                .await
+                .map(|snapshot| snapshot.state.arrivals);
+            if now != before {
+                break;
+            }
+        }
+    }
 }
 
 /// Whether any way leads from where the character is to `goal`.
@@ -984,6 +1032,9 @@ async fn shown(
     // Where it is, for a tie between rooms that read alike next time.
     let _ = file::save_last_room(dir, instance, name, here.room.0);
     let character = roster_name.to_owned();
+    // The way by sea, should there be none by land, as `.go2` would go.
+    let by_sea = sea::teller(handle, dir, roster_name).await;
+    let gigas = Gigas::of(handle, dir, roster_name).await;
     blocking(move || {
         // No exit of the map goes into the plane: the way is found by
         // searching, so there is no route to show.
@@ -1007,15 +1058,34 @@ async fn shown(
             Meant::Several(rooms) => return Ok(Said::Table(several(&here.map, &what, &rooms))),
             Meant::Nowhere => return Err(format!("I do not know a way to {what} from here.")),
         };
-        let legs = route::itinerary(&here.map, &here.walker, here.room, goal)
-            .ok_or_else(|| format!("There is no way to {what} ({}) from here.", goal.0))?;
+        let Some(legs) = route::itinerary(&here.map, &here.walker, here.room, goal) else {
+            // No way by land: the journey `.go2` would make by sea.
+            let Some(sea) = by_sea(&here, &what) else {
+                return Err(format!("There is no way to {what} ({}) from here.", goal.0));
+            };
+            let mut lines = sea.lines;
+            if let Some((to, legs)) = &sea.walk {
+                lines.extend(gigas.said(&here, *to, legs));
+                hydra_map::show_route(
+                    &character,
+                    Some(hydra_map::ShownRoute {
+                        rooms: std::iter::once(here.room.0)
+                            .chain(legs.iter().map(|leg| leg.to.0))
+                            .collect(),
+                    }),
+                );
+            }
+            return Ok(Said::Lines(lines));
+        };
         if legs.is_empty() {
             return Ok(Said::Lines(vec![already(goal, whom.as_deref())]));
         }
         let lines = if brief {
             vec![in_a_line(&here.map, goal, &legs, whom.as_deref())]
         } else {
-            route::table(&here.map, here.room, &legs)
+            let mut lines = route::table(&here.map, here.room, &legs);
+            lines.extend(gigas.said(&here, goal, &legs));
+            lines
         };
         hydra_map::show_route(
             &character,
@@ -1032,6 +1102,68 @@ async fn shown(
         })
     })
     .await?
+}
+
+/// What `.route2` knows of the gigas fragments `.go2` would spend: whether
+/// the Travel page lets it, the fragments it keeps back, and how many the
+/// character carries, as the game last said.
+struct Gigas {
+    on: bool,
+    least: u64,
+    carried: Option<u64>,
+}
+
+impl Gigas {
+    /// As the Travel page and the character are now.
+    async fn of(handle: &SessionHandle, dir: &Path, roster_name: &str) -> Self {
+        let settings = crate::pages::travel_settings(dir, roster_name);
+        let carried = handle
+            .snapshot()
+            .await
+            .and_then(|snapshot| snapshot.state.character.currency.gigas_artifact_fragments);
+        Self {
+            on: settings.on("use_gigas_hwtravel"),
+            least: hydra_travel::walk::preflight::gigas_least(&settings),
+            carried,
+        }
+    }
+
+    /// What is said of the way by gigas fragments `.go2` takes in place of
+    /// the long way `legs` walks from `here` to `goal`: nothing, where it
+    /// does not take the long way or the Travel page does not let it.
+    fn said(&self, here: &Here, goal: RoomId, legs: &[route::Leg]) -> Vec<String> {
+        if !self.on {
+            return Vec::new();
+        }
+        let path: Vec<RoomId> = std::iter::once(here.room)
+            .chain(legs.iter().map(|leg| leg.to))
+            .collect();
+        let Some(way) = hydra_travel::walk::preflight::gigas_way(&here.map, &path, here.room, goal)
+        else {
+            return Vec::new();
+        };
+        let place = here
+            .map
+            .room(way.teleporter)
+            .and_then(|room| room.title.first().cloned())
+            .unwrap_or_default();
+        let how = way.commands.join(", ");
+        let least = self.least;
+        vec![match self.carried {
+            Some(carried) if carried < least => format!(
+                "You carry {carried} gigas fragments, fewer than the {least} kept back: .go2 \
+                 walks the long way."
+            ),
+            Some(carried) => format!(
+                "With your {carried} gigas fragments, .go2 goes by {place} instead ({how}), and \
+                 on from where that lands."
+            ),
+            None => format!(
+                "With at least {least} gigas fragments, .go2 goes by {place} instead ({how}), \
+                 and on from where that lands: it counts them as it sets out."
+            ),
+        }]
+    }
 }
 
 /// Standing at `goal` already, with `whom` if it is a character's room.
@@ -1187,6 +1319,32 @@ fn notes(dir: &Path, instance: &str, name: &str) -> Result<Notes, String> {
     file::load(dir, instance, name).map_err(|why| why.to_string())
 }
 
+/// The places the way out of which is priced on which side the character
+/// came in by: the place's location on the map, the memory, and what the
+/// Travel page calls it.
+const SIDED: [(&str, &str, &str); 2] = [
+    (
+        "the Hinterwilds",
+        "hinterwilds_location",
+        "Hinterwilds side",
+    ),
+    ("the Red Forest", "redforest_location", "Red Forest side"),
+];
+
+/// Why there may be no way out of here: the character stands in a place
+/// left by the side it came in by, and no side is remembered. Said so the
+/// player can set it on the Travel page rather than wonder at the map.
+fn side_unknown(here: &Here) -> Option<String> {
+    let location = here.map.room(here.room)?.location.as_deref()?;
+    let (place, memory, called) = SIDED.iter().find(|(place, ..)| *place == location)?;
+    (!here.notes.memories.contains_key(*memory)).then(|| {
+        format!(
+            "I do not know which side you came into {place} from, so the way back is not \
+             priced. Set {called} on the Travel page, or ride in again."
+        )
+    })
+}
+
 /// The character as it is now.
 async fn here(handle: &SessionHandle, dir: &Path, roster_name: &str) -> Result<Here, String> {
     let (instance, name) = crate::pages::who(roster_name)?;
@@ -1211,6 +1369,39 @@ async fn here(handle: &SessionHandle, dir: &Path, roster_name: &str) -> Result<H
 #[cfg(test)]
 mod tests {
     use super::{Claim, stop_walk, to_whom, way_named, ways_listed};
+
+    /// Inside a place left by the side it was entered from, with no side
+    /// remembered, a walk with no way out says which setting to set; with
+    /// the side remembered, or anywhere else, it says nothing more.
+    #[test]
+    fn no_way_out_names_the_side_not_known() {
+        use std::sync::Arc;
+
+        use hydra_travel::{Map, Room, RoomId, Walker, file::Notes};
+
+        use super::{Here, side_unknown};
+
+        let rooms: Vec<Room> = serde_json::from_str(
+            r#"[{"id":1,"location":"the Hinterwilds"},{"id":2,"location":"Icemule Trace"}]"#,
+        )
+        .expect("rooms");
+        let map = Arc::new(Map::from_rooms(rooms).expect("a map"));
+        let mut here = Here {
+            map,
+            walker: Walker::default(),
+            notes: Notes::default(),
+            room: RoomId(1),
+        };
+        let why = side_unknown(&here).expect("not known");
+        assert!(why.contains("Hinterwilds side"), "{why}");
+        here.notes
+            .memories
+            .insert("hinterwilds_location".to_owned(), "IM".to_owned());
+        assert_eq!(side_unknown(&here), None);
+        here.room = RoomId(2);
+        here.notes.memories.clear();
+        assert_eq!(side_unknown(&here), None);
+    }
 
     /// A way is named by its number or by a word of its label; a word that
     /// names none or more than one is refused.

@@ -141,13 +141,28 @@ mod hunt_log_defs {
         ]);
         let disc = bolded(129_629_246, "disciple", "a flayed gigas disciple");
         let her = bolded(129_629_246, "disciple", "her");
-        let rift = parse(&[
-            &format!(
-                "Zeal twisting {her} features, {disc} raises a raw and fleshless hand overhead and draws it down, {her} shattered fingernails slicing open a tear in the fabric of the world."
-            ),
-            "Writhing, milky tentacles burst forth from the tortured spatial anomaly, grasping blindly through the areas they glisten with vile humors.",
-            "<pushBold/>[SMR result: 61 (Open d100: 67, Penalty: 53)]<popBold/>",
-        ]);
+        // Rolled but not yet resolved as the prompt comes: held for the
+        // next chunk, which brings the result.
+        let mut state = GameState::default();
+        let held = run(
+            &mut state,
+            &[
+                &format!(
+                    "Zeal twisting {her} features, {disc} raises a raw and fleshless hand overhead and draws it down, {her} shattered fingernails slicing open a tear in the fabric of the world."
+                ),
+                "Writhing, milky tentacles burst forth from the tortured spatial anomaly, grasping blindly through the areas they glisten with vile humors.",
+                "<pushBold/>[SMR result: 61 (Open d100: 67, Penalty: 53)]<popBold/>",
+            ],
+        );
+        assert!(
+            held.events.is_empty(),
+            "held for its result: {:?}",
+            names(&held)
+        );
+        let rift = run(
+            &mut state,
+            &["The tentacles grasp blindly at the air about you."],
+        );
         let s = one(&shrap);
         assert_eq!(
             (s.name.as_str(), s.inbound, outs(s), results(s)),
@@ -381,18 +396,15 @@ mod hunt_log_defs {
             .map(|e| (e.name.as_str(), outs(e)))
             .collect();
         got.sort();
-        assert_eq!(
-            got,
-            [
-                ("natural", vec![OutcomeKind::Evade]),
-                ("unknown", vec![OutcomeKind::Intercept])
-            ]
-        );
+        // The bark's absorb, printed before the fling it absorbed, is the
+        // fling's: one attack, dodged and absorbed both, as the game said.
+        assert_eq!(got, [("natural", vec![OutcomeKind::Evade])]);
         let fling = f
             .events
             .iter()
             .find(|e| e.name == "natural")
             .expect("fling");
+        assert_eq!(flares(fling), ["barkskin"]);
         assert_eq!(
             (
                 fling.inbound,

@@ -1,4 +1,5 @@
-//! A progress bar: it fills across or upright (or as an orb or a ring), its
+//! A progress bar: it fills across or upright (or as an orb, a ring, or a
+//! panel under its stat's emblem), its
 //! height and width adjustable, with an overlay laid over it, and text
 //! inside it, outside it on any of the four sides, or none -- the text
 //! numbers, a percent, a label, or any mix of them.
@@ -7,7 +8,9 @@
 //! ([`Overlay::framed`]). Unlike egui's own bar, an empty bar paints no
 //! sliver of fill at zero.
 
-use egui::{Align2, Color32, Sense, Vec2, WidgetInfo, WidgetType};
+use std::sync::Arc;
+
+use egui::{Align2, Color32, Galley, Rect, Sense, Vec2, WidgetInfo, WidgetType};
 
 use crate::theme::readable_on;
 
@@ -29,6 +32,25 @@ pub enum Fills {
     Orb,
     /// A ring, filling clockwise from the top.
     Ring,
+    /// A panel the fill rises in from the bottom, its stat's emblem over
+    /// its middle: the whole of its space, as wide and tall as it is given.
+    Panel,
+}
+
+/// The track under a ring's or a bar's fill where no background picture is
+/// chosen: what the empty part shows, so a ring at nothing still shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Track {
+    /// A tube: the band shaded across its width, darker at the edges and
+    /// lighter in the middle.
+    #[default]
+    Tube,
+    /// A tube with a dark, dull cast of the bar's colour.
+    Tinted,
+    /// The fill's own strip, faint and uncoloured: the fill brings it to
+    /// full brightness as it fills. With no fill strip, a tube.
+    Ghost,
 }
 
 /// Where a bar's text goes.
@@ -46,6 +68,9 @@ pub enum Place {
     Left,
     /// To the bar's right.
     Right,
+    /// Its label and the game's word above it, its numbers and percent in
+    /// its lower right corner: an emblem panel's.
+    Corner,
     /// No text at all.
     Hidden,
 }
@@ -101,15 +126,21 @@ pub struct Look {
     /// none is the theme's for its kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
-    /// An image laid over it, stretched, by its file's path; none unset.
+    /// An image laid over it, by its path: an orb's rim, a whole picture;
+    /// a ring's or a bar's kit, the folder holding its rails, caps and
+    /// `kit.toml`. None unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlay: Option<String>,
     /// An image under its fill, in place of its trough, by its file's path:
-    /// an empty orb's glass.
+    /// an orb's glass, or a ring's or a bar's strip background; none, and an
+    /// orb wears the glass Hydra ships, a ring or a bar its [`Self::track`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
-    /// An image its fill uncovers as it fills, in place of its colour, by its
-    /// file's path: a liquid.
+    /// What a ring or a bar shows under its fill with no background chosen.
+    #[serde(default, skip_serializing_if = "is_default_track")]
+    pub track: Track,
+    /// An image its fill uncovers as it fills, by its file's path: a liquid,
+    /// grey art in the fill's colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill_image: Option<String>,
     /// A ring's thickness, in percent of its radius.
@@ -125,21 +156,44 @@ pub struct Look {
     /// the lowest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<Threshold>,
+    /// Its words' colour, red, green and blue, when the player chose one;
+    /// none is black or white inside the bar, whichever reads over what is
+    /// behind them, and the theme's text colour beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<[u8; 3]>,
+    /// The colour of the outline round its words, when the player chose
+    /// one; none is the other of black and white from the words inside the
+    /// bar, and no outline beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline_color: Option<[u8; 3]>,
+    /// The outline's width, in points: 0 none, at most [`Look::OUTLINE_MOST`].
+    #[serde(
+        default = "Look::default_outline",
+        skip_serializing_if = "Look::is_default_outline"
+    )]
+    pub outline: u8,
+    /// Its stat's second emblem, where it has one: stamina's lungs rather
+    /// than its winged boot, the pulse's bell rather than its watch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_emblem: bool,
+    /// The stat whose emblem a panel shows, its picture's name in an
+    /// emblem style (`health`, `stamina_lungs`): set as the widget is
+    /// drawn, from what it shows, and never saved.
+    #[serde(skip)]
+    pub stat: Option<&'static str>,
 }
 
-/// From `from` percent up, a bar fills in `color`, until a higher
-/// threshold takes over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Threshold {
-    /// The percent it begins at, 0-100.
-    pub from: u8,
-    /// Its colour, red, green and blue.
-    pub color: [u8; 3],
-}
+pub use hydra_board::targets::Threshold;
 
 impl Look {
     /// A ring's thickness unless the player chose: a quarter of its radius.
     pub const RING: u8 = 25;
+
+    /// The outline round a bar's words unless the player chose: a point.
+    pub const OUTLINE: u8 = 1;
+
+    /// The widest an outline round a bar's words may be, in points.
+    pub const OUTLINE_MOST: u8 = 4;
 
     /// A saved colour that is the one its kind had before Hydra had themes
     /// (`token.bare()`) is read as none: a layout saved then held every
@@ -156,6 +210,18 @@ impl Look {
     const fn default_ring() -> u8 {
         Self::RING
     }
+
+    const fn default_outline() -> u8 {
+        Self::OUTLINE
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if hands a reference"
+    )]
+    const fn is_default_outline(outline: &u8) -> bool {
+        *outline == Self::OUTLINE
+    }
 }
 
 impl Fills {
@@ -164,6 +230,65 @@ impl Fills {
     #[must_use]
     pub const fn round(self) -> bool {
         matches!(self, Self::Orb | Self::Ring)
+    }
+
+    /// Whether it stands upright, filling up or down: a panel too.
+    #[must_use]
+    pub const fn upright(self) -> bool {
+        matches!(self, Self::Up | Self::Down | Self::Panel)
+    }
+}
+
+/// Whether a track is the one a bar starts with, left out of its file.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_track(track: &Track) -> bool {
+    *track == Track::default()
+}
+
+/// An image under a bar's fill, in place of its trough.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Background {
+    /// A whole picture over the bar's frame: an orb's glass.
+    Whole(egui::TextureId),
+    /// A strip of `size` pixels, round a ring or along a bar: once over,
+    /// stretched, when it spans; else repeated at its own scale, as a fill
+    /// strip is. The texture must repeat.
+    Strip {
+        /// The strip, read so it repeats.
+        image: egui::TextureId,
+        /// Its size in pixels, which says how far one goes.
+        size: Vec2,
+        /// Once over, stretched, rather than repeated.
+        span: bool,
+    },
+}
+
+/// Where a bar's words are drawn again, in the outline's colour, for an
+/// outline `width` points wide: none for 0; a point each way for 1; and for
+/// a wider one, each way and each corner at every point out to its width.
+fn outline_offsets(width: u8) -> Vec<Vec2> {
+    let ways = |out: f32| {
+        [
+            Vec2::new(-out, 0.0),
+            Vec2::new(out, 0.0),
+            Vec2::new(0.0, -out),
+            Vec2::new(0.0, out),
+        ]
+    };
+    match width {
+        0 => Vec::new(),
+        1 => ways(1.0).to_vec(),
+        _ => (1..=width)
+            .map(f32::from)
+            .flat_map(|out| {
+                ways(out).into_iter().chain([
+                    Vec2::new(-out, -out),
+                    Vec2::new(out, -out),
+                    Vec2::new(-out, out),
+                    Vec2::new(out, out),
+                ])
+            })
+            .collect(),
     }
 }
 
@@ -194,9 +319,21 @@ pub struct Bar<'a> {
     place: Place,
     says: Says,
     overlay: Option<Overlay>,
-    background: Option<egui::TextureId>,
-    fill_image: Option<egui::TextureId>,
+    kit: Option<Kit>,
+    vessel: Option<Vessel>,
+    emblem: Option<egui::TextureId>,
+    background: Option<Background>,
+    track: Track,
+    fill_image: Option<(egui::TextureId, Vec2)>,
     ring: u8,
+    /// Its words' colour, when chosen.
+    text_color: Option<Color32>,
+    /// Its words' outline's colour, when chosen.
+    outline_color: Option<Color32>,
+    /// Its words' outline's width, in points.
+    outline: u8,
+    /// Words at its right end, its others at its left: [`Self::end`].
+    end: Option<&'a str>,
 }
 
 /// The gap between a bar and text outside it.
@@ -212,7 +349,7 @@ fn thinned(bar: egui::Rect, fills: Fills, thickness: f32) -> egui::Rect {
     let size = match fills {
         Fills::Right | Fills::Left => Vec2::new(bar.width(), bar.height().min(thickness)),
         Fills::Up | Fills::Down => Vec2::new(bar.width().min(thickness), bar.height()),
-        Fills::Orb | Fills::Ring => return bar,
+        Fills::Orb | Fills::Ring | Fills::Panel => return bar,
     };
     egui::Rect::from_center_size(bar.center(), size)
 }
@@ -231,10 +368,27 @@ impl<'a> Bar<'a> {
             place: Place::default(),
             says: Says::default(),
             overlay: None,
+            kit: None,
+            vessel: None,
+            emblem: None,
             background: None,
+            track: Track::default(),
             fill_image: None,
             ring: Look::RING,
+            text_color: None,
+            outline_color: None,
+            outline: Look::OUTLINE,
+            end: None,
         }
+    }
+
+    /// `end` written over its right end, in figures of one width so ends
+    /// line up down a list, and its other words over its left, cut short
+    /// with an ellipsis before they reach it: an effect's name and its time
+    /// left. An empty `end` still puts its words at the left.
+    pub fn end(mut self, end: &'a str) -> Self {
+        self.end = Some(end);
+        self
     }
 
     /// The fill's colour; the theme's selection colour otherwise.
@@ -291,18 +445,92 @@ impl<'a> Bar<'a> {
             drawn = drawn.fill(crate::theme::rgb(color));
         }
         drawn.ring = look.ring;
+        drawn.track = look.track;
+        drawn.text_color = look.text_color.map(crate::theme::rgb);
+        drawn.outline_color = look.outline_color.map(crate::theme::rgb);
+        drawn.outline = look.outline.min(Look::OUTLINE_MOST);
         drawn
     }
 
-    /// An image under the fill, in place of the trough.
+    /// A whole picture under the fill, over the bar's frame: an orb's glass.
     pub fn background(mut self, image: egui::TextureId) -> Self {
-        self.background = Some(image);
+        self.background = Some(Background::Whole(image));
         self
     }
 
-    /// An image the fill uncovers as it fills, in place of its colour.
-    pub fn fill_image(mut self, image: egui::TextureId) -> Self {
-        self.fill_image = Some(image);
+    /// A strip under the fill, of `size` pixels, round a ring or along a
+    /// bar: once over when it spans, else repeated at its own scale.
+    pub fn track_strip(mut self, image: egui::TextureId, size: Vec2, span: bool) -> Self {
+        self.background = Some(Background::Strip { image, size, span });
+        self
+    }
+
+    /// What a ring or a bar shows under its fill with no background.
+    pub fn track(mut self, track: Track) -> Self {
+        self.track = track;
+        self
+    }
+
+    /// Its shape painted in `bar_rect`, its trough and fill the colours
+    /// given, and what lies over it: as a vessel, when it is an orb that is
+    /// one; else its track, fill, overlay and kit. Whether the fill covers
+    /// the middle.
+    fn painted(
+        &self,
+        painter: &egui::Painter,
+        bar_rect: egui::Rect,
+        (trough, fill): (Color32, Color32),
+    ) -> bool {
+        let share = self
+            .value
+            .map_or(0.0, |amount| shape::share(amount.percent));
+        if let (Some(vessel), Fills::Orb) = (&self.vessel, self.fills) {
+            let frame = shape::frame(self.fills, bar_rect);
+            return vessel::paint(painter, frame, share, vessel, fill);
+        }
+        let paint = shape::Paint {
+            trough,
+            fill,
+            background: self.glassed(painter.ctx()),
+            track: self.track,
+            kit: self.kit,
+            fill_image: self.fill_image,
+            ring: f32::from(self.ring) / 100.0,
+        };
+        let covered = shape::paint(painter, self.fills, bar_rect, share, &paint);
+        self.dressed(painter, bar_rect, paint.ring);
+        covered
+    }
+
+    /// Its overlay and its kit over the fill in `bar_rect`, those it has.
+    fn dressed(&self, painter: &egui::Painter, bar_rect: egui::Rect, ring: f32) {
+        let frame = shape::frame(self.fills, bar_rect);
+        if let Some(overlay) = self.overlay {
+            overlay.paint(painter, frame);
+        }
+        if let Some(kit) = &self.kit {
+            shape::kit(painter, self.fills, frame, kit, ring);
+        }
+        if let (Some(emblem), Fills::Panel) = (self.emblem, self.fills) {
+            let side = frame.width().min(frame.height());
+            let square = Rect::from_center_size(frame.center(), Vec2::splat(side));
+            let whole = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            painter.image(emblem, square, whole, Color32::WHITE);
+        }
+    }
+
+    /// Its background: as given, or, for an orb with none chosen, the
+    /// glass Hydra ships.
+    fn glassed(&self, ctx: &egui::Context) -> Option<Background> {
+        self.background
+            .or_else(|| (self.fills == Fills::Orb).then(|| Background::Whole(orb_glass(ctx))))
+    }
+
+    /// An image the fill uncovers as it fills, in the fill's colour, of
+    /// `size` pixels: a ring's or a bar's is a strip, wrapped round or laid
+    /// along it at its own scale, so its size says how far one goes.
+    pub fn fill_image(mut self, image: egui::TextureId, size: Vec2) -> Self {
+        self.fill_image = Some((image, size));
         self
     }
 
@@ -311,7 +539,12 @@ impl<'a> Bar<'a> {
     /// shape: a bar filling across and made taller grows taller.
     pub fn fitted(mut self, ui: &egui::Ui) -> Self {
         let room = ui.available_size();
-        let words = self.words();
+        // Beside it, all its words; above a panel, those that name it.
+        let words = if self.place == Place::Corner {
+            self.parts().0
+        } else {
+            self.words()
+        };
         let text = if self.place == Place::Inside || self.place == Place::Hidden || words.is_empty()
         {
             Vec2::ZERO
@@ -326,7 +559,7 @@ impl<'a> Bar<'a> {
                 + Vec2::splat(GAP)
         };
         let left = match self.place {
-            Place::Above | Place::Below => Vec2::new(room.x, room.y - text.y),
+            Place::Above | Place::Below | Place::Corner => Vec2::new(room.x, room.y - text.y),
             Place::Left | Place::Right => Vec2::new(room.x - text.x, room.y),
             Place::Inside | Place::Hidden => room,
         };
@@ -340,9 +573,51 @@ impl<'a> Bar<'a> {
         self
     }
 
+    /// A panel's emblem: drawn square over its middle, as wide as its
+    /// shorter side, in its own colours, whatever the panel holds.
+    pub fn emblem(mut self, emblem: egui::TextureId) -> Self {
+        self.emblem = Some(emblem);
+        self
+    }
+
+    /// An orb drawn as a vessel: its inside under its picture, filled to
+    /// the level its mask's area says, and no glass.
+    pub fn vessel(mut self, vessel: Vessel) -> Self {
+        self.vessel = Some(vessel);
+        self
+    }
+
+    /// A kit over a ring or a bar: its rails and caps over the fill, which
+    /// keeps to the channel between them.
+    pub fn kit(mut self, kit: Kit) -> Self {
+        self.kit = Some(kit);
+        self
+    }
+
     /// The words, in order, joined by spaces; empty for none.
     #[must_use]
     pub fn words(&self) -> String {
+        let said = self.said();
+        match self.end.filter(|end| !end.is_empty()) {
+            Some(end) if said.is_empty() => end.to_owned(),
+            Some(end) => format!("{said} {end}"),
+            None => said,
+        }
+    }
+
+    /// Its words but its [`Self::end`]: what names it and what measures it.
+    fn said(&self) -> String {
+        let (named, measured) = self.parts();
+        [named, measured]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The words in two: what names it, its label and the game's word for
+    /// its state; and what measures it, its numbers and its percent.
+    fn parts(&self) -> (String, String) {
         let mut parts = Vec::new();
         let state = self
             .state
@@ -357,6 +632,8 @@ impl<'a> Bar<'a> {
         if let Some(state) = state {
             parts.push(state.to_owned());
         }
+        let named = parts.join(" ");
+        let mut parts = Vec::new();
         match self.value {
             Some(amount) => {
                 if self.says.numbers
@@ -371,7 +648,7 @@ impl<'a> Bar<'a> {
             None if self.says.numbers || self.says.percent => parts.push("?".to_owned()),
             None => {}
         }
-        parts.join(" ")
+        (named, parts.join(" "))
     }
 
     fn bar_size(&self) -> Vec2 {
@@ -379,6 +656,7 @@ impl<'a> Bar<'a> {
             Fills::Right | Fills::Left => Vec2::new(72.0, 18.0),
             Fills::Up | Fills::Down => Vec2::new(18.0, 72.0),
             Fills::Orb | Fills::Ring => Vec2::splat(48.0),
+            Fills::Panel => Vec2::new(56.0, 72.0),
         })
     }
 }
@@ -386,23 +664,12 @@ impl<'a> Bar<'a> {
 impl egui::Widget for Bar<'_> {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
         let words = self.words();
-        let shown = if self.place == Place::Hidden {
-            String::new()
-        } else {
-            words.clone()
-        };
-        let galley = (!shown.is_empty()).then(|| {
-            ui.painter().layout_no_wrap(
-                shown,
-                egui::TextStyle::Body.resolve(ui.style()),
-                Color32::PLACEHOLDER,
-            )
-        });
+        let (beside, corner) = self.texts(ui);
         let bar = self.bar_size();
-        let text = galley.as_ref().map_or(Vec2::ZERO, |galley| galley.size());
-        let outside = galley.is_some() && self.place != Place::Inside;
+        let text = beside.as_ref().map_or(Vec2::ZERO, |galley| galley.size());
+        let outside = beside.is_some() && self.place != Place::Inside;
         let total = match self.place {
-            Place::Above | Place::Below if outside => {
+            Place::Above | Place::Below | Place::Corner if outside => {
                 Vec2::new(bar.x.max(text.x), bar.y + GAP + text.y)
             }
             Place::Left | Place::Right if outside => {
@@ -412,7 +679,9 @@ impl egui::Widget for Bar<'_> {
         };
         let (rect, response) = ui.allocate_exact_size(total, Sense::hover());
         let bar_rect = match self.place {
-            Place::Above if outside => Align2::CENTER_BOTTOM.align_size_within_rect(bar, rect),
+            Place::Above | Place::Corner if outside => {
+                Align2::CENTER_BOTTOM.align_size_within_rect(bar, rect)
+            }
             Place::Below if outside => Align2::CENTER_TOP.align_size_within_rect(bar, rect),
             Place::Left if outside => Align2::RIGHT_CENTER.align_size_within_rect(bar, rect),
             Place::Right if outside => Align2::LEFT_CENTER.align_size_within_rect(bar, rect),
@@ -431,65 +700,170 @@ impl egui::Widget for Bar<'_> {
             return response;
         }
         let visuals = ui.visuals();
-        let trough = visuals.extreme_bg_color;
+        let (trough, ground) = (visuals.extreme_bg_color, visuals.text_color());
         let fill = self.fill.unwrap_or(visuals.selection.bg_fill);
         let painter = ui.painter();
-        let share = self
-            .value
-            .map_or(0.0, |amount| shape::share(amount.percent));
-        let paint = shape::Paint {
-            trough,
-            fill,
-            background: self.background,
-            fill_image: self.fill_image,
-            ring: f32::from(self.ring) / 100.0,
-        };
-        let covered = shape::paint(painter, self.fills, bar_rect, share, &paint);
-        if let Some(overlay) = self.overlay {
-            overlay.paint(painter, shape::frame(self.fills, bar_rect));
-        }
-        if let Some(galley) = galley {
-            let (at, color) = if outside {
+        let covered = self.painted(painter, bar_rect, (trough, fill));
+        if let Some(galley) = beside {
+            if outside {
                 let anchor = match self.place {
-                    Place::Above => Align2::CENTER_TOP,
+                    Place::Above | Place::Corner => Align2::CENTER_TOP,
                     Place::Below => Align2::CENTER_BOTTOM,
                     Place::Left => Align2::LEFT_CENTER,
                     _ => Align2::RIGHT_CENTER,
                 };
-                (
-                    anchor.align_size_within_rect(galley.size(), rect).min,
-                    visuals.text_color(),
-                )
+                let at = anchor.align_size_within_rect(galley.size(), rect).min;
+                self.write(painter, galley, at, (None, ground));
             } else {
                 let at = Align2::CENTER_CENTER
                     .align_size_within_rect(galley.size(), bar_rect)
                     .min;
-                // Readable over whatever is behind the text's middle.
                 let behind = if covered { fill } else { trough };
-                let color = readable_on(behind);
-                // A one-point outline in the other colour, so the text still
-                // reads where the fill's edge runs through it.
-                let outline = readable_on(color);
-                for offset in [
-                    Vec2::new(-1.0, 0.0),
-                    Vec2::new(1.0, 0.0),
-                    Vec2::new(0.0, -1.0),
-                    Vec2::new(0.0, 1.0),
-                ] {
-                    painter.galley(at + offset, galley.clone(), outline);
-                }
-                (at, color)
-            };
-            painter.galley(at, galley, color);
+                self.write(painter, galley, at, (Some(behind), ground));
+            }
+        }
+        if let Some(galley) = corner {
+            let inner = bar_rect.shrink(CORNER_INSET);
+            let at = Align2::RIGHT_BOTTOM
+                .align_size_within_rect(galley.size(), inner)
+                .min;
+            let behind = self.behind(bar_rect, inner.right_bottom(), (trough, fill));
+            self.write(painter, galley, at, (Some(behind), ground));
+        }
+        if let Some(end) = self.end.filter(|_| self.place != Place::Hidden) {
+            self.ends(ui, bar_rect, end, (trough, fill, ground));
         }
         response
     }
 }
 
+/// How far in from a bar's edge its corner words sit.
+const CORNER_INSET: f32 = 3.0;
+
+impl Bar<'_> {
+    /// Its words laid out: those beside it or over it, as its place says;
+    /// and, for [`Place::Corner`], its measures apart, for its corner.
+    fn texts(&self, ui: &egui::Ui) -> (Option<Arc<Galley>>, Option<Arc<Galley>>) {
+        // Words at its ends are laid out by `ends`, over it.
+        if self.end.is_some() {
+            return (None, None);
+        }
+        let lay = |text: String| {
+            (!text.is_empty()).then(|| {
+                ui.painter().layout_no_wrap(
+                    text,
+                    egui::TextStyle::Body.resolve(ui.style()),
+                    Color32::PLACEHOLDER,
+                )
+            })
+        };
+        match self.place {
+            Place::Hidden => (None, None),
+            Place::Corner => {
+                let (named, measured) = self.parts();
+                (lay(named), lay(measured))
+            }
+            _ => (lay(self.words()), None),
+        }
+    }
+
+    /// Its words over its left end, cut short with an ellipsis before they
+    /// reach `end`, and `end` over its right in figures of one width; each
+    /// readable on what lies behind it, the bar's `trough` or `fill`.
+    fn ends(
+        &self,
+        ui: &egui::Ui,
+        bar_rect: Rect,
+        end: &str,
+        (trough, fill, ground): (Color32, Color32, Color32),
+    ) {
+        let painter = ui.painter();
+        let body = egui::TextStyle::Body.resolve(ui.style());
+        let figures = egui::FontId::monospace(body.size);
+        let inner = bar_rect.shrink2(Vec2::new(CORNER_INSET, 0.0));
+        let end = painter.layout_no_wrap(end.to_owned(), figures, Color32::PLACEHOLDER);
+        let end_at = Align2::RIGHT_CENTER.align_size_within_rect(end.size(), inner);
+        let mut job =
+            egui::text::LayoutJob::simple_singleline(self.said(), body, Color32::PLACEHOLDER);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(
+            (end_at.min.x - GAP - inner.min.x).max(0.0),
+        );
+        let named = painter.layout_job(job);
+        let named_at = Align2::LEFT_CENTER.align_size_within_rect(named.size(), inner);
+        let behind = |at: Rect| self.behind(bar_rect, at.center(), (trough, fill));
+        let over = behind(named_at);
+        self.write(painter, named, named_at.min, (Some(over), ground));
+        let over = behind(end_at);
+        self.write(painter, end, end_at.min, (Some(over), ground));
+    }
+
+    /// What lies behind the point `at` of the bar drawn in `bar_rect`: its
+    /// fill where the fill reaches, else its trough.
+    fn behind(
+        &self,
+        bar_rect: Rect,
+        at: egui::Pos2,
+        (trough, fill): (Color32, Color32),
+    ) -> Color32 {
+        let share = self
+            .value
+            .map_or(0.0, |amount| shape::share(amount.percent));
+        let frame = shape::frame(self.fills, bar_rect);
+        if share > 0.0 && shape::filled(frame, self.fills, share).contains(at) {
+            fill
+        } else {
+            trough
+        }
+    }
+
+    /// `galley` painted at `at`: beside the bar (`over` none) in its words'
+    /// colour or the window's `ground` text colour, outlined only when an
+    /// outline's colour was chosen; or over the bar, readable on `over`,
+    /// outlined in the other colour so it reads where the fill's edge runs
+    /// through it.
+    fn write(
+        &self,
+        painter: &egui::Painter,
+        galley: Arc<Galley>,
+        at: egui::Pos2,
+        (over, ground): (Option<Color32>, Color32),
+    ) {
+        let (color, outline) = match over {
+            None => (self.text_color.unwrap_or(ground), self.outline_color),
+            Some(behind) => {
+                let color = self.text_color.unwrap_or_else(|| readable_on(behind));
+                let outline = self.outline_color.unwrap_or_else(|| readable_on(color));
+                (color, Some(outline))
+            }
+        };
+        if let Some(outline) = outline {
+            for offset in outline_offsets(self.outline) {
+                painter.galley(at + offset, galley.clone(), outline);
+            }
+        }
+        painter.galley(at, galley, color);
+    }
+}
+
+/// The glass every orb wears until the player chooses another: deep
+/// smoked, in the orbs' shared layout.
+const ORB_GLASS: (&str, &[u8]) = (
+    "built-in:orb_background",
+    include_bytes!("../assets/orb_background.png"),
+);
+
+/// The glass Hydra ships, as a texture.
+pub(crate) fn orb_glass(ctx: &egui::Context) -> egui::TextureId {
+    crate::pictures::built_in(ctx, ORB_GLASS).id()
+}
+
 mod overlay;
 mod shape;
+pub mod stack;
+pub mod vessel;
 
-pub use overlay::Overlay;
+pub use overlay::{Kit, Overlay, Picture};
+pub use vessel::Vessel;
 
 #[cfg(test)]
 mod tests;

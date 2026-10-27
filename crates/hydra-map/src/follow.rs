@@ -98,7 +98,12 @@ impl Follower {
     /// The room `state` puts the character in, on its area's sheet.
     fn land_view(&mut self, map: &Map, atlas: &Atlas, state: &GameState) -> MinimapView {
         let room = room_of(map, state, whence(self.last, state.arrivals));
-        self.last = room.map(|room| (state.arrivals, room));
+        // Not placed this time -- a snapshot between the room's number and
+        // its title -- the memory is kept: the arrivals say what it may
+        // mean when the character is next placed.
+        if let Some(room) = room {
+            self.last = Some((state.arrivals, room));
+        }
         let Some(room) = room else {
             return MinimapView::Waiting("Where you are is not known yet.".to_owned());
         };
@@ -128,8 +133,11 @@ impl Follower {
 /// the room it leads to (`.go2` there).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WayOut {
+    /// The way as the minimap shows it: `go gate`, `climb rope`.
     pub label: String,
+    /// The game command that walks it; none for a crossing Hydra walks itself.
     pub command: Option<String>,
+    /// The room it leads to.
     pub to: u32,
 }
 

@@ -132,7 +132,7 @@ fn build_table() -> Table {
             skipped += 1;
             continue;
         }
-        let Ok(regex) = Regex::new(pattern) else {
+        let Ok(regex) = crate::pattern::compile(pattern) else {
             skipped += 1;
             continue;
         };

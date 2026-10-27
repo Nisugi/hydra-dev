@@ -20,8 +20,10 @@ mod ask;
 mod bars;
 mod bestiary;
 mod character;
+mod containers;
 mod dialog;
 mod effects;
+pub(crate) use effects::gone;
 mod injuries;
 mod inventory;
 mod lists;
@@ -89,7 +91,7 @@ pub struct Seen<'a> {
 
 impl Seen<'_> {
     /// The state drawn, once the game has said anything.
-    fn state(&self) -> Option<&GameState> {
+    pub(crate) fn state(&self) -> Option<&GameState> {
         self.snapshot.map(|snapshot| &snapshot.state)
     }
 
@@ -441,6 +443,92 @@ pub(crate) fn gauge_row(
     row
 }
 
+/// An effect's row `width` wide, as a bar behind its words: `text` from the
+/// left, cut short to leave room, and `suffix` pinned to the right edge; the
+/// row's background filled from the left by `percent` in `fill`, the rest the
+/// canvas. The words are drawn in the text colour, or black or white where
+/// that would not read against what is behind them.
+pub(crate) fn effect_bar(
+    width: u16,
+    (text, suffix): (&str, &str),
+    percent: u32,
+    (fill, colors): (Color, &Colors),
+) -> Row {
+    let width = usize::from(width);
+    let suffix_len = suffix.chars().count();
+    let shown: String = match width.cmp(&(suffix_len + 1)) {
+        std::cmp::Ordering::Less => suffix.chars().take(width).collect(),
+        std::cmp::Ordering::Equal => suffix.to_owned(),
+        std::cmp::Ordering::Greater => {
+            let room = width - suffix_len - 1;
+            let cut: String = text.chars().take(room).collect();
+            let padding = width - cut.chars().count() - suffix_len;
+            format!("{cut}{}{suffix}", " ".repeat(padding))
+        }
+    };
+    let split = usize::try_from(u64::from(percent.min(100)) * width as u64 / 100).unwrap_or(0);
+    let canvas = colors.color(Token::Canvas);
+    let base = colors.color(Token::Text);
+    let behind = if split > 0 { fill } else { canvas };
+    let filled = Style::new().fg(readable(base, behind)).bg(fill);
+    let empty = Style::new().fg(readable(base, canvas)).bg(canvas);
+    let cells: Vec<char> = shown.chars().collect();
+    let split = split.min(cells.len());
+    let mut row = Vec::new();
+    if split > 0 {
+        row.push(word(cells[..split].iter().collect::<String>(), filled));
+    }
+    if split < cells.len() {
+        row.push(word(cells[split..].iter().collect::<String>(), empty));
+    }
+    row
+}
+
+/// `text` where it reads against `behind`, by its contrast with it; else
+/// black on a light one, white on a dark.
+fn readable(text: Color, behind: Color) -> Color {
+    let (lit, dark) = {
+        let (one, two) = (luminance(text), luminance(behind));
+        if one > two { (one, two) } else { (two, one) }
+    };
+    if (lit + 0.05) / (dark + 0.05) >= 3.0 {
+        text
+    } else if luminance(behind) > 0.5 {
+        Color::Black
+    } else {
+        Color::White
+    }
+}
+
+/// How light `color` is to the eye, 0 to 1; a colour not given as red,
+/// green and blue counts as mid-grey.
+fn luminance(color: Color) -> f64 {
+    let Color::Rgb(red, green, blue) = color else {
+        return 0.5;
+    };
+    let channel = |value: u8| {
+        let value = f64::from(value) / 255.0;
+        if value <= 0.039_28 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+}
+
+/// An effect's time left as an effects list shows it: `[HH:MM]` from an
+/// hour, `[MM:SS]` under.
+#[must_use]
+pub fn time_left(seconds: u32) -> String {
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("[{hours:02}:{minutes:02}]")
+    } else {
+        format!("[{minutes:02}:{seconds:02}]")
+    }
+}
+
 /// A gauge on one row of `area`, in `token`'s colour.
 fn gauge(
     buf: &mut Buffer,
@@ -603,7 +691,11 @@ pub fn draw(
         Widget::Timers => return listed(effects::timers(seen, area.width), buf, hits, state),
         Widget::Quick => return listed(bars::quick(seen), buf, hits, state),
         Widget::Hotbar => return listed(bars::hotbar(seen, state, area.width), buf, hits, state),
-        Widget::Containers => return listed(lists::containers(seen, state), buf, hits, state),
+        Widget::Containers => {
+            let rows = containers::containers(seen, state)
+                .unwrap_or_else(|| lists::containers(seen, state));
+            return listed(rows, buf, hits, state);
+        }
         Widget::Reserve => return listed(lists::reserve(seen), buf, hits, state),
         Widget::Spellbook => return listed(lists::spellbook(seen), buf, hits, state),
         Widget::Inventory => {
@@ -647,6 +739,26 @@ pub fn draw(
             area,
             &[Piece::new("Drawn on the hub's cards", colors.muted())],
         ),
+        // The stack's orb and rings as the four bars, one under another.
+        Widget::Vitals => {
+            let vitals = [
+                Widget::Health,
+                Widget::Mana,
+                Widget::Stamina,
+                Widget::Spirit,
+            ];
+            for (at, vital) in (0..area.height).zip(vitals.iter()) {
+                let row = Rect::new(area.x, area.y + at, area.width, 1);
+                character::gauges(vital, buf, row, seen);
+            }
+        }
+        Widget::EbonGateMerchants | Widget::Notes | Widget::Chip | Widget::CustomIndicator => {
+            line(
+                buf,
+                area,
+                &[Piece::new("Shown in the windows", colors.muted())],
+            );
+        }
         Widget::Input | Widget::Story | Widget::Stream(_) | Widget::Hydra => {}
     }
     Drawn::default()
@@ -662,6 +774,8 @@ pub enum Pressed {
     Typed(String),
     /// One of Hydra's own commands, its command symbol put before it.
     Hydra(String),
+    /// A hotbar's button, by its bar's name and its id: the chain it runs.
+    Hotbar(String, String),
     /// A line sent to the game without its echo: a quick bar switched, an
     /// item dragged.
     Quietly(String),
@@ -677,6 +791,11 @@ pub fn press(press: &str, state: &mut State, (seat, context): (&Seat, &Context))
     let (verb, rest) = press.split_once(':').unwrap_or((press, ""));
     match verb {
         "typed" => return Pressed::Typed(rest.to_owned()),
+        "hotbar" => {
+            if let Some((bar, button)) = rest.split_once(bars::HOTBAR_APART) {
+                return Pressed::Hotbar(bar.to_owned(), button.to_owned());
+            }
+        }
         "hydra" => return Pressed::Hydra(rest.to_owned()),
         "quiet" => return Pressed::Quietly(rest.to_owned()),
         "toggle" => {
@@ -704,6 +823,7 @@ pub fn press(press: &str, state: &mut State, (seat, context): (&Seat, &Context))
                 return Pressed::Copy(format!("{:#?}", snapshot.state));
             }
         }
+        containers::VERB => return containers::press(rest, state, (seat, &context.data)),
         verb if inventory::VERBS.contains(&verb) => return inventory::press(verb, rest, state),
         verb if trainer::VERBS.contains(&verb) => {
             trainer::press(verb, rest, state, (seat, context));

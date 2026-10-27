@@ -1,16 +1,22 @@
 //! A tab of a stack, as the player chose it on the widget's page: what it
-//! is called, whether it keeps quiet, how it marks lines unread, and its
-//! colours.
+//! is called, how wide it is, whether it keeps quiet, how it marks lines
+//! unread, and its colours.
 //!
 //! A tab not showing marks what has come since it last showed: the count
 //! after its name unless the player chose a dot or words of their own. A
 //! quiet tab marks nothing and the next-unread key passes it by. The name
 //! is the widget's unless the player wrote one; an emoji in it is its
 //! glyph. The unread colour paints the tab while it has lines unread, the
-//! showing colour while it is the one shown.
+//! showing colour while it is the one shown. A tab given a width takes it
+//! in a strip across the top or bottom, and the tabs given none share what
+//! is left (`crate::layout::tabs_and_body`).
+
+use std::collections::BTreeMap;
 
 use hydra_ui::settings::{Row, RowKind, Value};
 use serde::{Deserialize, Serialize};
+
+use crate::layout::Placed;
 
 /// What the player chose for one tab.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +24,10 @@ pub(crate) struct TabLook {
     /// What the tab is called; `None`, the widget's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) title: Option<String>,
+    /// How wide its tab is in a strip across the top or bottom, in points;
+    /// `None`, it shares what the tabs given a width leave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) width: Option<u16>,
     /// Marks nothing unread, and the next-unread key passes it by.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) quiet: bool,
@@ -72,6 +82,7 @@ impl Mark {
 /// The keys of the tab rows on a widget's page, each beginning `tab_`.
 pub(crate) const PREFIX: &str = "tab_";
 const TITLE: &str = "tab_title";
+const WIDTH: &str = "tab_width";
 const QUIET: &str = "tab_quiet";
 const MARK: &str = "tab_mark";
 const WORDS: &str = "tab_words";
@@ -79,6 +90,14 @@ const UNREAD: &str = "tab_unread";
 const SHOWING: &str = "tab_showing";
 /// The key of the strip's side, which is the cell's, not the tab's.
 pub(crate) const BAR: &str = "tab_bar";
+/// The key of how the strip's tabs are drawn, the cell's too.
+pub(crate) const LOOK: &str = "tab_look";
+/// The key of how tall the strip's tabs are, the cell's too.
+pub(crate) const HEIGHT: &str = "tab_height";
+/// The least and most a tab may be tall, in points.
+pub(crate) const HEIGHTS: (u8, u8) = (12, 64);
+/// The tab look that is the theme's.
+pub(crate) const THEMES: &str = "theme";
 
 /// The row for which side the strip of the tab's cell runs along; `bar` as
 /// it is, or `None` for a widget in no cell.
@@ -100,6 +119,56 @@ pub(crate) fn bar_row(bar: Option<crate::layout::Bar>) -> Row {
         value: Value::Text(now.key().to_owned()),
         here: now != Bar::default(),
         from: None,
+        needs: None,
+    }
+}
+
+/// The row for how the tabs of the cell are drawn: as the theme says
+/// (`look` none), or a style of the cell's own.
+pub(crate) fn look_row(look: Option<hydra_ui::theme::TabStyle>) -> Row {
+    use hydra_ui::theme::TabStyle;
+    let mut choices = vec![(THEMES.to_owned(), "As the theme says".to_owned())];
+    choices.extend(TabStyle::ALL.into_iter().map(|style| {
+        let label = match style {
+            TabStyle::Plain => "Plain words",
+            TabStyle::Separated => "A line between each",
+            TabStyle::Boxed => "An edge round each",
+            TabStyle::Filled => "Each filled",
+        };
+        (style.name().to_owned(), label.to_owned())
+    }));
+    Row {
+        key: LOOK.to_owned(),
+        label: "Tab look".to_owned(),
+        help: "How the cell's tabs are drawn, for every tab in the cell, so each reads as a \
+               tab to press: the shown one is always marked."
+            .to_owned(),
+        kind: RowKind::Choice(choices),
+        value: Value::Text(look.map_or(THEMES, TabStyle::name).to_owned()),
+        here: look.is_some(),
+        from: None,
+        needs: None,
+    }
+}
+
+/// The row for how tall the cell's tabs are: the theme's title bars'
+/// height (`height` none), or the cell's own.
+pub(crate) fn height_row(height: Option<u8>) -> Row {
+    Row {
+        key: HEIGHT.to_owned(),
+        label: "Tab height".to_owned(),
+        help: format!(
+            "How tall each tab is, for every tab in the cell, in points, {} to {}; unset, the theme's title bars' height. Text taller than its tab is drawn smaller to fit.",
+            HEIGHTS.0, HEIGHTS.1
+        ),
+        kind: RowKind::Whole {
+            min: u32::from(HEIGHTS.0),
+            max: u32::from(HEIGHTS.1),
+        },
+        value: height.map_or(Value::Unset, |height| Value::Text(height.to_string())),
+        here: height.is_some(),
+        from: None,
+        needs: None,
     }
 }
 
@@ -126,6 +195,22 @@ pub(crate) fn name(look: Option<&TabLook>, widget_name: &str, unread: Option<u64
     }
 }
 
+/// The widest a tab can be made, in points.
+const WIDEST: u16 = 1000;
+
+/// Each of `tabs`' widths as its look in `looks` chose, in points; `None`
+/// for one that shares.
+pub(crate) fn widths(tabs: &[Placed], looks: &BTreeMap<u32, TabLook>) -> Vec<Option<f32>> {
+    tabs.iter()
+        .map(|tab| {
+            looks
+                .get(&tab.id)
+                .and_then(|look| look.width)
+                .map(f32::from)
+        })
+        .collect()
+}
+
 /// The tab's rows on its widget's page.
 pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
     let now = look.cloned().unwrap_or_default();
@@ -137,6 +222,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
         value: Value::Text(value.map(crate::menu::hex).unwrap_or_default()),
         here: value.is_some(),
         from: None,
+        needs: None,
     };
     vec![
         Row {
@@ -149,6 +235,23 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             value: Value::Text(now.title.clone().unwrap_or_default()),
             here: now.title.is_some(),
             from: None,
+            needs: None,
+        },
+        Row {
+            key: WIDTH.to_owned(),
+            label: "Tab width".to_owned(),
+            help: "How wide its tab is in a strip across the top or bottom, in points; 0, \
+                   unless chosen, shares what the tabs given a width leave. Down a side, \
+                   every tab is a line tall."
+                .to_owned(),
+            kind: RowKind::Whole {
+                min: 0,
+                max: u32::from(WIDEST),
+            },
+            value: Value::Text(now.width.unwrap_or(0).to_string()),
+            here: now.width.is_some(),
+            from: None,
+            needs: None,
         },
         Row {
             key: QUIET.to_owned(),
@@ -158,6 +261,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             value: Value::On(now.quiet),
             here: now.quiet,
             from: None,
+            needs: None,
         },
         Row {
             key: MARK.to_owned(),
@@ -173,6 +277,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             value: Value::Text(now.mark.key().to_owned()),
             here: !now.mark.is_count(),
             from: None,
+            needs: None,
         },
         Row {
             key: WORDS.to_owned(),
@@ -187,6 +292,7 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             }),
             here: matches!(now.mark, Mark::Words(_)),
             from: None,
+            needs: None,
         },
         color(
             UNREAD,
@@ -201,6 +307,20 @@ pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
             now.showing,
         ),
     ]
+    .into_iter()
+    .map(|row| quieted(row, now.quiet))
+    .collect()
+}
+
+/// `row` greyed when it says how unread lines are marked and the tab is
+/// `quiet`: a quiet tab marks none.
+fn quieted(row: Row, quiet: bool) -> Row {
+    let unread = [MARK, WORDS, UNREAD].contains(&row.key.as_str());
+    Row {
+        needs: (unread && quiet)
+            .then(|| "Turn off Quiet tab first: a quiet tab marks nothing unread.".to_owned()),
+        ..row
+    }
 }
 
 /// Set the tab's `key` to `to`, or back to its own.
@@ -213,6 +333,21 @@ pub(crate) fn set(look: &mut TabLook, key: &str, to: Option<&str>) -> Result<(),
     };
     match key {
         TITLE => look.title = named.map(str::to_owned),
+        WIDTH => {
+            look.width = match named {
+                None => None,
+                Some(written) => {
+                    let width = written
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|width| *width <= WIDEST)
+                        .ok_or_else(|| {
+                            format!("`{written}` is not a width from 0 to {WIDEST} points.")
+                        })?;
+                    (width > 0).then_some(width)
+                }
+            };
+        }
         QUIET => {
             look.quiet = match named {
                 None | Some("off") => false,
@@ -270,9 +405,15 @@ mod tests {
         assert_eq!(look.unread, Some([0xff, 0, 0]));
         assert!(set(&mut look, "tab_unread", Some("red")).is_err());
         assert!(set(&mut look, "tab_size", Some("1")).is_err());
+        set(&mut look, "tab_width", Some("30")).expect("set");
+        assert_eq!(look.width, Some(30));
+        assert!(set(&mut look, "tab_width", Some("wide")).is_err());
+        assert_eq!(look.width, Some(30), "kept");
         let back: TabLook =
             serde_json::from_str(&serde_json::to_string(&look).expect("w")).expect("read");
         assert_eq!(back, look);
-        assert_eq!(rows(None).len(), 6);
+        assert_eq!(rows(None).len(), 7);
+        set(&mut look, "tab_width", Some("0")).expect("set");
+        assert_eq!(look.width, None, "0 shares");
     }
 }

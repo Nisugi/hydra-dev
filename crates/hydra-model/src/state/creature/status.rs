@@ -118,11 +118,28 @@ pub enum Status {
     Hovering,
     /// Hidden.
     Hidden,
+    /// Blinded.
+    Blind,
+    /// Its weapon knocked from its grasp.
+    Disarmed,
+    /// Its spells dispelled.
+    Dispelled,
+    /// Held by tangleweed.
+    Tangleweed,
+    /// Under nature's decay.
+    NaturesDecay,
+    /// Terrified.
+    Terrified,
+    /// Dazed.
+    Dazed,
 }
 
 impl Status {
-    /// Every transient status.
-    pub const ALL: [Self; 13] = [
+    /// Every transient status: the thirteen the tag has carried since it
+    /// came, and seven the combat messages name that it has since taken
+    /// up. The tag is the truth for every one of these: a creature's
+    /// status is on while the tag says so, whatever a message said.
+    pub const ALL: [Self; 20] = [
         Self::Immobilized,
         Self::Webbed,
         Self::Sleeping,
@@ -136,6 +153,13 @@ impl Status {
         Self::Flying,
         Self::Hovering,
         Self::Hidden,
+        Self::Blind,
+        Self::Disarmed,
+        Self::Dispelled,
+        Self::Tangleweed,
+        Self::NaturesDecay,
+        Self::Terrified,
+        Self::Dazed,
     ];
 
     /// The attribute name the wire uses.
@@ -158,6 +182,13 @@ impl Status {
             Self::Flying => "flying",
             Self::Hovering => "hovering",
             Self::Hidden => "hidden",
+            Self::Blind => "blind",
+            Self::Disarmed => "disarmed",
+            Self::Dispelled => "dispelled",
+            Self::Tangleweed => "tangleweed",
+            Self::NaturesDecay => "natures_decay",
+            Self::Terrified => "terrified",
+            Self::Dazed => "dazed",
         }
     }
 

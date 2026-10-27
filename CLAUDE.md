@@ -11,6 +11,8 @@ every companion's state. Hydra's own travel (`.go2`, `.route2`) walks the built-
 - [docs/](docs/): protocol knowledge (eAccess login, the Wrayth XML stream).
 - [docs/revisit.md](docs/revisit.md): built but not yet used, and open questions. Keep it
   current: add what is left for later, take off what is done.
+- [guide/](guide/): the player's guide, mdBook; `docs.ps1` builds it with rustdoc into the
+  public site. Guide pictures are drawn by `hydra-gui`'s tests from the fixture scenes.
 - The plan: `C:\Users\shawn\.claude\plans\ok-i-think-we-polished-mitten.md`.
 
 ## Code comments
@@ -25,6 +27,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 |---|---|
 | `hydra-mem` | what each part of Hydra holds, counted in a build with `measure` |
 | `hydra-net` | eAccess login, game connection, recording and replay |
+| `hydra-update` | Hydra updating itself: a newer release found, fetched, its signature checked, and put in place |
 | `hydra-protocol` | bytes → `Frame` (stateful parser) |
 | `hydra-model` | `GameState`: what each character knows, from the frames |
 | `hydra-session` | one character: connection, parser, state, command queue, events |
@@ -33,6 +36,13 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-map` | the built-in map, its layout and the minimap's views |
 | `hydra-travel` | routes and walking them (`.go2`, `.route2`) |
 | `hydra-cast` | typed spells cast: a spell number or spell alias typed becomes a cast (`.ec`) |
+| `hydra-ledger` | the ledger: one database file shared by every character, written by one thread and read by the reports |
+| `hydra-exp` | experience tracked: every absorption pulse recorded as the mind-state bar states it, and reported on |
+| `hydra-rewards` | the daily login reward: the game's two login lines recorded once a character a day (Eastern), and reported on (`.rewards`) |
+| `hydra-combat-log` | combat recorded: every attack, flare, hit and status the reader found, kept as hunts in the ledger, and reported on (`.cstats`) |
+| `hydra-import` | a recording read back into the ledger: every hunt and pulse a `.bytes` file holds, never twice (`hydra import`) |
+| `hydra-lookout` | the lookout: every line not yet learned, put in its own stream, so a script check stands out (`.lookout`) |
+| `hydra-push` | the push relay, on the author's server: a desktop's sealed trigger alerts handed to Apple for HydraFE ([docs/push-relay.md](docs/push-relay.md)); never in a release |
 | `hydra-survey` | the room survey: every reachable room walked, asked and logged on a map of its own (`.survey`) |
 | `hydra-ui` | toolkit-free views |
 | `hydra-board` | what the windows, the page and the table share: every character seated, the highlights, the hotbars and wheel as their files say; no window toolkit |
@@ -40,7 +50,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-gui` | the egui front end |
 | `hydra-web` | the web page for a phone or another browser on the home network, over a running Hydra |
 | `hydra-tui` | Hydra in a terminal: each attached terminal's screen drawn here, and `hydra tui`'s own side |
-| `hydra-ios` | Hydra inside the HydraFE app (`ios/`): the table and the page served to the phone, through C calls; the one crate with `unsafe` |
+| `hydra-ios` | Hydra inside the HydraFE app (`ios/`): the table and the page served to the phone, through C calls; `unsafe` here and in the binary's one console call |
 | `hydra` | the binary: `hydra login`, `hydra play`, `hydra replay`, `hydra serve`, the windows, the tray |
 
 ## Known issues

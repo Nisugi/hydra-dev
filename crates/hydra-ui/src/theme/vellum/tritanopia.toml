@@ -1,0 +1,34 @@
+# Vellum's "tritanopia" theme, as Hydra wears it.
+name = "Tritanopia Friendly"
+
+[recipe]
+seed = "#00ff7f"
+background = "#1a1a1a"
+scheme = "complementary"
+variance = 1.0
+contrast = 4.5
+separation = 0.15
+room_spread = 2.5
+
+[pins]
+canvas = "#1a1a1a"
+surface = "#252525"
+raised = "#1a1a1a"
+inset = "#252525"
+line = "#ff1493"
+line_strong = "#ff1493"
+text = "#ffffff"
+muted = "#cccccc"
+selection = "#ff1493"
+tab = "#98fb98"
+tab_shown = "#ffffff"
+accent = "#00ff7f"
+link = "#ff69b4"
+hydra = "#ff69b4"
+warning = "#ff1493"
+wrong = "#dc143c"
+speech = "#98fb98"
+whisper = "#90ee90"
+thought = "#ffb6c1"
+command = "#ffffff"
+unhurt = "#000000"

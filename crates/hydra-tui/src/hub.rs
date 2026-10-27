@@ -804,6 +804,7 @@ mod tests {
             said: None,
             settings: None,
             web_at: None,
+            update: None,
         }
     }
 

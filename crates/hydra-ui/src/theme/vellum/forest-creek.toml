@@ -1,0 +1,34 @@
+# Vellum's "forest-creek" theme, as Hydra wears it.
+name = "Forest Creek"
+
+[recipe]
+seed = "#ffbd69"
+background = "#05140e"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#05140e"
+surface = "#0b2818"
+raised = "#05140e"
+inset = "#0b2818"
+line = "#64b298"
+line_strong = "#64b298"
+text = "#d8efe2"
+muted = "#92b8a2"
+selection = "#204830"
+tab = "#d8efe2"
+tab_shown = "#d8efe2"
+accent = "#ffbd69"
+link = "#71ccb1"
+hydra = "#64b298"
+warning = "#ffbd69"
+wrong = "#e78161"
+speech = "#92b8a2"
+whisper = "#599476"
+thought = "#ffbd69"
+command = "#d8efe2"
+unhurt = "#000000"

@@ -11,12 +11,18 @@
 //! wide as its four bars until a side is dragged, which sets every card's
 //! width.
 //!
-//! At the header's right, *Shut down*, and beside it *Menu*: Hydra's editors,
-//! its settings, and two switches. *Performance* adds to each live card how
-//! quick its window is, stage by stage (`hydra_ui::perf`), for every live
-//! character while it is on; *Web page* shows the page's address and a code
-//! a phone scans.
+//! At the header's right, *Shut down*, and beside it the *Menu*
+//! (`crate::main_menu`), as a play window's title bar has it. *Performance*
+//! adds to each live card how quick its window is, stage by stage
+//! (`hydra_ui::perf`), for every live character while it is on; *Web page*
+//! shows the page's address and a code a phone scans.
+//!
+//! Under the header, a newer release of Hydra once one is out: *What's new*
+//! opens its page, *Update* fetches it, and a bar shows the fetch. Fetched,
+//! it runs from Hydra's next start, or at once with *Restart now*, which
+//! names the characters it will disconnect and offers to start them again.
 
+use hydra_board::{Fetch, Update};
 use hydra_session::State;
 use hydra_ui::{HubRequest, Listing, RosterCard, TeamCard};
 
@@ -48,98 +54,11 @@ pub(crate) enum HubAction {
     Show(u32),
     /// Open this session's character's log window.
     Log(u32),
-    /// Open the settings menu on Hydra's own pages.
-    Settings,
-    /// Open the theme editor.
-    Theme,
-    /// Open the highlights editor.
-    Highlights,
-    /// Open the Survey window.
-    Survey,
-    /// Open the hotbar editor.
-    Hotbars,
-    /// Open the Map Explorer.
-    Map,
-    /// Open the cards' editor.
-    Cards,
-}
-
-/// The hub's *Menu*: Hydra's editors, its settings, and the *Performance*
-/// and *Web page* switches, in the order read; the editor chosen. `served`,
-/// whether the web page is, which its switch needs.
-fn menu(ui: &mut egui::Ui, (perf, web): (&mut bool, &mut bool), served: bool) -> Option<HubAction> {
-    let mut asked = None;
-    ui.menu_button("Menu", |ui| {
-        let mut open = |ui: &mut egui::Ui, name: &str, hover: &str, action: HubAction| {
-            if ui.button(name).on_hover_text(hover).clicked() {
-                asked = Some(action);
-                ui.close();
-            }
-        };
-        open(
-            ui,
-            "Cards",
-            "What every character's card on the hub shows, and how it is laid out",
-            HubAction::Cards,
-        );
-        open(
-            ui,
-            "Highlights",
-            "Colour, hide or sound on what the game says",
-            HubAction::Highlights,
-        );
-        open(
-            ui,
-            "Hotbars",
-            "Your own bars of buttons, restyled by the character's state",
-            HubAction::Hotbars,
-        );
-        open(
-            ui,
-            "Map",
-            "The whole map: any area, a room found, and where everyone stands",
-            HubAction::Map,
-        );
-        if ui
-            .checkbox(perf, "Performance")
-            .on_hover_text(
-                "How quick each character's window is, stage by stage; logged every 10 \
-                 seconds while on, in the data folder's perf folder",
-            )
-            .changed()
-        {
-            ui.close();
-        }
-        open(
-            ui,
-            "Settings",
-            "Hydra's own settings, the keys, and each character's",
-            HubAction::Settings,
-        );
-        open(
-            ui,
-            "Survey",
-            "The map a survey is making, drawn as its rooms are walked",
-            HubAction::Survey,
-        );
-        open(
-            ui,
-            "Theme",
-            "Make a theme: its colours and its shape",
-            HubAction::Theme,
-        );
-        if ui
-            .add_enabled(served, egui::Checkbox::new(web, "Web page"))
-            .on_hover_text("The web page's address, and a code a phone scans to open it")
-            .on_disabled_hover_text(
-                "The web page is not served: Settings, on the Window page, switches it on",
-            )
-            .changed()
-        {
-            ui.close();
-        }
-    });
-    asked
+    /// What the Menu was asked for, save its *Performance* switch, which
+    /// the hub keeps.
+    Menu(crate::main_menu::Choice),
+    /// Fetch the newer release out.
+    Update,
 }
 
 /// What the hub shows this frame.
@@ -157,8 +76,8 @@ pub(crate) struct HubView<'a> {
     pub(crate) listing: Option<&'a Listing>,
     /// What the binary answered the last request, while it is shown.
     pub(crate) said: Option<&'a str>,
-    /// Where the web page's server is, while it is wanted.
-    pub(crate) web_at: Option<&'a crate::WebAt>,
+    /// A newer release, once one is out, and how far it has come.
+    pub(crate) update: Option<&'a Update>,
     /// The design every character's card is drawn from (`crate::card`).
     pub(crate) card: &'a crate::layout::Custom,
     /// The shared streams merged across every character, for the Chat
@@ -184,8 +103,9 @@ pub(crate) struct Hub {
     told: Option<String>,
     /// Each live card shows how quick its window is.
     pub(crate) perf: bool,
-    /// The web page's address and its code are shown.
-    web: bool,
+    /// Asking whether to restart Hydra now, characters playing: whether
+    /// to start them again afterwards, as the box says.
+    restarting: Option<bool>,
 }
 
 /// A card's width inside its frame: the card design's
@@ -205,6 +125,19 @@ impl Hub {
 pub(crate) const SHUT_DOWN_QUESTION: &str = "Shut Hydra down? Every character will quit.";
 
 impl Hub {
+    /// The hub's Menu: Performance switched here; anything else chosen,
+    /// asked.
+    fn menu(&mut self, ui: &mut egui::Ui) -> Option<HubAction> {
+        let place = crate::main_menu::Place::Hub { perf: self.perf };
+        match crate::main_menu::show(ui, place)? {
+            crate::main_menu::Choice::Performance(on) => {
+                self.perf = on;
+                None
+            }
+            choice => Some(HubAction::Menu(choice)),
+        }
+    }
+
     /// Draw the hub over `view`, and return what the player asked for, if
     /// anything.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &HubView<'_>) -> Option<HubAction> {
@@ -236,16 +169,13 @@ impl Hub {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
                 }
-                let switches = (&mut self.perf, &mut self.web);
-                if let Some(action) = menu(ui, switches, view.web_at.is_some()) {
-                    asked = Some(action);
-                }
+                asked = asked.take().or(self.menu(ui));
             });
         });
-        if self.web
-            && let Some(at) = view.web_at
+        if let Some(update) = view.update
+            && let Some(action) = update_line(ui, update, &live, &mut self.restarting)
         {
-            web_page(ui, at);
+            asked = Some(action);
         }
         if self.confirming {
             ui.horizontal(|ui| {
@@ -307,9 +237,89 @@ impl Hub {
     }
 }
 
+/// A newer release, and how far it has come: *What's new* opens its page,
+/// *Update* asks for it, and *Try again* after a fetch failed. Fetched,
+/// *Restart now* restarts Hydra into it: at once with nothing playing; with
+/// `live` characters playing, once the player says so (`restarting`), with
+/// them started again afterwards unless the box is unticked.
+fn update_line(
+    ui: &mut egui::Ui,
+    update: &Update,
+    live: &[&Seat],
+    restarting: &mut Option<bool>,
+) -> Option<HubAction> {
+    let version = &update.version;
+    let mut asked = None;
+    let restart = |again| Some(HubAction::Ask(HubRequest::Restart { again }));
+    ui.horizontal(|ui| match &update.fetch {
+        Fetch::Out => {
+            ui.label(format!("Hydra {version} is out."));
+            ui.hyperlink_to("What's new", &update.page);
+            if ui.button("Update").clicked() {
+                asked = Some(HubAction::Update);
+            }
+        }
+        Fetch::Fetching(got, total) => {
+            ui.label(format!("Fetching Hydra {version}"));
+            // In thousandths, which a u16 holds and an f32 takes whole.
+            let done = u16::try_from(got.saturating_mul(1000) / (*total).max(1))
+                .unwrap_or(1000)
+                .min(1000);
+            ui.add(
+                egui::ProgressBar::new(f32::from(done) / 1000.0)
+                    .desired_width(160.0)
+                    .show_percentage(),
+            );
+        }
+        Fetch::Ready => {
+            ui.label(format!("Hydra {version} runs from Hydra's next start."));
+            ui.hyperlink_to("What's new", &update.page);
+            if restarting.is_none() && ui.button("Restart now").clicked() {
+                if live.is_empty() {
+                    asked = restart(false);
+                } else {
+                    *restarting = Some(true);
+                }
+            }
+        }
+        Fetch::Failed(why) => {
+            ui.colored_label(
+                theme::color(ui.ctx(), T::Wrong),
+                format!("Hydra {version} could not be fetched: {why}"),
+            );
+            if ui.button("Try again").clicked() {
+                asked = Some(HubAction::Update);
+            }
+        }
+    });
+    if update.fetch == Fetch::Ready
+        && let Some(mut again) = *restarting
+    {
+        let names: Vec<&str> = live.iter().map(|seat| seat.name.as_str()).collect();
+        let (who, them) = match names.as_slice() {
+            [] => (String::new(), "them"),
+            [one] => ((*one).to_owned(), "it"),
+            [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "them"),
+        };
+        ui.horizontal(|ui| {
+            ui.label(format!("Restart Hydra now? {who} will be disconnected."));
+            ui.checkbox(&mut again, format!("Start {them} again afterwards"));
+            *restarting = Some(again);
+            if ui.button("Restart").clicked() {
+                asked = restart(again);
+                *restarting = None;
+            }
+            if ui.button("Cancel").clicked() {
+                *restarting = None;
+            }
+        });
+    }
+    asked
+}
+
 /// The web page's address, its pairing in it, and the same as a code a
 /// phone's camera opens; or why it is not served.
-fn web_page(ui: &mut egui::Ui, at: &crate::WebAt) {
+pub(crate) fn web_page(ui: &mut egui::Ui, at: &crate::WebAt) {
     match at {
         crate::WebAt::Failed(why) => {
             ui.colored_label(theme::color(ui.ctx(), T::Wrong), why);
@@ -327,7 +337,10 @@ fn web_page(ui: &mut egui::Ui, at: &crate::WebAt) {
                     if ui.button("Copy").clicked() {
                         ui.ctx().copy_text(address.clone());
                     }
-                    ui.weak("The address holds the pairing: give it only to your own devices.");
+                    crate::form::hint(
+                        ui,
+                        "The address holds the pairing: give it only to your own devices.",
+                    );
                 });
             });
         }
@@ -510,9 +523,10 @@ pub(crate) fn graded(context: &egui::Context, grade: hydra_ui::perf::Grade) -> e
 pub use hydra_board::connection;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
+    use hydra_board::{Fetch, Update};
     use hydra_ui::{HubRequest, Listing, RosterCard};
 
     use super::{Hub, HubAction, HubView, Tab};
@@ -529,14 +543,15 @@ mod tests {
     }
 
     /// The hub over a roster of two, nobody running, and what it asked.
-    struct Scene {
+    pub(crate) struct Scene {
         hub: Hub,
         roster: Vec<RosterCard>,
         listing: Option<Listing>,
+        update: Option<Update>,
         asked: Vec<HubAction>,
     }
 
-    fn harness<'a>(tab: Tab) -> Harness<'a, Scene> {
+    pub(crate) fn harness<'a>(tab: Tab) -> Harness<'a, Scene> {
         let scene = Scene {
             hub: Hub {
                 tab,
@@ -544,6 +559,7 @@ mod tests {
             },
             roster: vec![card("Nerten", false, false), card("Nisugi", true, true)],
             listing: None,
+            update: None,
             asked: Vec::new(),
         };
         let design = crate::card::hydras();
@@ -558,7 +574,7 @@ mod tests {
                     teams: &[],
                     listing: scene.listing.as_ref(),
                     said: None,
-                    web_at: None,
+                    update: scene.update.as_ref(),
                     card: &design,
                 };
                 if let Some(asked) = scene.hub.show(ui, &view) {
@@ -593,7 +609,7 @@ mod tests {
                     teams: &[],
                     listing: None,
                     said: None,
-                    web_at: None,
+                    update: None,
                     card: &design,
                 };
                 hub.show(ui, &view);
@@ -658,7 +674,7 @@ mod tests {
                     teams: &[],
                     listing: None,
                     said: None,
-                    web_at: None,
+                    update: None,
                     card: &design,
                 };
                 hub.show(ui, &view);
@@ -678,31 +694,178 @@ mod tests {
         assert!(harness.query_by_label("Dicate").is_none(), "live, not here");
     }
 
-    /// The Menu holds Hydra's editors and its settings: one chosen is
-    /// asked for, and the menu closes.
+    /// A newer release out is said under the header, and *Update* asks for
+    /// it; fetching, a bar shows how far; fetched, when it runs; failed,
+    /// why, and *Try again* asks again.
+    #[test]
+    fn a_newer_release_is_offered_fetched_and_said_ready() {
+        let mut harness = harness(Tab::Live);
+        assert!(harness.query_by_label("Update").is_none(), "none out");
+        let out = |fetch| Update {
+            version: "0.1.0-beta.3".to_owned(),
+            page: "https://github.com/Nisugi/hydra/releases/tag/v0.1.0-beta.3".to_owned(),
+            fetch,
+        };
+        harness.state_mut().update = Some(out(Fetch::Out));
+        harness.run();
+        assert!(
+            harness
+                .query_by_label("Hydra 0.1.0-beta.3 is out.")
+                .is_some()
+        );
+        assert!(harness.query_by_label("What's new").is_some());
+        harness.get_by_label("Update").click();
+        harness.run();
+        assert_eq!(harness.state().asked, [HubAction::Update]);
+
+        harness.state_mut().update = Some(out(Fetch::Fetching(5, 10)));
+        harness.run();
+        assert!(
+            harness
+                .query_by_label("Fetching Hydra 0.1.0-beta.3")
+                .is_some()
+        );
+        assert!(harness.query_by_label("Update").is_none(), "asked already");
+
+        harness.state_mut().update = Some(out(Fetch::Ready));
+        harness.run();
+        assert!(
+            harness
+                .query_by_label("Hydra 0.1.0-beta.3 runs from Hydra's next start.")
+                .is_some()
+        );
+
+        harness.state_mut().update = Some(out(Fetch::Failed("the network went quiet".to_owned())));
+        harness.run();
+        assert!(
+            harness
+                .query_by_label("Hydra 0.1.0-beta.3 could not be fetched: the network went quiet")
+                .is_some()
+        );
+        harness.get_by_label("Try again").click();
+        harness.run();
+        assert_eq!(
+            harness.state().asked,
+            [HubAction::Update, HubAction::Update]
+        );
+    }
+
+    /// With nothing playing, *Restart now* restarts at once.
+    #[test]
+    fn restart_now_with_nothing_playing_asks_nothing() {
+        let mut harness = harness(Tab::Live);
+        harness.state_mut().update = Some(Update {
+            version: "0.1.0-beta.3".to_owned(),
+            page: String::new(),
+            fetch: Fetch::Ready,
+        });
+        harness.run();
+        harness.get_by_label("Restart now").click();
+        harness.run();
+        assert_eq!(
+            harness.state().asked,
+            [HubAction::Ask(HubRequest::Restart { again: false })]
+        );
+    }
+
+    /// With characters playing, *Restart now* names them and asks first;
+    /// they start again afterwards unless the box is unticked, and Cancel
+    /// asks nothing.
+    #[test]
+    fn restart_now_names_who_plays_and_offers_them_again() {
+        let (ashryn, _ashryn_lines) = crate::seat::Seat::idle(1, "Ashryn");
+        let (dicate, _dicate_lines) = crate::seat::Seat::idle(2, "Dicate");
+        let seats = vec![ashryn, dicate];
+        let update = Update {
+            version: "0.1.0-beta.3".to_owned(),
+            page: String::new(),
+            fetch: Fetch::Ready,
+        };
+        let design = crate::card::hydras();
+        let mut harness = Harness::builder().with_size((900.0, 500.0)).build_ui_state(
+            |ui, (hub, asked): &mut (Hub, Vec<HubAction>)| {
+                let merged = hydra_ui::MergedHistory::default();
+                let view = HubView {
+                    merged: &merged,
+                    seats: &seats,
+                    offered: &[],
+                    roster: &[],
+                    teams: &[],
+                    listing: None,
+                    said: None,
+                    update: Some(&update),
+                    card: &design,
+                };
+                asked.extend(hub.show(ui, &view));
+            },
+            (Hub::default(), Vec::new()),
+        );
+        harness.run();
+        let question = "Restart Hydra now? Ashryn and Dicate will be disconnected.";
+        harness.get_by_label("Restart now").click();
+        harness.run();
+        assert!(harness.query_by_label(question).is_some());
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        assert!(harness.query_by_label(question).is_none());
+        assert!(harness.state().1.is_empty(), "cancelled");
+
+        harness.get_by_label("Restart now").click();
+        harness.run();
+        harness.get_by_label("Restart").click();
+        harness.run();
+        harness.get_by_label("Restart now").click();
+        harness.run();
+        harness.get_by_label("Start them again afterwards").click();
+        harness.run();
+        harness.get_by_label("Restart").click();
+        harness.run();
+        assert_eq!(
+            harness.state().1,
+            [
+                HubAction::Ask(HubRequest::Restart { again: true }),
+                HubAction::Ask(HubRequest::Restart { again: false }),
+            ]
+        );
+    }
+
+    /// The hub's Menu holds the editors under *Editors*, the Explorer, the
+    /// Reports, Settings, Pair and Performance, and no play window's
+    /// Layout or Logs: one chosen is asked for, and the menu closes.
     #[test]
     fn the_menu_opens_an_editor() {
+        use crate::main_menu::Choice;
+        use crate::settings_menu::Tool;
         let mut harness = harness(Tab::Live);
-        assert!(harness.query_by_label("Map").is_none(), "in the menu");
+        assert!(harness.query_by_label("Explorer").is_none(), "in the menu");
         harness.get_by_label("Menu").click();
         harness.run();
-        for name in [
-            "Cards",
-            "Highlights",
-            "Hotbars",
-            "Map",
-            "Performance",
-            "Settings",
-            "Survey",
-            "Theme",
-            "Web page",
-        ] {
-            assert!(harness.query_by_label(name).is_some(), "{name}");
+        // (a list's entry, Editors, is named with its arrow after it)
+        for name in crate::main_menu::tests::hub_entries() {
+            assert!(harness.query_by_label_contains(name).is_some(), "{name}");
         }
-        harness.get_by_label("Map").click();
+        for name in ["Layout", "Logs", "Survey"] {
+            if name == "Survey" && crate::main_menu::SURVEY {
+                continue;
+            }
+            assert!(harness.query_by_label(name).is_none(), "{name}");
+        }
+        harness.get_by_label("Explorer").click();
         harness.run();
-        assert_eq!(harness.state().asked, [HubAction::Map]);
-        assert!(harness.query_by_label("Highlights").is_none(), "closed");
+        harness.get_by_label("Menu").click();
+        harness.run();
+        harness.get_by_label_contains("Editors").click();
+        harness.run();
+        harness.get_by_label("Triggers").click();
+        harness.run();
+        assert_eq!(
+            harness.state().asked,
+            [
+                HubAction::Menu(Choice::Open(Tool::Map)),
+                HubAction::Menu(Choice::Editor(crate::editors_menu::Editor::Triggers))
+            ]
+        );
+        assert!(harness.query_by_label("Triggers").is_none(), "closed");
     }
 
     /// A login by account asks for its characters; the listing that comes

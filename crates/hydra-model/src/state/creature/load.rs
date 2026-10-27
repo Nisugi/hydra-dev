@@ -46,6 +46,10 @@ const TARGET_DEFENSES: [&str; 12] = [
 pub(super) struct Bestiary {
     /// Keyed by template id.
     pub(super) by_id: BTreeMap<String, Creature>,
+    /// The ids of the creatures of each display name, the name lowercased,
+    /// in id order: a name is not unique, and is asked for by every roster
+    /// row every frame.
+    pub(super) by_name: std::collections::HashMap<String, Vec<String>>,
     /// Strengths kept verbatim rather than dropped.
     pub(super) unparsed_strengths: usize,
     /// What was not read, and why.
@@ -181,8 +185,17 @@ pub(super) fn build() -> Bestiary {
         unparsed_strengths += unparsed;
     }
 
+    let mut by_name: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    for (id, creature) in &by_id {
+        by_name
+            .entry(creature.name.trim().to_ascii_lowercase())
+            .or_default()
+            .push(id.clone());
+    }
     Bestiary {
         by_id,
+        by_name,
         unparsed_strengths,
         problems,
     }

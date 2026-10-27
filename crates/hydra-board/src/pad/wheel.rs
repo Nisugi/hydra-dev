@@ -18,7 +18,8 @@
 //! rest follow clockwise. Inside a folder a Back slice is added last, and
 //! the ring turned so Back sits where `back_slice` says (down, unless it
 //! says otherwise or `none`); a folder with a slice of its own marked
-//! `back` is used as it is.
+//! `back` is used as it is. A folder's own `start` turns its ring, and only
+//! its, that much further: the wheel's turn is the top ring's alone.
 //!
 //! **Aiming.** The slice under the stick, past its floor, is the
 //! candidate. Held on it [`Timing::aim_ms`] a leaf is committed; held on a
@@ -46,6 +47,7 @@ pub const PORTALS: &str = "portals";
 /// One slice of a wheel.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 pub struct Slice {
+    /// What it shows.
     pub label: String,
     /// What it sends; empty for a folder.
     #[serde(default)]
@@ -62,6 +64,10 @@ pub struct Slice {
     /// Its own slices: a folder.
     #[serde(default)]
     pub slices: Vec<Slice>,
+    /// A folder's own turn, in degrees clockwise, on top of where its ring
+    /// is placed; none, 0.
+    #[serde(default)]
+    pub start: Option<f32>,
     /// Aimed, it goes up out of the folder.
     #[serde(default)]
     pub back: bool,
@@ -75,6 +81,7 @@ pub struct Slice {
 }
 
 impl Slice {
+    /// A folder: it has slices of its own.
     #[must_use]
     pub fn is_folder(&self) -> bool {
         !self.slices.is_empty()
@@ -104,6 +111,7 @@ pub struct Meta {
 pub struct Wheels {
     /// Each by name, the default as [`DEFAULT`].
     pub rings: BTreeMap<String, Vec<Slice>>,
+    /// Each wheel's own settings, by name; a wheel without any uses Hydra's.
     pub meta: BTreeMap<String, Meta>,
 }
 
@@ -173,6 +181,20 @@ impl Wheels {
         }
         Some(level)
     }
+
+    /// The turn of the ring at `path` of wheel `name`: the wheel's own at
+    /// the top, the folder's own inside one, each the others' none of.
+    #[must_use]
+    pub fn start_of(&self, name: &str, path: &[usize]) -> f32 {
+        match path.split_last() {
+            None => self.meta.get(name).and_then(|meta| meta.start),
+            Some((at, above)) => self
+                .level(name, above)
+                .and_then(|ring| ring.get(*at))
+                .and_then(|folder| folder.start),
+        }
+        .unwrap_or(0.0)
+    }
 }
 
 /// How a committed leaf fires.
@@ -214,11 +236,14 @@ fn fire_mode(slice: &Slice, default: FireMode) -> Option<FireMode> {
 /// its leading edge and its width.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seat {
+    /// Its leading edge.
     pub start: f32,
+    /// Its width.
     pub span: f32,
 }
 
 impl Seat {
+    /// The middle of its arc.
     #[must_use]
     pub fn centre(self) -> f32 {
         self.start + self.span / 2.0
@@ -318,7 +343,9 @@ fn is_back(slice: &Slice) -> bool {
 /// or the Back added inside a folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
+    /// A real slice, by its place among them.
     Real(usize),
+    /// The Back added inside a folder.
     Back,
 }
 
@@ -339,16 +366,19 @@ impl Place {
 /// seats.
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
+    /// The slices shown, Back among them inside a folder.
     pub slices: Vec<Slice>,
     real: Vec<Option<usize>>,
+    /// Each slice's place on the ring, in the slices' order.
     pub seats: Vec<Seat>,
 }
 
 impl View {
-    /// The ring of `real` slices: at the top, laid out from `start`; in a
-    /// folder (`in_folder`), with Back added last and the ring turned so it
-    /// sits toward `back_side`, unless that is `none` or a slice is marked
-    /// `back` already.
+    /// The ring of `real` slices, turned by `start`, its own turn ([`Wheels::start_of`]):
+    /// at the top, laid out from it; in a folder (`in_folder`), with Back
+    /// added last and the ring turned so it sits toward `back_side`, unless
+    /// that is `none` or a slice is marked `back` already, and then turned
+    /// by `start` further.
     #[must_use]
     pub fn build(real: &[Slice], in_folder: bool, back_side: &str, start: f32) -> Self {
         let spans: Vec<Option<f32>> = real.iter().map(|slice| slice.span).collect();
@@ -370,7 +400,7 @@ impl View {
         let mut spans = spans;
         spans.push(None);
         let unturned = lay_out(&spans, 0.0);
-        let turn = anchor(back_side) - unturned[slices.len() - 1].centre();
+        let turn = anchor(back_side) - unturned[slices.len() - 1].centre() + start;
         Self {
             slices,
             real: indexes,

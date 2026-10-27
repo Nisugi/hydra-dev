@@ -1,0 +1,36 @@
+[package]
+name = "hydra-push"
+description = "The push relay: a desktop Hydra's sealed alerts handed to Apple's push service for HydraFE, on a server of its own"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hydra-push"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+# The relay's own endpoints, behind the server's nginx: HTTP/1.1 on
+# localhost, the versions reqwest already builds.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+# Apple's push service is HTTP/2 only: ALPN over the one TLS stack Hydra
+# already builds.
+reqwest = { version = "0.12", default-features = false, features = ["native-tls-alpn", "http2"] }
+# The provider token Apple asks for is a JWT signed ES256 with the team's
+# key (a P-256 key in a .p8 file).
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "test-util"] }
+
+[lints]
+workspace = true

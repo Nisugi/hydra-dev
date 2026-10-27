@@ -54,9 +54,9 @@ mod vocabulary;
 
 pub use payload::{
     ActiveEffect, Amount, Capacity, CmdListEntry, CmdListUpdate, Continuation, DialogWidgets,
-    InventoryItem, InventoryResponse, ItemDetail, ItemView, Link, LinkKind, Menu, MenuItem,
-    Objective, ObjectiveAction, ObjectiveReward, ObjectivesAction, ProgressBar, RoomMeta, Style,
-    TextFrame,
+    EbonGateMerchant, IMAGE_MOST, InlineImage, InventoryItem, InventoryResponse, ItemDetail,
+    ItemView, Link, LinkKind, Menu, MenuItem, MerchantStatus, Objective, ObjectiveAction,
+    ObjectiveReward, ObjectivesAction, ProgressBar, RoomMeta, Style, TextFrame,
 };
 pub use vocabulary::Frame;
 

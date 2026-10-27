@@ -55,8 +55,8 @@ fn every_table_loads() {
         creatures()
             .flat_map(|c| MessageKind::ALL.map(|k| c.messages_of(k).len()))
             .sum::<usize>(),
-        7125,
-        "7,125 message lines of twelve kinds"
+        7133,
+        "7,133 message lines of twelve kinds"
     );
     assert_eq!(
         creatures()

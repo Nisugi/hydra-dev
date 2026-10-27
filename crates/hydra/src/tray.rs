@@ -2,12 +2,13 @@
 //! open or not.
 //!
 //! A click on it opens the hub. Its menu opens the hub, opens a terminal
-//! on Hydra (`hydra tui` in a console window of its own), starts a roster
-//! character or a team, keeps Hydra starting at sign-in, and shuts Hydra
-//! down. A character or team started here is shown as its settings or the
-//! team say: its play windows opened, the hub left as it is, or a terminal
-//! opened on each. One already playing is listed with a `*`, and chosen, is
-//! shown again so. Its tooltip says how many characters play.
+//! on Hydra (`hydra-tui` in a console window of its own), fetches a newer
+//! release when one is out, starts a roster character or a team, keeps
+//! Hydra starting at sign-in, and shuts Hydra down. A character or team
+//! started here is shown as its settings or the team say: its play windows
+//! opened, the hub left as it is, or a terminal opened on each. One already
+//! playing is listed with a `*`, and chosen, is shown again so. Its tooltip
+//! says how many characters play.
 //!
 //! The icon runs on a thread of its own, on an event loop of its own (tao):
 //! eframe's runs only while the windows are open, and an icon whose loop is
@@ -18,7 +19,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use hydra_board::Sessions;
+use hydra_board::{Fetch, Sessions};
 use hydra_session::State;
 use hydra_ui::HubRequest;
 use tao::event::{Event, StartCause};
@@ -48,15 +49,28 @@ enum Woken {
 enum Does {
     Open,
     Terminal,
+    Update,
     Start(String),
     Team(String),
     SignIn,
     ShutDown,
 }
 
+/// How far a newer release has come, as the menu says it: without the
+/// bytes fetched, so a fetch does not build the menu again at each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Updating {
+    /// Out, or its fetch failed: it may be asked for.
+    Out,
+    Fetching,
+    Ready,
+}
+
 /// What the menu offers, as last built: built again when this changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Offer {
+    /// A newer release, by its version, and how far it has come.
+    update: Option<(String, Updating)>,
     /// Roster characters that can be started, by the names they start by.
     characters: Vec<String>,
     /// Characters playing, each by its name and the name it is found by:
@@ -79,6 +93,14 @@ impl Offer {
             .filter(|seat| seat.lifecycle() != State::Closed)
             .collect();
         Self {
+            update: glance.update.map(|update| {
+                let updating = match update.fetch {
+                    Fetch::Out | Fetch::Failed(_) => Updating::Out,
+                    Fetch::Fetching(..) => Updating::Fetching,
+                    Fetch::Ready => Updating::Ready,
+                };
+                (update.version, updating)
+            }),
             characters: glance.offered,
             shown: live
                 .iter()
@@ -222,6 +244,7 @@ fn act(does: &Does, sessions: &Sessions, runtime: &tokio::runtime::Handle, open:
                 sessions.tell(why);
             }
         }
+        Does::Update => sessions.fetch_update(),
         Does::Start(name) => sessions.ask(HubRequest::Add(name.clone()), runtime),
         Does::Team(name) => sessions.ask(HubRequest::LaunchTeam(name.clone()), runtime),
         Does::SignIn => {
@@ -255,6 +278,18 @@ fn menu(offer: &Offer) -> (Menu, HashMap<MenuId, Does>) {
     };
     put(&entry(&mut entries, "Open hub", Does::Open));
     put(&entry(&mut entries, "Open a terminal", Does::Terminal));
+    if let Some((version, updating)) = &offer.update {
+        let said = |text: String| MenuItem::new(shown(&text), false, None);
+        match updating {
+            Updating::Out => put(&entry(
+                &mut entries,
+                &format!("Update to Hydra {version}"),
+                Does::Update,
+            )),
+            Updating::Fetching => put(&said(format!("Fetching Hydra {version}..."))),
+            Updating::Ready => put(&said(format!("Hydra {version} runs from the next start"))),
+        }
+    }
     put(&PredefinedMenuItem::separator());
 
     let characters = Submenu::new(
@@ -294,43 +329,9 @@ fn menu(offer: &Offer) -> (Menu, HashMap<MenuId, Does>) {
     (menu, entries)
 }
 
-/// Hydra's mark, drawn: a light H on a dark rounded square, 32 pixels a
-/// side, as RGBA.
+/// Hydra's badge, 32 pixels a side, as the windows wear it
+/// (`hydra_gui::badge`).
 fn picture() -> Result<tray_icon::Icon, tray_icon::BadIcon> {
-    const SIDE: usize = 32;
-    const CORNER: usize = 6;
-    const GROUND: [u8; 4] = [0x1d, 0x23, 0x2e, 0xff];
-    const MARK: [u8; 4] = [0x9f, 0xe0, 0xd2, 0xff];
-    const CLEAR: [u8; 4] = [0, 0, 0, 0];
-    // Inside the rounded square: past each corner's quarter circle is out.
-    let inside = |x: usize, y: usize| {
-        let reach = |at: usize| {
-            if at < CORNER {
-                CORNER - at
-            } else if at >= SIDE - CORNER {
-                at + 1 + CORNER - SIDE
-            } else {
-                0
-            }
-        };
-        let (dx, dy) = (reach(x), reach(y));
-        dx == 0 || dy == 0 || dx * dx + dy * dy <= CORNER * CORNER
-    };
-    let mark = |x: usize, y: usize| {
-        let stem = (8..12).contains(&x) || (20..24).contains(&x);
-        let bar = (14..18).contains(&y) && (8..24).contains(&x);
-        (7..25).contains(&y) && (stem || bar)
-    };
-    let mut rgba = Vec::with_capacity(SIDE * SIDE * 4);
-    for y in 0..SIDE {
-        for x in 0..SIDE {
-            let pixel = match (inside(x, y), mark(x, y)) {
-                (false, _) => CLEAR,
-                (true, true) => MARK,
-                (true, false) => GROUND,
-            };
-            rgba.extend_from_slice(&pixel);
-        }
-    }
-    tray_icon::Icon::from_rgba(rgba, 32, 32)
+    let (rgba, side) = hydra_gui::badge::pixels(Some(32));
+    tray_icon::Icon::from_rgba(rgba, side, side)
 }

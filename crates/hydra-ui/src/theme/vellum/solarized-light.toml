@@ -1,0 +1,34 @@
+# Vellum's "solarized-light" theme, as Hydra wears it.
+name = "Solarized Light"
+
+[recipe]
+seed = "#cb4b16"
+background = "#fdf6e3"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#fdf6e3"
+surface = "#eee8d5"
+raised = "#fdf6e3"
+inset = "#eee8d5"
+line = "#268bd2"
+line_strong = "#268bd2"
+text = "#657b83"
+muted = "#93a1a1"
+selection = "#eee8d5"
+tab = "#657b83"
+tab_shown = "#657b83"
+accent = "#cb4b16"
+link = "#268bd2"
+hydra = "#268bd2"
+warning = "#b58900"
+wrong = "#dc322f"
+speech = "#859900"
+whisper = "#2aa198"
+thought = "#6c71c4"
+command = "#657b83"
+unhurt = "#000000"

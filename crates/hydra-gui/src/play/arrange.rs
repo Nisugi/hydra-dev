@@ -16,10 +16,13 @@
 //! With Arrange off, a cell takes nothing, so no press in play rearranges
 //! anything: the everyday surface stays simple.
 
+use std::collections::BTreeMap;
+
 use egui::{Align2, CursorIcon, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::layout::{
-    Cell, CellRect, Custom, CustomGeometry, SMALLEST_CELL, Taking, stacks_at, tab_at, tabs_and_body,
+    Cell, CellRect, Custom, CustomGeometry, Guides, SMALLEST_CELL, Taking, stacks_at, tab_at,
+    tabs_and_body,
 };
 use crate::snap;
 use crate::theme::{self, T, readable_on};
@@ -158,7 +161,7 @@ enum Landing {
 struct Arranging<'a> {
     holder: u32,
     inside: Rect,
-    grid: f32,
+    looks: Guides,
     shift: bool,
     /// Each cell's rect, from the inside's top left, as the frame began.
     rects: &'a [Rect],
@@ -170,13 +173,14 @@ struct Arranging<'a> {
 }
 
 /// Custom window `holder`'s cells, drawn at `inside`, arranged as the module
-/// says. A widget or stack let go outside the window, if one was.
+/// says, their tabs as wide as `tab_looks` chose. A widget or stack let go
+/// outside the window, if one was.
 pub(crate) fn cells(
     ui: &mut egui::Ui,
     custom: &mut Custom,
-    holder: u32,
+    (holder, tab_looks): (u32, &BTreeMap<u32, crate::widget::tab::TabLook>),
     inside: Rect,
-    grid: f32,
+    looks: Guides,
     gesture: &mut Option<CellGesture>,
 ) -> Option<Released> {
     let rects: Vec<Rect> = custom.cells.iter().map(Cell::rect).collect();
@@ -189,19 +193,35 @@ pub(crate) fn cells(
     let arranging = Arranging {
         holder,
         inside,
-        grid,
+        looks,
         shift: ui.input(|input| input.modifiers.shift),
         rects: &rects,
         owners: &owners,
         stackable: &stackable,
     };
+    // While one of its cells is dragged, the grid its edges snap to, over
+    // the cells' wash, under the snap lines.
+    if gesture.as_ref().is_some_and(|ours| ours.holder == holder) {
+        let painter = ui
+            .ctx()
+            .layer_painter(LayerId::new(
+                Order::Foreground,
+                Id::new(("arrange-grid", holder)),
+            ))
+            .with_clip_rect(inside);
+        super::holders::grid_lines(ui.ctx(), &painter, inside, looks);
+    }
     let mut landing = None;
     let mut reorder = None;
     for (index, cell) in custom.cells.iter_mut().enumerate() {
         let rect = rects[index].translate(inside.min.to_vec2());
-        let strip = crate::theme::tab_height(ui.ctx(), crate::widget::LINE);
+        let strip = cell.tab_height.map_or_else(
+            || crate::theme::tab_height(ui.ctx(), crate::widget::LINE),
+            f32::from,
+        );
         let bar = cell.bar;
-        let (tabs, body) = tabs_and_body(rect, cell.tabs.len(), strip, bar);
+        let widths = crate::widget::tab::widths(&cell.tabs, tab_looks);
+        let (tabs, body) = tabs_and_body(rect, &widths, strip, bar);
         let mut clicked = None;
         let stack = cell.tabs.clone();
         for (at, (tab, tab_rect)) in stack.iter().zip(tabs.iter().copied()).enumerate() {
@@ -240,7 +260,7 @@ pub(crate) fn cells(
         };
         let names: Vec<_> = cell.tabs.iter().map(|tab| tab.widget.name()).collect();
         let names = names.join(", ");
-        let response = overlay(ui, body, holder, placed.id, &names);
+        let response = overlay(ui, body, holder, placed.id, &names, looks.veil);
         let taking = (Taking::Cell(placed.id), cell.stacks());
         landing = landing.or(arranging.follow(ui, &response, gesture, taking, index, &names, cell));
     }
@@ -263,7 +283,14 @@ pub(crate) fn cells(
 
 /// A cell's body while arranging: washed, outlined and named, taking the
 /// pointer; its name said to a screen reader, and a test.
-fn overlay(ui: &egui::Ui, body: Rect, holder: u32, placed: u32, names: &str) -> egui::Response {
+fn overlay(
+    ui: &egui::Ui,
+    body: Rect,
+    holder: u32,
+    placed: u32,
+    names: &str,
+    veil: f32,
+) -> egui::Response {
     let response = ui.interact(
         body,
         Id::new(("arrange-cell", holder, placed)),
@@ -272,7 +299,7 @@ fn overlay(ui: &egui::Ui, body: Rect, holder: u32, placed: u32, names: &str) -> 
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, names));
     let painter = ui.painter();
     let accent = theme::color(ui.ctx(), T::Accent);
-    let veil = theme::color(ui.ctx(), T::Veil).gamma_multiply(170.0 / 255.0);
+    let veil = theme::color(ui.ctx(), T::Veil).gamma_multiply(veil / 100.0);
     painter.rect_filled(body, 0.0, veil);
     painter.rect_stroke(
         body,
@@ -413,19 +440,32 @@ impl Arranging<'_> {
             .map(|(_, rect)| *rect)
             .collect();
         let bounds = Rect::from_min_size(Pos2::ZERO, self.inside.size());
-        snap::snap(ours.start, now, bounds, &siblings, SMALLEST_CELL, self.grid)
+        snap::snap(
+            ours.start,
+            now,
+            bounds,
+            &siblings,
+            SMALLEST_CELL,
+            self.looks.grid,
+        )
     }
 
-    /// A line for each snap a cell's gesture has engaged, in its window.
+    /// A line for each snap a cell's gesture has engaged, in its window,
+    /// over the grid.
     fn guide(&self, ui: &egui::Ui, guides: &[snap::Guide]) {
         let accent = Stroke::new(1.5, theme::color(ui.ctx(), T::Accent));
+        let painter = ui
+            .ctx()
+            .layer_painter(LayerId::new(
+                Order::Foreground,
+                Id::new(("arrange-guides", self.holder)),
+            ))
+            .with_clip_rect(self.inside);
         for guide in guides {
             if guide.vertical {
-                ui.painter()
-                    .vline(self.inside.min.x + guide.at, self.inside.y_range(), accent);
+                painter.vline(self.inside.min.x + guide.at, self.inside.y_range(), accent);
             } else {
-                ui.painter()
-                    .hline(self.inside.x_range(), self.inside.min.y + guide.at, accent);
+                painter.hline(self.inside.x_range(), self.inside.min.y + guide.at, accent);
             }
         }
     }

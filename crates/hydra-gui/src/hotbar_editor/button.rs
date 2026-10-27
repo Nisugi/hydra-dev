@@ -67,6 +67,57 @@ pub(super) fn unique_id(bar: &Bar, label: &str) -> String {
     id
 }
 
+/// The Macro row of the form: the macro the button runs, chosen from
+/// `macros`, and *Lift into a macro* for a button with a chain of its own,
+/// which puts the chain in `lifted`.
+fn macro_row(
+    ui: &mut egui::Ui,
+    button: &mut Button,
+    macros: &[String],
+    lifted: &mut Option<(String, String)>,
+) {
+    ui.label("Macro");
+    ui.horizontal(|ui| {
+        let chosen = button.macro_name.clone().unwrap_or_default();
+        let shown = if chosen.is_empty() {
+            "none: it sends its own chain"
+        } else {
+            chosen.as_str()
+        };
+        egui::ComboBox::from_id_salt("hotbar-button-macro")
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(chosen.is_empty(), "none").clicked() {
+                    button.macro_name = None;
+                }
+                for name in macros {
+                    if ui.selectable_label(chosen == *name, name).clicked() {
+                        button.macro_name = Some(name.clone());
+                    }
+                }
+            })
+            .response
+            .on_hover_text(
+                "The macro this button runs: its chain and its states, kept on \
+                 the Macros page. None, and the button sends what is below.",
+            );
+        if button.macro_name.is_none()
+            && !button.command.trim().is_empty()
+            && ui
+                .small_button("Lift into a macro")
+                .on_hover_text(
+                    "Make a macro of this button's chain, named by its id, and \
+                     have the button run it",
+                )
+                .clicked()
+        {
+            *lifted = Some((button.id.clone(), button.command.clone()));
+            button.macro_name = Some(button.id.clone());
+        }
+    });
+    ui.end_row();
+}
+
 impl Form {
     /// The buttons, the one chosen, and its states, in `ui`, changing
     /// `bar`; tried on `world`, effects' names picked from `names`.
@@ -76,11 +127,10 @@ impl Form {
         bar: &mut Bar,
         world: Option<&World<'_>>,
         (names, folder): (&BTreeSet<String>, &Folder),
-    ) {
+        macros: &[String],
+    ) -> Option<(String, String)> {
         self.chooser(ui, bar);
-        let Some(at) = self.chosen.filter(|at| *at < bar.buttons.len()) else {
-            return;
-        };
+        let at = self.chosen.filter(|at| *at < bar.buttons.len())?;
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui.button("Duplicate").clicked() {
@@ -99,10 +149,8 @@ impl Form {
                 self.open = None;
             }
         });
-        let Some(button) = self.chosen.and_then(|at| bar.buttons.get_mut(at)) else {
-            return;
-        };
-        self.fields(ui, button, folder);
+        let button = self.chosen.and_then(|at| bar.buttons.get_mut(at))?;
+        let lifted = self.fields(ui, button, folder, macros);
         ui.add_space(6.0);
         let names: Vec<String> = names.iter().cloned().collect();
         let seen = Seen {
@@ -110,12 +158,12 @@ impl Form {
             folder,
         };
         self.states(ui, button, world, seen);
+        lifted
     }
 
     /// The bar's buttons, one chosen by a click; one added.
     fn chooser(&mut self, ui: &mut egui::Ui, bar: &mut Bar) {
         ui.horizontal_wrapped(|ui| {
-            ui.label("Buttons:");
             for (at, button) in bar.buttons.iter().enumerate() {
                 let shown = if button.label.trim().is_empty() {
                     button.id.as_str()
@@ -145,7 +193,14 @@ impl Form {
     }
 
     /// What the button shows and sends, its key and its slot.
-    fn fields(&mut self, ui: &mut egui::Ui, button: &mut Button, folder: &Folder) {
+    fn fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        button: &mut Button,
+        folder: &Folder,
+        macros: &[String],
+    ) -> Option<(String, String)> {
+        let mut lifted = None;
         egui::Grid::new("hotbar-button-fields")
             .num_columns(2)
             .spacing([12.0, 6.0])
@@ -154,10 +209,16 @@ impl Form {
                 ui.text_edit_singleline(&mut button.label)
                     .on_hover_text("What it shows, unless a state says otherwise");
                 ui.end_row();
+                macro_row(ui, button, macros, &mut lifted);
                 ui.label("Sends");
-                ui.add(
-                    egui::TextEdit::singleline(&mut button.command)
-                        .hint_text("a command, as typed: Hydra's and Lich's too"),
+                ui.add_enabled(
+                    button.macro_name.is_none(),
+                    egui::TextEdit::multiline(&mut button.command)
+                        .desired_rows(2)
+                        .hint_text(
+                            "a chain: commands with a comma between them, s1.5 a wait, rt and \
+                             ct the clock's, stance and the other behaviour words",
+                        ),
                 );
                 ui.end_row();
                 ui.label("Nickname");
@@ -208,6 +269,7 @@ impl Form {
                 });
                 ui.end_row();
             });
+        lifted
     }
 
     /// The button's hotkey: written, or caught from the next key pressed.
@@ -248,10 +310,7 @@ impl Form {
         seen: Seen<'_>,
     ) {
         let names = seen.names;
-        ui.horizontal(|ui| {
-            ui.strong("States");
-            ui.weak("the first that holds styles it");
-        });
+        crate::form::section_with(ui, "States", "the first that holds styles it");
         self.offers(ui, button);
         let winning = world.and_then(|world| button.look(world).state);
         let shadowed = said::shadowed(&button.states);
@@ -365,7 +424,7 @@ impl Form {
                 }
             });
             if !suggested.is_empty() {
-                ui.weak("Suggested:");
+                crate::form::hint(ui, "Suggested:");
             }
             for offered in suggested {
                 if ui
@@ -413,7 +472,7 @@ impl Form {
 }
 
 /// A key caught for a button.
-enum Caught {
+pub(crate) enum Caught {
     /// A key, as a hotbar file writes it.
     Key(String),
     /// Escape: no key.
@@ -421,7 +480,7 @@ enum Caught {
 }
 
 /// The key pressed this frame, if one was.
-fn caught(ui: &egui::Ui) -> Option<Caught> {
+pub(crate) fn caught(ui: &egui::Ui) -> Option<Caught> {
     ui.input(|input| {
         input.events.iter().find_map(|event| {
             let egui::Event::Key {
@@ -446,7 +505,7 @@ fn caught(ui: &egui::Ui) -> Option<Caught> {
 }
 
 /// A field that may be empty, which is none.
-fn optional(ui: &mut egui::Ui, value: &mut Option<String>, hint: &str) {
+pub(crate) fn optional(ui: &mut egui::Ui, value: &mut Option<String>, hint: &str) {
     let mut text = value.clone().unwrap_or_default();
     ui.add(egui::TextEdit::singleline(&mut text).hint_text(hint));
     *value = (!text.trim().is_empty()).then_some(text);
@@ -499,7 +558,7 @@ pub(super) fn colour_ui(ui: &mut egui::Ui, colour: &mut Option<String>) {
         ui.checkbox(&mut on, "");
         if !on {
             *colour = None;
-            ui.weak("as it is otherwise");
+            crate::form::hint(ui, "as it is otherwise");
             return;
         }
         let mut rgb = colour
@@ -513,7 +572,7 @@ pub(super) fn colour_ui(ui: &mut egui::Ui, colour: &mut Option<String>) {
 
 /// What a look counts down: nothing, roundtime, casttime, or an effect's
 /// time, its name picked from those the character has had.
-fn countdown_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[String]) {
+pub(crate) fn countdown_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[String]) {
     ui.horizontal(|ui| {
         let kind = match countdown {
             None => "nothing",
@@ -562,4 +621,41 @@ fn countdown_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[S
             pick_name(ui, name, names);
         }
     });
+}
+
+#[cfg(test)]
+mod caught_tests {
+    use egui_kittest::Harness;
+
+    use super::{Caught, caught};
+
+    /// A hotkey caught with a modifier is taken with it held: the
+    /// modifier's own press, which comes first, is passed over.
+    #[test]
+    fn a_hotkey_is_caught_with_its_modifier() {
+        let mut harness = Harness::builder().build_ui_state(
+            |ui, keys: &mut Vec<String>| {
+                if let Some(Caught::Key(key)) = caught(ui) {
+                    keys.push(key);
+                }
+            },
+            Vec::new(),
+        );
+        let press = |key| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::ALT,
+        };
+        harness.event(press(egui::Key::AltLeft));
+        harness.run();
+        assert!(harness.state().is_empty(), "Alt alone is no key");
+        harness.event(press(egui::Key::H));
+        harness.run();
+        assert_eq!(
+            harness.state().first().map(String::as_str),
+            Some("Alt+KeyH")
+        );
+    }
 }

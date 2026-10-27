@@ -520,3 +520,19 @@ mod roles {
         }
     }
 }
+
+/// Every timer effect with an up message compiles into what the state
+/// watches for; a count, so a message that stops compiling is loud.
+#[test]
+fn every_timer_message_compiles() {
+    let timers = spells::all()
+        .filter(|spell| spell.is(spells::Role::Timer) && spell.message_up.is_some())
+        .count();
+    assert_eq!(spells::timer_messages(), timers);
+    assert!(timers >= 60, "{timers}");
+    assert_eq!(
+        spells::timer_change("You no longer look stronger."),
+        Some(spells::TimerChange::Down { spell: 9105 })
+    );
+    assert_eq!(spells::timer_change("You feel more refreshed."), None);
+}

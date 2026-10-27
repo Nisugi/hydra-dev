@@ -34,10 +34,15 @@ pub const HYDRAS: &str = include_str!("default.toml");
 /// A menu's key, pressed with the pad while a menu is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
+    /// The entry above.
     Up,
+    /// The entry below.
     Down,
+    /// The entry above; in interact mode, the kind before.
     Left,
+    /// The entry below; in interact mode, the kind after.
     Right,
+    /// The menu closed with nothing chosen.
     Cancel,
 }
 
@@ -70,6 +75,7 @@ impl Bound {
             }
             Self::Does(Macro::Act(action)) => action.name().to_owned(),
             Self::Does(Macro::Hotbar { bar, button }) => format!("hotbar {bar} {button}"),
+            Self::Does(Macro::Run(name)) => format!("macro {name}"),
             Self::Modifier => "controller_modifier".to_owned(),
             Self::Overlay => "controller_overlay".to_owned(),
             Self::InteractMode => "interact_mode".to_owned(),

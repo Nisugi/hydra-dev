@@ -201,8 +201,10 @@ impl Tap {
 pub(crate) struct Slot {
     tap: Option<Tap>,
     pending: Option<Tap>,
-    /// What the Lich attached shows, read as it comes.
-    text: LichText,
+    /// What the Lich attached shows, read as it comes: under a lock of its
+    /// own, as reading it runs the parser, which the actor need not wait
+    /// on at every chunk of the game's.
+    text: Arc<Mutex<LichText>>,
     /// The session has ended: nothing attaches again.
     over: bool,
 }
@@ -234,7 +236,7 @@ impl Slot {
             return false;
         }
         self.pending = Some(tap);
-        self.text = LichText::default();
+        *self.text.lock().unwrap_or_else(PoisonError::into_inner) = LichText::default();
         true
     }
 
@@ -263,6 +265,15 @@ impl Slot {
         self.tap.iter().chain(&self.pending).any(Tap::is_open)
     }
 
+    /// Whether a Lich has connected and takes what the player types: the
+    /// one attached, or one claimed that has begun. While Ruby and Lich
+    /// start, a plain line goes to the game as it would with no Lich; only
+    /// a line with Lich's symbol waits for it.
+    pub(crate) fn takes_typing(&self) -> bool {
+        self.tap.iter().any(Tap::is_open)
+            || self.pending.iter().any(|tap| tap.is_open() && tap.begun())
+    }
+
     /// Copy a chunk of the game's bytes to the Lich attached. One that
     /// stopped, or fell behind, is let go here.
     pub(crate) fn wire(&mut self, chunk: &[u8]) {
@@ -283,7 +294,7 @@ impl Slot {
 
     /// Hand a typed line to the Lich attached: `None` with none attached,
     /// and `Some(false)` when it has too many waiting.
-    fn hand(&self, line: &str) -> Option<bool> {
+    pub(crate) fn hand(&self, line: &str) -> Option<bool> {
         self.tap
             .iter()
             .chain(&self.pending)
@@ -346,6 +357,13 @@ impl SessionHandle {
     #[must_use]
     pub fn lich_running(&self) -> bool {
         lock(&self.lich).attached()
+    }
+
+    /// Whether the player's Lich has connected and takes what the player
+    /// types: false while it starts, when a plain line is the game's.
+    #[must_use]
+    pub fn lich_takes_typing(&self) -> bool {
+        lock(&self.lich).takes_typing()
     }
 
     /// Hand `line` to the player's Lich, as if typed for it: whether one
@@ -417,7 +435,11 @@ impl LichDoor {
     /// Show what Lich wrote to its standard output: each frame, marked with
     /// whose line it was, to the windows.
     pub fn show(&self, chunk: &[u8]) {
-        let frames = lock(&self.handle.lich).text.read(chunk);
+        let text = Arc::clone(&lock(&self.handle.lich).text);
+        let frames = text
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .read(chunk);
         // A script's own dialogs and timers are for the frontend, as the
         // game's are: its quick bar, its windows, its countdowns. The
         // game's, passed on, are already in.

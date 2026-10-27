@@ -568,6 +568,10 @@ impl Form {
                 Line::Headings(at) => {
                     if let Some(RowKind::Table(headings)) = page.rows.get(*at).map(|row| &row.kind)
                     {
+                        let headings: Vec<&str> = headings
+                            .iter()
+                            .map(|column| column.heading.as_str())
+                            .collect();
                         let text = format!("  {}", headings.join(" │ "));
                         let x = area.x + widths.label;
                         buf.set_stringn(x, y, text, usize::from(widths.rest()), colors.muted());
@@ -761,7 +765,16 @@ impl Form {
                 )]
             }
             RowKind::Buttons(words) => self.buttons_pieces((row, words), marked, colors),
-            RowKind::Heading => Vec::new(),
+            RowKind::Heading | RowKind::Fold => Vec::new(),
+            // Built in the windows' Settings: a picker or a builder the
+            // terminal has none of.
+            RowKind::Icon | RowKind::IconLook | RowKind::Condition | RowKind::GameValue => {
+                if matches!(row.value, Value::Unset) {
+                    vec![("none".to_owned(), muted)]
+                } else {
+                    vec![("set in the windows".to_owned(), muted)]
+                }
+            }
         }
     }
 
@@ -938,7 +951,10 @@ fn hint(row: &Row, typing: bool, stepped: bool) -> String {
             RowKind::Color => "Enter edits it: a colour, #rrggbb.",
             RowKind::Map | RowKind::Table(_) => "Changed with its command: its help says which.",
             RowKind::Buttons(_) => "Left and Right mark a word; Space switches it.",
-            RowKind::Heading => "",
+            RowKind::Heading | RowKind::Fold => "",
+            RowKind::Icon | RowKind::IconLook | RowKind::Condition | RowKind::GameValue => {
+                "Set in the windows' Settings."
+            }
         }
     };
     if row.here && !typing {
@@ -1075,6 +1091,7 @@ mod tests {
             value,
             here: false,
             from: None,
+            needs: None,
         }
     }
 

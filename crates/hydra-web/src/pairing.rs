@@ -27,8 +27,7 @@ pub fn pairing(data: &Path) -> Result<String, String> {
         Err(why) => return Err(format!("{} cannot be read: {why}", path.display())),
     }
     let made = new_pairing()?;
-    std::fs::create_dir_all(data)
-        .and_then(|()| std::fs::write(&path, &made))
+    hydra_session::store::save_bytes(data, &path, made.as_bytes())
         .map_err(|why| format!("{} cannot be written: {why}", path.display()))?;
     Ok(made)
 }

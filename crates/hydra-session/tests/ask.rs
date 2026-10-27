@@ -191,3 +191,52 @@ Your spell is ready.
     assert_eq!(reply.texts(), ["You just splashed yourself!"], "{reply:?}");
     running.abort();
 }
+
+/// A line written quietly: the story is told its answer is quiet from the
+/// line up to the prompt that ends the answer, and not by a prompt already
+/// on its way before any of the answer came.
+#[tokio::test(start_paused = true)]
+async fn a_quiet_line_is_quiet_to_the_prompt_after_its_answer() {
+    use hydra_session::Event;
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let mut events = handle.subscribe();
+    game.answer(
+        "ship info",
+        b"<prompt time=\"100\">&gt;</prompt>\nYou own a sloop.\n<prompt time=\"100\">&gt;</prompt>\nA gull cries.\n",
+    );
+    assert!(handle.write_quietly("ship info", Origin::Travel).await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut seen = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        match event {
+            Event::Quiet(on) => seen.push(format!("quiet {on}")),
+            Event::Sent { line, .. } => seen.push(format!("sent {line}")),
+            Event::Prompt(_) => seen.push("prompt".to_owned()),
+            Event::Frame(frame) => {
+                if let hydra_protocol::Frame::Text(text) = *frame
+                    && !text.content.trim().is_empty()
+                {
+                    seen.push(text.content.trim().to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        seen,
+        [
+            "quiet true",
+            "sent ship info",
+            "prompt",
+            "You own a sloop.",
+            "prompt",
+            "quiet false",
+            "A gull cries."
+        ]
+    );
+    running.abort();
+}

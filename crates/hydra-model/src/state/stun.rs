@@ -35,6 +35,7 @@ impl GameState {
         // `IconJOINED` going dark is the game saying you are in no group. See `Group::emptied`.
         if id == "IconJOINED" && !active {
             self.group.emptied();
+            self.note_leader();
         }
         if id == "IconSTUNNED" && !active {
             self.stun_ends = None;

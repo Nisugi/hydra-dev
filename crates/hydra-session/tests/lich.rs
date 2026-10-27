@@ -166,3 +166,68 @@ async fn a_scripts_dialog_reaches_the_model() {
     assert!(switched, "published for the windows");
     running.abort();
 }
+
+/// With Lich reading what is typed, a quit is handed to it, not sent: Lich
+/// stops its scripts and saves, then passes the quit on, and the session
+/// ends as the game closes, its waiter told so.
+#[tokio::test(start_paused = true)]
+async fn a_quit_goes_through_lich_first() {
+    use hydra_session::command::Farewell;
+    let (source, game) = AnsweringSource::new(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    let mut lich = handle.lich_door().attach().expect("a Lich");
+    tokio::time::sleep(Duration::from_millis(10)).await;
+
+    let quitting = tokio::spawn({
+        let handle = handle.clone();
+        async move { handle.quit(Duration::from_secs(10)).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(
+        lich.typing.next().await.as_deref(),
+        Some("quit"),
+        "Lich's to pass on"
+    );
+    assert!(
+        game.lines().is_empty(),
+        "not sent past Lich: {:?}",
+        game.lines()
+    );
+
+    // Lich's scripts stop and it saves, however long that takes.
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let door = handle.lich_door();
+    assert_eq!(door.send("quit", LineFrom::Player).await, Sending::Sent);
+    assert_eq!(game.lines(), ["quit"]);
+    game.hang_up();
+    assert_eq!(quitting.await.ok(), Some(Farewell::Acknowledged));
+    let _ = running.await;
+}
+
+/// A Lich handed a quit that never passes it on: the quit is sent here
+/// once Lich's turn is over, and the session ends all the same.
+#[tokio::test(start_paused = true)]
+async fn a_quit_lich_never_passes_on_is_sent_after_its_turn() {
+    use hydra_session::actor::LICH_QUIT;
+    use hydra_session::command::Farewell;
+    let (source, game) = AnsweringSource::new(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    let _lich = handle.lich_door().attach().expect("a Lich");
+    tokio::time::sleep(Duration::from_millis(10)).await;
+
+    let quitting = tokio::spawn({
+        let handle = handle.clone();
+        async move { handle.quit(Duration::from_secs(10)).await }
+    });
+    tokio::time::sleep(LICH_QUIT.saturating_sub(Duration::from_secs(1))).await;
+    assert!(game.lines().is_empty(), "still Lich's turn");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(game.lines(), ["quit"], "sent here");
+    game.hang_up();
+    assert_eq!(quitting.await.ok(), Some(Farewell::Acknowledged));
+    let _ = running.await;
+}

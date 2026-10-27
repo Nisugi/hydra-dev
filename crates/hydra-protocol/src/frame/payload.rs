@@ -764,3 +764,87 @@ pub struct DialogWidgets {
     /// One bag per widget.
     pub widgets: Vec<super::Attrs>,
 }
+
+/// An Ebon Gate merchant, as one `<egMerchant>` tells of them: opening for
+/// business, posting their rules, or closing.
+///
+/// `<egMerchant name= room= status= expires= time=>body</egMerchant>`, or
+/// self-closing with no body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EbonGateMerchant {
+    /// `name=`, entity-decoded and trimmed: who. A merchant is told apart
+    /// from the others by this alone, without regard to case.
+    pub name: String,
+    /// `room=`, entity-decoded and trimmed: where they work, in the game's
+    /// words; empty when absent.
+    pub room: String,
+    /// `status=`: what this tag says of them.
+    pub status: MerchantStatus,
+    /// `expires=`: the minutes they stay, counted from this tag; `None` when
+    /// absent, zero or not a number.
+    pub expires_min: Option<u32>,
+    /// `time=`: an epoch second; `None` when absent, zero or not a number.
+    pub time: Option<u32>,
+    /// The body, with its links: the announcement of a `start`, the rules of
+    /// a `rules`. Empty for the self-closing form.
+    pub text: crate::runs::Runs,
+    /// Every attribute, in wire order, the five above included.
+    pub attrs: super::Attrs,
+}
+
+/// What an `<egMerchant>` says of its merchant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MerchantStatus {
+    /// `start`: open for business; the body is their announcement.
+    Start,
+    /// `rules`: the body is their rules.
+    Rules,
+    /// `stop`: closed.
+    Stop,
+    /// A word not seen before, trimmed, as the wire spelled it; empty when
+    /// `status=` is absent. Kept, not dropped: a new word is a protocol
+    /// change worth seeing.
+    Other(String),
+}
+
+impl MerchantStatus {
+    /// The wire's word, read without regard to case.
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        let word = text.trim();
+        match word.to_ascii_lowercase().as_str() {
+            "start" => Self::Start,
+            "rules" => Self::Rules,
+            "stop" => Self::Stop,
+            _ => Self::Other(word.to_owned()),
+        }
+    }
+}
+
+/// The most pixels a picture's `width=` or `height=` asks for: a larger
+/// number is read as this.
+pub const IMAGE_MOST: u32 = 1024;
+
+/// A picture placed in the text: `<sagaImage src= alt= width= height=/>`,
+/// as a Lich script sends it to its frontend; the game itself does not.
+///
+/// Where `src` may lead -- an https address, a data URI, a file in the
+/// player's own folder -- is the drawing layer's to decide, as which of a
+/// link's schemes may be opened is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlineImage {
+    /// The stream it was placed in; `""` is the main window.
+    pub stream: String,
+    /// `src=`, entity-decoded and trimmed: where the picture is; empty when
+    /// absent.
+    pub src: String,
+    /// `alt=`, trimmed: words for it; `None` when absent or empty.
+    pub alt: Option<String>,
+    /// `width=` in pixels, at most [`IMAGE_MOST`]; `None` when absent, zero
+    /// or not a number.
+    pub width: Option<u32>,
+    /// `height=`, as `width`.
+    pub height: Option<u32>,
+    /// Every attribute, in wire order, the four above included.
+    pub attrs: super::Attrs,
+}

@@ -25,13 +25,16 @@ fn the_betrayer_panel_is_kept() {
         .iter()
         .map(|(id, part)| (id.as_str(), part))
         .collect();
-    assert_eq!(
-        labels.first(),
-        Some(&("lblBPs", &Part::Label("Blood Points: 1".to_owned())))
+    assert!(
+        matches!(
+            labels.first(),
+            Some(&("lblBPs", Part::Label { text, .. })) if text == "Blood Points: 1"
+        ),
+        "{labels:?}"
     );
     assert!(
         labels.iter().any(|(id, part)| *id == "lblitem1"
-            && matches!(part, Part::Label(text) if text.contains("dwarf skin backpack"))),
+            && matches!(part, Part::Label { text, .. } if text.contains("dwarf skin backpack"))),
         "{labels:?}"
     );
 }
@@ -80,7 +83,7 @@ fn a_dialog_changes_as_the_game_says() {
                 .parts
                 .iter()
                 .map(|(id, part)| match part {
-                    Part::Label(text) => format!("{id}={text}"),
+                    Part::Label { text, .. } => format!("{id}={text}"),
                     other => format!("{id}:{other:?}"),
                 })
                 .collect::<Vec<_>>()
@@ -146,9 +149,11 @@ fn a_dialogs_parts_are_bounded_and_the_ones_kept_still_change() {
             .any(|(id, _)| *id == format!("p{MAX_PARTS}")),
         "the one past the bound is not taken"
     );
-    assert_eq!(
-        wide.parts.first(),
-        Some(&("p0".to_owned(), Part::Label("changed".to_owned()))),
+    assert!(
+        matches!(
+            wide.parts.first(),
+            Some((id, Part::Label { text, .. })) if id == "p0" && text == "changed"
+        ),
         "full, and its first part still follows the game"
     );
 }
@@ -202,7 +207,7 @@ fn a_scripts_quick_bar_is_kept_with_its_place() {
         .parts
         .iter()
         .map(|(id, part)| match part {
-            Part::Label(text) => format!("label {text}"),
+            Part::Label { text, .. } => format!("label {text}"),
             Part::Widget { kind, .. } => format!("{kind} {id}"),
             Part::Bar { .. } => "bar".to_owned(),
         })

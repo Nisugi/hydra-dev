@@ -1,0 +1,34 @@
+# Vellum's "ocean-depths" theme, as Hydra wears it.
+name = "Ocean Depths"
+
+[recipe]
+seed = "#00bcd4"
+background = "#0a1628"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#0a1628"
+surface = "#0d1f33"
+raised = "#0a1628"
+inset = "#0d1f33"
+line = "#1e4d6b"
+line_strong = "#1e4d6b"
+text = "#e0f2f7"
+muted = "#90caf9"
+selection = "#1e4d6b"
+tab = "#b3e5fc"
+tab_shown = "#e0f2f7"
+accent = "#00bcd4"
+link = "#26c6da"
+hydra = "#00bcd4"
+warning = "#ffa726"
+wrong = "#ef5350"
+speech = "#4dd0e1"
+whisper = "#90caf9"
+thought = "#b3e5fc"
+command = "#e0f2f7"
+unhurt = "#000000"

@@ -10,6 +10,9 @@ hydra-mem = { path = "../hydra-mem" }
 # The games a login may name, and the instance each calls itself.
 hydra-net = { path = "../hydra-net" }
 hydra-model = { path = "../hydra-model" }
+# The lookout's ignore list, the Editors window's Lookout page.
+hydra-lookout = { path = "../hydra-lookout" }
+regex = "1"
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-session = { path = "../hydra-session" }
 hydra-ui = { path = "../hydra-ui" }
@@ -22,6 +25,12 @@ hydra-map = { path = "../hydra-map" }
 hydra-travel = { path = "../hydra-travel" }
 # The Survey window: a run's log read back and drawn as it grows.
 hydra-survey = { path = "../hydra-survey" }
+# The Reports window: the ledger's characters, and the experience and
+# combat reports run against the ledger file.
+hydra-ledger = { path = "../hydra-ledger" }
+hydra-exp = { path = "../hydra-exp" }
+hydra-rewards = { path = "../hydra-rewards" }
+hydra-combat-log = { path = "../hydra-combat-log" }
 # A theme's fonts: the computer's installed ones, found by family, and a
 # font file checked before egui is given it (egui stops on one it cannot
 # read). fontdb is pure Rust and reads the font folders itself.
@@ -31,8 +40,8 @@ ttf-parser = "0.25"
 # Infinite style) is built on the same commit, and two egui builds cannot
 # share a `Ui`. Features: wgpu to paint, X11 and Wayland on Linux, the
 # bundled fonts; not glow, not persistence.
-egui = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38" }
-eframe = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
+egui = { git = "https://github.com/Nisugi/egui.git", rev = "3da022d98072fb631443a72f49973cfb6c93f865" }
+eframe = { git = "https://github.com/Nisugi/egui.git", rev = "3da022d98072fb631443a72f49973cfb6c93f865", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
 # The injury doll's Infinite style: gs_studio's puppet, posed as the
 # character is -- `injury_doll`, gs_studio's doll crate, Hydra's only one of
 # its crates. Optional at build time, on by default. Cargo.lock holds the
@@ -51,8 +60,12 @@ toml = "1"
 # builds, with no feature of its own, so nothing new is built.
 winit = { version = "0.30", default-features = false }
 # A bar's overlay and a doll's picture, images the player puts in the data
-# folder: the version and the one format eframe already builds.
-image = { version = "0.25", default-features = false, features = ["png"] }
+# folder, in the format eframe already builds; and a picture a script places
+# in the story, in any of the four a frontend draws.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# A story picture carried in its line, as a data URI: the version hydra-net
+# already builds.
+base64 = "0.22"
 # The web page's address as a code a phone's camera opens, drawn by the hub.
 qrcode = { version = "0.14", default-features = false }
 # A frame pack fetched on a click from the studio's catalogue: the HTTP
@@ -65,6 +78,8 @@ gs_base = { git = "https://github.com/Nisugi/gs_studio", branch = "main" }
 # Each character's feed runs on the binary's runtime, beside its session:
 # the window has the main thread.
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+# The Vulkan probe before the windows open, waited for in place.
+pollster = "0.4"
 # A game controller's buttons, read each frame. Optional at build time, on
 # by default: on Linux it needs libudev.
 gilrs = { version = "0.11", optional = true }
@@ -80,6 +95,9 @@ gamepad = ["dep:gilrs"]
 # The Injuries widget's Infinite style. A build without it offers the other
 # two styles only.
 doll-infinite = ["dep:injury_doll"]
+# The room survey offered: its Menu entry and its window. A tool for
+# working on Hydra, off in a release; its code is built either way.
+survey = []
 
 [lints]
 workspace = true
@@ -91,5 +109,5 @@ hydra-board = { path = "../hydra-board", features = ["inline"] }
 # `wgpu` renders a frame in a test and `snapshot` compares it with the image
 # committed under `tests/snapshots/`: the GUI is checked through tests.
 # The fork's, as egui is.
-egui_kittest = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38", features = ["wgpu", "snapshot"] }
+egui_kittest = { git = "https://github.com/Nisugi/egui.git", rev = "3da022d98072fb631443a72f49973cfb6c93f865", features = ["wgpu", "snapshot"] }
 tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }

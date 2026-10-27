@@ -179,6 +179,17 @@ impl Drawers {
         *self == Self::default()
     }
 
+    /// Drawer `zone`.
+    pub(crate) fn get(&self, zone: Zone) -> Option<&Drawer> {
+        match zone {
+            Zone::Main => None,
+            Zone::Top => Some(&self.top),
+            Zone::Bottom => Some(&self.bottom),
+            Zone::Left => Some(&self.left),
+            Zone::Right => Some(&self.right),
+        }
+    }
+
     /// Drawer `zone`, to change.
     pub(crate) fn get_mut(&mut self, zone: Zone) -> Option<&mut Drawer> {
         match zone {
@@ -367,11 +378,6 @@ impl Zones {
         Rect::from_min_size(((at.min - corner) / share).to_pos2(), at.size() / share)
     }
 
-    /// The play area these are the zones of; without end for the default.
-    pub(crate) fn area(&self) -> Vec2 {
-        self.main.size() / self.by_drawers
-    }
-
     /// Whether the layout is drawn scaled for a play area not the one it
     /// was arranged for.
     pub(crate) fn scaled(&self) -> bool {
@@ -532,7 +538,6 @@ mod tests {
         // Fitted to this window, a window is kept where it was drawn, with
         // only a push drawer's squeeze undone.
         assert_eq!(zones.unsqueezed_by_drawers(drawn), drawn);
-        assert_eq!(zones.area(), AREA);
     }
 
     /// Shut, the drawers take nothing: the main area is the play area.

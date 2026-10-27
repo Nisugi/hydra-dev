@@ -44,6 +44,117 @@ pub struct Row {
     /// can: a setting's level -- `built in`, `global`, `the profile`, `the
     /// character's file`. Shown in place of *default*.
     pub from: Option<String>,
+    /// Why it cannot be changed now, when it cannot: the setting it rests
+    /// on is off -- `Turn on Claim the login reward first.` Drawn greyed
+    /// and still, the reason on hover; `None`, it can be.
+    pub needs: Option<String>,
+}
+
+impl Row {
+    /// A heading `label` over the rows after it.
+    #[must_use]
+    pub fn heading(label: &str) -> Self {
+        Self::titled(label, RowKind::Heading)
+    }
+
+    /// A heading `label` over the rows after it, up to the next heading,
+    /// folded shut until it is clicked.
+    #[must_use]
+    pub fn fold(label: &str) -> Self {
+        Self::titled(label, RowKind::Fold)
+    }
+
+    /// A row that is only its `label`, of `kind`.
+    fn titled(label: &str, kind: RowKind) -> Self {
+        Self {
+            key: String::new(),
+            label: label.to_owned(),
+            help: String::new(),
+            kind,
+            value: Value::Unset,
+            here: false,
+            from: None,
+            needs: None,
+        }
+    }
+}
+
+/// A table's column: its heading, and what its cells hold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    /// Its heading.
+    pub heading: String,
+    /// What each of its cells holds, and so how one is edited.
+    pub cell: Cell,
+}
+
+/// What a table's cell holds, and so how it is edited.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    /// Words, typed.
+    Words,
+    /// A colour, written `#rrggbb`, picked; `none` when the cell may be
+    /// left without one, written empty.
+    Colour {
+        /// It may be left without a colour.
+        none: bool,
+    },
+    /// One of these, each its value and what a player calls it.
+    Choice(Vec<(String, String)>),
+}
+
+impl Column {
+    /// A column of words headed `heading`.
+    #[must_use]
+    pub fn words(heading: &str) -> Self {
+        Self::of(heading, Cell::Words)
+    }
+
+    /// A column of colours headed `heading`, each cell holding one.
+    #[must_use]
+    pub fn colour(heading: &str) -> Self {
+        Self::of(heading, Cell::Colour { none: false })
+    }
+
+    /// A column of colours headed `heading`, a cell holding one or none.
+    #[must_use]
+    pub fn colour_or_none(heading: &str) -> Self {
+        Self::of(heading, Cell::Colour { none: true })
+    }
+
+    /// A column headed `heading`, each cell one of `choices`: each its
+    /// value and what a player calls it.
+    #[must_use]
+    pub fn choice(heading: &str, choices: Vec<(String, String)>) -> Self {
+        Self::of(heading, Cell::Choice(choices))
+    }
+
+    /// Columns of words, one under each of `headings`.
+    #[must_use]
+    pub fn all_words(headings: &[&str]) -> Vec<Self> {
+        headings
+            .iter()
+            .map(|heading| Self::words(heading))
+            .collect()
+    }
+
+    /// A column headed `heading` of `cell`.
+    fn of(heading: &str, cell: Cell) -> Self {
+        Self {
+            heading: heading.to_owned(),
+            cell,
+        }
+    }
+
+    /// What a new row's cell in this column holds: a colour every cell
+    /// must have, a grey to start from; else nothing.
+    #[must_use]
+    pub fn blank(&self) -> String {
+        match self.cell {
+            Cell::Colour { none: false } => "#808080".to_owned(),
+            Cell::Words | Cell::Colour { none: true } | Cell::Choice(_) => String::new(),
+        }
+    }
 }
 
 /// How a setting is edited.
@@ -92,10 +203,11 @@ pub enum RowKind {
     /// A font, chosen from those there are: a font file's stem or an
     /// installed font's family, as a theme names one.
     Font,
-    /// A table of rows, each a cell under each of these headings: a quick
-    /// bar's own links, page, name and command. Edited row by row; the change
-    /// is written as a JSON array of rows, each an array of its cells.
-    Table(Vec<String>),
+    /// A table of rows, each a cell under each of these columns: a quick
+    /// bar's own links, page, name and command. Edited row by row, each cell
+    /// as its column holds it; the change is written as a JSON array of
+    /// rows, each an array of its cells.
+    Table(Vec<Column>),
     /// A time of day on a slider, hours from midnight (0 to 24, a quarter
     /// hour a step), shown as a clock reads it (`14:15`).
     TimeOfDay,
@@ -109,6 +221,27 @@ pub enum RowKind {
     Buttons(Vec<(String, String)>),
     /// A heading over the rows after it.
     Heading,
+    /// A heading over the rows after it, up to the next heading, folded
+    /// shut until it is clicked.
+    Fold,
+    /// An icon: a cell of one of the icons folder's sheets, or a picture
+    /// in it, as a hotbar's button takes one. Its value is the icon as a
+    /// hotbar file writes one, in JSON; none, unset.
+    Icon,
+    /// How an icon is drawn over its picture: grey or not, and its border.
+    /// Its value is the whole icon, in JSON, as an [`RowKind::Icon`] row's
+    /// is; a change writes the whole icon.
+    IconLook,
+    /// A condition, built as a highlight's *When* is: vitals, effects,
+    /// indicators, hands, the stance, the room, flags and custom statuses
+    /// (`crate::condition`). Its value is the condition in JSON; none,
+    /// unset.
+    Condition,
+    /// A value of the character's game state, picked from the state's print
+    /// as a hub card's field is: its path, each step a field's name or an
+    /// item's place in a list, `[2]`. Its value is the path in JSON, a list
+    /// of the steps; none, unset.
+    GameValue,
 }
 
 /// A setting's value, as written: numbers are text, so nothing is lost to a
@@ -218,13 +351,39 @@ pub fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
         | RowKind::Table(_)
         | RowKind::TimeOfDay
         | RowKind::Buttons(_)
-        | RowKind::Heading => Err("changed another way".to_owned()),
+        | RowKind::Heading
+        | RowKind::Fold
+        | RowKind::Icon
+        | RowKind::IconLook
+        | RowKind::Condition
+        | RowKind::GameValue => Err("changed another way".to_owned()),
     }
 }
 
 /// `text` as a TOML string: in quotes, a quote or a backslash in it escaped.
 fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Words [`typed`] quoted, as they were typed; anything not in quotes, as
+/// it is.
+#[must_use]
+pub fn unquoted(written: &str) -> String {
+    let Some(inner) = written
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    else {
+        return written.to_owned();
+    };
+    let mut words = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        words.push(match c {
+            '\\' => chars.next().unwrap_or(c),
+            _ => c,
+        });
+    }
+    words
 }
 
 /// `hours` from midnight as a clock reads them: `14:15`.

@@ -45,9 +45,19 @@ pub(crate) enum Item {
     Layout,
     Keys,
     Log,
+    /// The Menu the hub has too: the editors, Settings, the tools.
+    Menu,
     Settings,
     /// The − and + buttons that step the zoom.
     Zoom,
+    /// An icon opening or shutting the top drawer, lit while it is open.
+    TopDrawer,
+    /// The bottom drawer's icon.
+    BottomDrawer,
+    /// The left drawer's icon.
+    LeftDrawer,
+    /// The right drawer's icon.
+    RightDrawer,
     /// A value the model works out by name, shown as the name and its
     /// number: `Stats.level 100`.
     Value(String),
@@ -55,7 +65,7 @@ pub(crate) enum Item {
 
 impl Item {
     /// Every fixed item, in the order a picker lists them.
-    pub(crate) const FIXED: [Item; 13] = [
+    pub(crate) const FIXED: [Item; 18] = [
         Item::Character,
         Item::Profession,
         Item::Connection,
@@ -67,8 +77,13 @@ impl Item {
         Item::Layout,
         Item::Keys,
         Item::Log,
+        Item::Menu,
         Item::Settings,
         Item::Zoom,
+        Item::TopDrawer,
+        Item::BottomDrawer,
+        Item::LeftDrawer,
+        Item::RightDrawer,
     ];
 
     /// Its key on the page and in a change: a word, or `value:<name>`.
@@ -85,8 +100,13 @@ impl Item {
             Item::Layout => "layout".to_owned(),
             Item::Keys => "keys".to_owned(),
             Item::Log => "log".to_owned(),
+            Item::Menu => "menu".to_owned(),
             Item::Settings => "settings".to_owned(),
             Item::Zoom => "zoom".to_owned(),
+            Item::TopDrawer => "top_drawer".to_owned(),
+            Item::BottomDrawer => "bottom_drawer".to_owned(),
+            Item::LeftDrawer => "left_drawer".to_owned(),
+            Item::RightDrawer => "right_drawer".to_owned(),
             Item::Value(name) => format!("{VALUE}{name}"),
         }
     }
@@ -115,10 +135,27 @@ impl Item {
             Item::Layout => "Layout menu".to_owned(),
             Item::Keys => "Keys menu".to_owned(),
             Item::Log => "Log".to_owned(),
+            Item::Menu => "Menu".to_owned(),
             Item::Settings => "Settings".to_owned(),
             Item::Zoom => "Zoom − and +".to_owned(),
+            Item::TopDrawer => "Top drawer icon".to_owned(),
+            Item::BottomDrawer => "Bottom drawer icon".to_owned(),
+            Item::LeftDrawer => "Left drawer icon".to_owned(),
+            Item::RightDrawer => "Right drawer icon".to_owned(),
             Item::Value(name) => name.clone(),
         }
+    }
+
+    /// The drawer it opens and shuts, when it is a drawer's icon.
+    pub(crate) fn drawer(&self) -> Option<crate::layout::Zone> {
+        use crate::layout::Zone;
+        Some(match self {
+            Item::TopDrawer => Zone::Top,
+            Item::BottomDrawer => Zone::Bottom,
+            Item::LeftDrawer => Zone::Left,
+            Item::RightDrawer => Zone::Right,
+            _ => return None,
+        })
     }
 }
 
@@ -157,21 +194,65 @@ impl Side {
     }
 }
 
-/// What the title bar shows, kept with the layout.
+/// What the title bar shows, kept with the layout; read as [`Written`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Written")]
 pub(crate) struct TitleBar {
     /// Hydra's own title bar in place of the system's.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) own: bool,
     /// The left side's items, in order.
-    #[serde(default = "left_at_first")]
     pub(crate) left: Vec<Item>,
     /// The centre's items, in order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) center: Vec<Item>,
     /// The right side's items, in order, before the window's own buttons.
-    #[serde(default = "right_at_first")]
     pub(crate) right: Vec<Item>,
+    /// The Menu was put on the bar: at first, or once into a bar kept
+    /// before the Menu was one of its items. Taken off after, it stays off.
+    menu: bool,
+}
+
+/// A title bar as a layout file holds it, which may be from before the
+/// Menu was one of its items.
+#[derive(Deserialize)]
+struct Written {
+    #[serde(default)]
+    own: bool,
+    #[serde(default = "left_at_first")]
+    left: Vec<Item>,
+    #[serde(default)]
+    center: Vec<Item>,
+    #[serde(default = "right_at_first")]
+    right: Vec<Item>,
+    #[serde(default)]
+    menu: bool,
+}
+
+impl From<Written> for TitleBar {
+    /// The bar as written; one kept before the Menu was an item gains it,
+    /// before *Settings* on the right, unless a side holds it already.
+    fn from(written: Written) -> Self {
+        let mut bar = TitleBar {
+            own: written.own,
+            left: written.left,
+            center: written.center,
+            right: written.right,
+            menu: true,
+        };
+        let shown = Side::ALL
+            .into_iter()
+            .any(|side| bar.on(side).contains(&Item::Menu));
+        if !written.menu && !shown {
+            let at = bar
+                .right
+                .iter()
+                .position(|item| *item == Item::Settings)
+                .unwrap_or(bar.right.len());
+            bar.right.insert(at, Item::Menu);
+        }
+        bar
+    }
 }
 
 /// The left side as it starts: the character and its connection. The
@@ -180,18 +261,11 @@ fn left_at_first() -> Vec<Item> {
     vec![Item::Character, Item::Connection]
 }
 
-/// The right side as it starts: every menu and switch.
+/// The right side as it starts: the Menu, which holds every menu and
+/// switch the bar could, and the zoom, which the Menu does not. Any of the
+/// rest is added back on the *Window* page.
 fn right_at_first() -> Vec<Item> {
-    vec![
-        Item::Lock,
-        Item::Arrange,
-        Item::Drawers,
-        Item::Layout,
-        Item::Keys,
-        Item::Log,
-        Item::Settings,
-        Item::Zoom,
-    ]
+    vec![Item::Menu, Item::Zoom]
 }
 
 impl Default for TitleBar {
@@ -201,12 +275,20 @@ impl Default for TitleBar {
             left: left_at_first(),
             center: Vec::new(),
             right: right_at_first(),
+            menu: true,
         }
     }
 }
 
 /// The page's key for the switch.
 pub(crate) const OWN: &str = "own";
+
+/// Whether `key` is one of the title bar's own rows -- the switch, or a
+/// side -- which its page draws as pickers, apart from the *Window* page's
+/// other rows.
+pub(crate) fn is_bar_key(key: &str) -> bool {
+    key == OWN || Side::of_key(key).is_some()
+}
 
 /// Items as a page's value or a change writes them: one key a line.
 pub(crate) fn written(items: &[Item]) -> String {
@@ -244,7 +326,8 @@ impl TitleBar {
         }
     }
 
-    /// Its page: the switch, then each side's items.
+    /// Its page, the play window's *Window* page: the switch, then each
+    /// side's items; the window's arranging rows go under them.
     pub(crate) fn page(&self, file: String) -> Page {
         let default = TitleBar::default();
         let mut rows = vec![Row {
@@ -259,6 +342,7 @@ impl TitleBar {
             value: Value::On(self.own),
             here: self.own,
             from: None,
+            needs: None,
         }];
         for side in Side::ALL {
             rows.push(Row {
@@ -272,11 +356,12 @@ impl TitleBar {
                 value: Value::Text(written(self.on(side))),
                 here: self.on(side) != default.on(side),
                 from: None,
+                needs: None,
             });
         }
         Page {
             id: PAGE.to_owned(),
-            title: "Title bar".to_owned(),
+            title: "Window".to_owned(),
             file,
             takes: "at once".to_owned(),
             problem: None,
@@ -331,7 +416,11 @@ mod tests {
     fn a_side_is_its_keys_in_order() {
         let mut bar = TitleBar::default();
         assert_eq!(bar.on(Side::Left), [Item::Character, Item::Connection]);
-        assert_eq!(bar.on(Side::Right).len(), 8);
+        assert_eq!(
+            bar.on(Side::Right),
+            [Item::Menu, Item::Zoom],
+            "the Menu and the zoom alone"
+        );
         bar.set("center", Some("room\nvalue:Stats.level\nnumber"))
             .expect("set");
         assert_eq!(
@@ -389,5 +478,26 @@ mod tests {
         let text = serde_json::to_string(&bar).expect("written");
         let back: TitleBar = serde_json::from_str(&text).expect("read");
         assert_eq!(back, bar);
+    }
+
+    /// A bar kept before the Menu was an item gains it once, before
+    /// Settings; taken off and kept, it stays off. One that shows it
+    /// already is left as it is.
+    #[test]
+    fn an_old_bar_gains_the_menu_once() {
+        let old = r#"{"left":["character"],"right":["lock","settings","zoom"]}"#;
+        let mut bar: TitleBar = serde_json::from_str(old).expect("read");
+        assert_eq!(
+            bar.on(Side::Right),
+            [Item::Lock, Item::Menu, Item::Settings, Item::Zoom]
+        );
+        bar.set("right", Some("lock\nsettings")).expect("set");
+        let text = serde_json::to_string(&bar).expect("written");
+        let back: TitleBar = serde_json::from_str(&text).expect("read");
+        assert_eq!(back.on(Side::Right), [Item::Lock, Item::Settings]);
+        let moved = r#"{"left":["menu"],"right":["log"]}"#;
+        let bar: TitleBar = serde_json::from_str(moved).expect("read");
+        assert_eq!(bar.on(Side::Right), [Item::Log]);
+        assert_eq!(bar.on(Side::Left), [Item::Menu]);
     }
 }

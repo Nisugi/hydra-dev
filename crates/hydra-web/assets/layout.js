@@ -1,6 +1,6 @@
 /**
- * Pure, DOM-independent workspace layout model: the Despana layout, Hydra's
- * workspace for a wide screen.
+ * Pure, DOM-independent layout model: the Despana layout, Hydra's
+ * layout for a wide screen.
  *
  * Callers restore one model from known module ids, the shipped default, and an
  * optional saved payload. All mutations cross the single `apply(intent)` seam;
@@ -22,7 +22,7 @@ const WEIGHT_TOTAL = 1000;
 const MIN_WEIGHT = 1;
 const MIN_TRACK_PIXELS = 48;
 const MAX_TRACK_PIXELS = 4096;
-const DEFAULT_STORAGE_PREFIX = "hydra.workspace";
+const DEFAULT_STORAGE_PREFIX = "hydra.layout";
 const BUILTIN_TRACKS = Object.freeze({
   top: 181,
   bottom: 79,
@@ -30,10 +30,10 @@ const BUILTIN_TRACKS = Object.freeze({
   right: 388,
 });
 
-export class WorkspaceLayoutError extends Error {
+export class LayoutError extends Error {
   constructor(code, message) {
     super(message);
-    this.name = "WorkspaceLayoutError";
+    this.name = "LayoutError";
     this.code = code;
   }
 }
@@ -114,17 +114,43 @@ export const DEFAULT_DESPANA_LAYOUT = deepFreeze({
       after: null,
       order: ["map", "compass", "tasks", "inventory", "injuries", "known-spells"],
     },
+    {
+      id: "eg-merchants",
+      zone: "right",
+      index: 4,
+      weight: 120,
+      before: "known-spells",
+      after: null,
+      order: ["map", "compass", "tasks", "inventory", "injuries", "known-spells", "eg-merchants"],
+    },
   ],
 });
+
+/**
+ * Whether an answer from Hydra about a layout still belongs to the one
+ * shown: `asked` is what was shown when the request went, `now` what is shown
+ * as it comes back -- each `{ generation, character, revision }`, `now` also
+ * `destroyed`. A character shown since, or loaded again, or changed again,
+ * makes the answer another's: dropped, never put over what is shown. The
+ * revision alone is not enough, since showing a character starts it again.
+ */
+export function answerStillFor(asked, now) {
+  return (
+    !now.destroyed &&
+    asked.generation === now.generation &&
+    asked.character === now.character &&
+    asked.revision === now.revision
+  );
+}
 
 /** Normalize the identity used to isolate one character's persisted layout. */
 export function normalizeLayoutCharacter(character) {
   if (typeof character !== "string") {
-    throw new WorkspaceLayoutError("character", "character must be a string");
+    throw new LayoutError("character", "character must be a string");
   }
   const normalized = character.normalize("NFC").trim().toLowerCase();
   if (!normalized) {
-    throw new WorkspaceLayoutError("character", "character must not be empty");
+    throw new LayoutError("character", "character must not be empty");
   }
   return normalized;
 }
@@ -132,7 +158,7 @@ export function normalizeLayoutCharacter(character) {
 /** Return the versioned localStorage key; this helper never reads or writes it. */
 export function layoutStorageKey(character, prefix = DEFAULT_STORAGE_PREFIX) {
   if (typeof prefix !== "string" || !prefix.trim()) {
-    throw new WorkspaceLayoutError("storage-prefix", "storage prefix must not be empty");
+    throw new LayoutError("storage-prefix", "storage prefix must not be empty");
   }
   return `${prefix}.v${LAYOUT_VERSION}:${encodeURIComponent(normalizeLayoutCharacter(character))}`;
 }
@@ -140,7 +166,7 @@ export function layoutStorageKey(character, prefix = DEFAULT_STORAGE_PREFIX) {
 /**
  * Owns one canonical layout. Use `restore` rather than constructing directly.
  */
-export class WorkspaceLayout {
+export class Layout {
   static restore({
     moduleIds,
     defaults = DEFAULT_DESPANA_LAYOUT,
@@ -151,7 +177,7 @@ export class WorkspaceLayout {
     const known = normalizeKnownIds(moduleIds);
     const canonicalDefault = deepFreeze(buildDefault(defaults, known, identity));
     const restored = restoreSaved(saved, known, canonicalDefault, identity);
-    return new WorkspaceLayout(known, canonicalDefault, deepFreeze(restored));
+    return new Layout(known, canonicalDefault, deepFreeze(restored));
   }
 
   constructor(known, canonicalDefault, snapshot) {
@@ -171,7 +197,7 @@ export class WorkspaceLayout {
   /** Apply one validated intent atomically and return the frozen result. */
   apply(intent) {
     if (!isRecord(intent) || typeof intent.type !== "string") {
-      throw new WorkspaceLayoutError("intent", "layout intent must have a type");
+      throw new LayoutError("intent", "layout intent must have a type");
     }
     if (intent.type === "reset") {
       this._snapshot = this._default;
@@ -202,7 +228,7 @@ export class WorkspaceLayout {
         this._setInventoryNesting(draft, intent);
         break;
       default:
-        throw new WorkspaceLayoutError(
+        throw new LayoutError(
           "intent-type",
           `unknown layout intent: ${intent.type}`,
         );
@@ -299,7 +325,7 @@ export class WorkspaceLayout {
   _setFlow(draft, intent) {
     const zone = requireZone(intent.zone);
     if (!FLOWS.has(intent.flow)) {
-      throw new WorkspaceLayoutError(
+      throw new LayoutError(
         "flow",
         "zone flow must be horizontal or vertical",
       );
@@ -309,13 +335,13 @@ export class WorkspaceLayout {
 
   _resizeTrack(draft, intent) {
     if (!TRACK_ZONES.includes(intent.zone)) {
-      throw new WorkspaceLayoutError(
+      throw new LayoutError(
         "track-zone",
         "only top, bottom, left, and right tracks are resizable",
       );
     }
     if (typeof intent.pixels !== "number" || !Number.isFinite(intent.pixels)) {
-      throw new WorkspaceLayoutError("track-size", "track size must be finite");
+      throw new LayoutError("track-size", "track size must be finite");
     }
     draft.tracks[intent.zone] = clampTrack(intent.pixels);
   }
@@ -325,13 +351,13 @@ export class WorkspaceLayout {
     const before = this._knownId(intent.before);
     const after = this._knownId(intent.after);
     if (typeof intent.delta !== "number" || !Number.isFinite(intent.delta)) {
-      throw new WorkspaceLayoutError("resize-delta", "resize delta must be finite");
+      throw new LayoutError("resize-delta", "resize delta must be finite");
     }
 
     const modules = draft.zones[zone].modules;
     const beforeIndex = modules.findIndex((entry) => entry.id === before);
     if (beforeIndex < 0 || modules[beforeIndex + 1]?.id !== after) {
-      throw new WorkspaceLayoutError(
+      throw new LayoutError(
         "resize-pair",
         "resize-pair modules must be adjacent and ordered in the selected zone",
       );
@@ -350,7 +376,7 @@ export class WorkspaceLayout {
 
   _setInventoryNesting(draft, intent) {
     if (typeof intent.enabled !== "boolean") {
-      throw new WorkspaceLayoutError(
+      throw new LayoutError(
         "inventory-nesting",
         "Inventory nesting preference must be true or false",
       );
@@ -360,7 +386,7 @@ export class WorkspaceLayout {
 
   _knownId(id) {
     if (typeof id !== "string" || !this._known.has(id)) {
-      throw new WorkspaceLayoutError("module", `unknown layout module: ${String(id)}`);
+      throw new LayoutError("module", `unknown layout module: ${String(id)}`);
     }
     return id;
   }
@@ -379,13 +405,13 @@ function deepFreeze(value, seen = new WeakSet()) {
 
 function normalizeKnownIds(moduleIds) {
   if (!moduleIds || typeof moduleIds[Symbol.iterator] !== "function") {
-    throw new WorkspaceLayoutError("modules", "moduleIds must be iterable");
+    throw new LayoutError("modules", "moduleIds must be iterable");
   }
   const ids = [];
   const seen = new Set();
   for (const id of moduleIds) {
     if (typeof id !== "string" || !id || id.trim() !== id || seen.has(id)) {
-      throw new WorkspaceLayoutError(
+      throw new LayoutError(
         "modules",
         "moduleIds must contain unique, non-empty, trimmed strings",
       );
@@ -394,10 +420,10 @@ function normalizeKnownIds(moduleIds) {
     ids.push(id);
   }
   if (!ids.length) {
-    throw new WorkspaceLayoutError("modules", "at least one module id is required");
+    throw new LayoutError("modules", "at least one module id is required");
   }
   if (ids.length > WEIGHT_TOTAL) {
-    throw new WorkspaceLayoutError("modules", "too many modules to normalize weights");
+    throw new LayoutError("modules", "too many modules to normalize weights");
   }
   return new Set(ids);
 }
@@ -414,14 +440,14 @@ function defaultModuleIds(defaults) {
 
 function requireZone(zone) {
   if (!LAYOUT_ZONES.includes(zone)) {
-    throw new WorkspaceLayoutError("zone", `unknown layout zone: ${String(zone)}`);
+    throw new LayoutError("zone", `unknown layout zone: ${String(zone)}`);
   }
   return zone;
 }
 
 function requireIndex(index) {
   if (!Number.isSafeInteger(index) || index < 0) {
-    throw new WorkspaceLayoutError("index", "module index must be a non-negative integer");
+    throw new LayoutError("index", "module index must be a non-negative integer");
   }
   return index;
 }
@@ -671,7 +697,7 @@ function locate(layout, id) {
   }
   const index = layout.hidden.findIndex((entry) => entry.id === id);
   if (index >= 0) return { kind: "hidden", index };
-  throw new WorkspaceLayoutError("invariant", `layout lost module: ${id}`);
+  throw new LayoutError("invariant", `layout lost module: ${id}`);
 }
 
 function normalizeAnchor(value, known, id) {
@@ -790,24 +816,24 @@ function normalizeModuleWeights(entries, total = WEIGHT_TOTAL) {
 
 function assertInvariant(layout, known) {
   if (typeof layout.preferences?.inventory?.showNested !== "boolean") {
-    throw new WorkspaceLayoutError("invariant", "invalid Inventory nesting preference");
+    throw new LayoutError("invariant", "invalid Inventory nesting preference");
   }
   const seen = new Set();
   for (const zone of LAYOUT_ZONES) {
     const zoneState = layout.zones[zone];
     if (!FLOWS.has(zoneState.flow)) {
-      throw new WorkspaceLayoutError("invariant", `invalid flow in ${zone}`);
+      throw new LayoutError("invariant", `invalid flow in ${zone}`);
     }
     let total = 0;
     for (const entry of zoneState.modules) {
       if (!known.has(entry.id) || seen.has(entry.id) || entry.weight < MIN_WEIGHT) {
-        throw new WorkspaceLayoutError("invariant", `invalid module placement: ${entry.id}`);
+        throw new LayoutError("invariant", `invalid module placement: ${entry.id}`);
       }
       seen.add(entry.id);
       total += entry.weight;
     }
     if (zoneState.modules.length && total !== WEIGHT_TOTAL) {
-      throw new WorkspaceLayoutError("invariant", `weights in ${zone} are not normalized`);
+      throw new LayoutError("invariant", `weights in ${zone} are not normalized`);
     }
   }
   for (const entry of layout.hidden) {
@@ -827,12 +853,12 @@ function assertInvariant(layout, known) {
         entry.order.some((id) => !known.has(id))
       ))
     ) {
-      throw new WorkspaceLayoutError("invariant", `invalid hidden module: ${entry.id}`);
+      throw new LayoutError("invariant", `invalid hidden module: ${entry.id}`);
     }
     seen.add(entry.id);
   }
   if (seen.size !== known.size) {
-    throw new WorkspaceLayoutError("invariant", "every known module must appear exactly once");
+    throw new LayoutError("invariant", "every known module must appear exactly once");
   }
 }
 

@@ -49,6 +49,8 @@ pub enum Part {
     /// Hydra's own commands run as tasks: travel, casting, timers, the
     /// inventory, the survey, the bestiary, the history.
     Commands,
+    /// The ledger's writing thread: the rows waiting, and the file written.
+    Ledger,
     /// The windows, while they are open.
     Windows,
     /// The Infinite doll, drawn, and what it keeps.
@@ -66,7 +68,7 @@ pub enum Part {
 
 impl Part {
     /// Every part, in the order [`held`] says them.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::GameText,
         Self::Combat,
         Self::CombatGates,
@@ -78,6 +80,7 @@ impl Part {
         Self::Lich,
         Self::WebPage,
         Self::Commands,
+        Self::Ledger,
         Self::Windows,
         Self::Doll,
         Self::Map,
@@ -101,6 +104,7 @@ impl Part {
             Self::Lich => "lich",
             Self::WebPage => "web page",
             Self::Commands => "commands",
+            Self::Ledger => "ledger",
             Self::Windows => "windows",
             Self::Doll => "doll",
             Self::Map => "map",

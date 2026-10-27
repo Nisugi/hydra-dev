@@ -2,9 +2,10 @@
 //! and the page's changes made as the window's editor makes them, at once
 //! to every story and to the file with the next batch of saves.
 //!
-//! The page edits all of a highlight: its words, looks, hiding, redirect,
-//! sound, banner and notification, and its trigger parts -- what it sends,
-//! the condition it acts under, its timer, flag and status, and the rest.
+//! The page edits all of a highlight: its words, looks, hiding, sound,
+//! banner and notification, and its trigger parts -- what it sends, the
+//! condition it acts under, its timer, flag and status, and the rest. A line
+//! is moved to another stream by a stream rule, never a highlight.
 //! A send written on the page is the one approved, as the player wrote it.
 
 use std::path::Path;
@@ -44,16 +45,15 @@ pub struct Form {
     pub squelch: bool,
     /// What is written instead of what it found; empty, nothing.
     pub substitute: String,
-    /// The stream the line goes to; empty, none.
-    pub redirect: String,
-    /// The line redirected is kept where it was as well.
-    pub copy: bool,
     /// A sound's file name; empty, none.
     pub sound: String,
     /// A banner: `None`, none; empty, the line; else its own words.
     pub alert: Option<String>,
     /// A notification, as `alert`.
     pub notify: Option<String>,
+    /// A banner on each phone paired for push, as `alert`.
+    #[serde(default)]
+    pub push: Option<String>,
     /// Game commands sent, lines apart by `\r`; empty, none.
     pub send: String,
     /// What must hold of the character for it to act; none, nothing.
@@ -78,6 +78,9 @@ pub struct Form {
     pub status: Option<MarkForm>,
     /// A rumble pattern's name; empty, none.
     pub rumble: String,
+    /// The picture placed in the story after the line found: an https
+    /// address, a data URI, or a file in the pictures folder; empty, none.
+    pub picture: String,
     /// Seconds before its sound, banner or notification comes again; none, 3.
     pub cooldown: Option<f64>,
     /// How loud the sound plays, a percent; none, 100.
@@ -86,6 +89,9 @@ pub struct Form {
     pub speak: Option<String>,
     /// Whose it is, names apart by commas; empty, everyone's.
     pub characters: String,
+    /// The stream whose lines alone it looks at, as they reach it; empty,
+    /// every line as it is shown.
+    pub stream: String,
     /// Switched off.
     pub off: bool,
 }
@@ -94,6 +100,7 @@ pub struct Form {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MarkForm {
+    /// The flag's or status's name.
     pub name: String,
     /// Set for this long; none, until cleared.
     pub seconds: Option<u32>,
@@ -157,11 +164,10 @@ impl Form {
             line: rule.line,
             squelch: rule.squelch,
             substitute: rule.substitute.clone().unwrap_or_default(),
-            redirect: rule.redirect.clone().unwrap_or_default(),
-            copy: rule.copy,
             sound: rule.sound.clone().unwrap_or_default(),
             alert: said(rule.alert.as_ref()),
             notify: said(rule.notify.as_ref()),
+            push: said(rule.push.as_ref()),
             send: rule.send.clone().unwrap_or_default(),
             when: rule.when.clone(),
             rearm: rule.rearm,
@@ -174,10 +180,12 @@ impl Form {
             flag: rule.flag.as_ref().map(MarkForm::of),
             status: rule.status.as_ref().map(MarkForm::of),
             rumble: rule.rumble.clone().unwrap_or_default(),
+            picture: rule.picture.clone().unwrap_or_default(),
             cooldown: rule.cooldown,
             volume: rule.volume,
             speak: said(rule.speak.as_ref()),
             characters: rule.characters.join(", "),
+            stream: rule.stream.clone().unwrap_or_default(),
             off: rule.off,
         }
     }
@@ -211,11 +219,10 @@ impl Form {
         rule.line = self.line;
         rule.squelch = self.squelch;
         rule.substitute = (!self.substitute.is_empty()).then(|| self.substitute.clone());
-        rule.redirect = given(&self.redirect);
-        rule.copy = self.copy;
         rule.sound = given(&self.sound);
         rule.alert = say(self.alert.as_deref());
         rule.notify = say(self.notify.as_deref());
+        rule.push = say(self.push.as_deref());
         // A send written here is the one approved: the player wrote it.
         let send = (!self.send.trim().is_empty()).then(|| self.send.clone());
         if send != rule.send {
@@ -235,6 +242,7 @@ impl Form {
         rule.flag = self.flag.as_ref().and_then(MarkForm::mark);
         rule.status = self.status.as_ref().and_then(MarkForm::mark);
         rule.rumble = given(&self.rumble);
+        rule.picture = given(&self.picture);
         rule.cooldown = self
             .cooldown
             .filter(|seconds| seconds.is_finite() && *seconds >= 0.0);
@@ -247,6 +255,7 @@ impl Form {
             .filter(|name| !name.is_empty())
             .map(str::to_owned)
             .collect();
+        rule.stream = given(&self.stream);
         rule.off = self.off;
         rule
     }
@@ -386,7 +395,7 @@ pub fn merge(file: &mut HighlightFile, text: &str) -> Result<String, String> {
         file.categories.insert(category, on);
     }
     Ok(format!(
-        "{added} highlight{} added, {replaced} replaced; none taken away.",
+        "{added} trigger{} added, {replaced} replaced; none taken away.",
         if added == 1 { "" } else { "s" }
     ))
 }
@@ -421,7 +430,7 @@ mod tests {
              [highlight.Rat]\ntext = 'rat'\n",
         )
         .unwrap();
-        assert_eq!(said, "1 highlight added, 1 replaced; none taken away.");
+        assert_eq!(said, "1 trigger added, 1 replaced; none taken away.");
         assert_eq!(
             file.rules["bob"].color.as_deref(),
             Some("#00ff00"),
@@ -448,6 +457,7 @@ mod tests {
             "[highlight.stun]\nregex = 'stunned for ([0-9]+)'\nsend = 'stand'\napproved = 'stand'\n\
              origin = 'friend.toml'\ntimer = 'stun'\nseconds = 10\ncaught = '$1'\n\
              flag = 'down'\nstatus = { name = 'hurt', seconds = 30 }\nrumble = 'short'\n\
+             picture = 'ebon/pumpkin.png'\n\
              cooldown = 5.0\nvolume = 50\ncharacters = ['Nisugi']\n\
              [highlight.stun.when]\ntype = 'indicator'\nid = 'stunned'\n",
         )
@@ -474,6 +484,7 @@ mod tests {
             Some(30)
         );
         assert_eq!(form.rumble, "short");
+        assert_eq!(form.picture, "ebon/pumpkin.png");
         assert_eq!(form.cooldown, Some(5.0));
         assert_eq!(form.volume, Some(50));
         assert_eq!(form.characters, "Nisugi");
@@ -491,6 +502,7 @@ mod tests {
             })
         );
         assert_eq!(rule.characters, ["Nisugi"]);
+        assert_eq!(rule.picture.as_deref(), Some("ebon/pumpkin.png"));
         // A send changed on the page is the one approved.
         let mut changed = form.clone();
         changed.send = "stand\rlook".to_owned();

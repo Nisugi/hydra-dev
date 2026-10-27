@@ -62,7 +62,7 @@ use crate::state::lines::{Chunk, ChunkLine};
 use cursor::Cursor;
 
 /// Flares whose announce spawns a fresh own swing of the same attack.
-pub const ECHO_FLARES: [&str; 2] = ["mirror_image", "hunters_afterimage"];
+pub const ECHO_FLARES: [&str; 2] = ["mirror_image_atk", "hunters_afterimage"];
 /// Flares that release an imbedded spell as a separate attack.
 pub const SPELL_RELEASING_FLARES: [&str; 1] = ["weapon_cast"];
 /// Effect ticks that are the creature's damage but not our deal unless our
@@ -149,10 +149,13 @@ pub(super) fn parse_chunk(
             text,
         };
 
+        c.note_volley_and_gloves(&ctx.text);
+        c.note_stomp(line, &ctx.text);
         c.handle_status(&mut ctx, line);
         c.handle_spell_loss(line);
         c.handle_ucs(line);
         c.handle_flare(&mut ctx, line);
+        c.handle_ensorcell_benefit(&ctx, line);
         c.handle_sequence(line);
         c.handle_assault(&ctx, line);
         c.handle_target_switch(&ctx);
@@ -201,6 +204,11 @@ pub(super) fn parse_chunk(
     c.finish()
 }
 
+/// The stomp that starts a tremor.
+const STOMP: &str = "slams a gigantic foot down, sending tremors rippling outward";
+/// How long a tremor's shakes follow its stomp.
+const TREMOR_SECONDS: u32 = 15;
+
 impl Cursor<'_> {
     /// A guardian redirect prefix. UAC shape (corpus: 21 of 130): the
     /// announce comes AFTER the attack line and the roll still lands on the
@@ -232,6 +240,46 @@ impl Cursor<'_> {
         match unhonored {
             Some(cur) => self.ev_mut(cur).redirect = Some(redirect),
             None => self.pending_redirect = Some(redirect),
+        }
+    }
+}
+
+/// The line that looses a volley: its hails fall over the rounds after.
+const VOLLEY_LOOSED: &str =
+    "you loose arrow after arrow as fast as you can, filling the sky with a volley";
+/// One hail of the volley: a round.
+const VOLLEY_HAIL: &str = "hail of arrows arcs down from above";
+/// The volley is spent.
+const VOLLEY_ABATES: &str = "The air clears as the deadly volley of arrows abates";
+/// The gauntlets' tell: said before the flare they lend, and it costs stamina.
+const GLOVES_TELL: &str = "You feel drained.";
+
+impl Cursor<'_> {
+    /// A creature's stomp starts a tremor: the shakes that follow, this
+    /// chunk or the next, are its warding rolls on everyone in the room.
+    /// The stomp itself is not one of them.
+    fn note_stomp(&mut self, line: &ChunkLine, text: &str) {
+        if !text.contains(STOMP) {
+            return;
+        }
+        if let (Some(at), Some(who)) = (self.at, target::bolded_link(line)) {
+            self.tracker.tremors = Some((at, who));
+        }
+    }
+
+    /// A volley's rounds counted off its hails, and the gloves' tell armed
+    /// for the flare that follows it.
+    fn note_volley_and_gloves(&mut self, text: &str) {
+        let text = text.trim();
+        if text.contains(VOLLEY_LOOSED) {
+            self.tracker.volley_round = Some(0);
+        } else if text.contains(VOLLEY_HAIL) {
+            self.tracker.volley_round =
+                Some(self.tracker.volley_round.unwrap_or(0).saturating_add(1));
+        } else if text.contains(VOLLEY_ABATES) {
+            self.tracker.volley_round = None;
+        } else if text == GLOVES_TELL {
+            self.gloves_tell = true;
         }
     }
 }

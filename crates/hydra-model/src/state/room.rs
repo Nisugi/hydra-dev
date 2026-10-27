@@ -162,8 +162,12 @@ impl Room {
     pub(super) fn arrive(&mut self, id: Option<&str>) -> bool {
         let same_room = id.is_some() && id == self.id.as_deref();
         if !same_room {
+            // The login tells the room's `<roommeta>` before its first
+            // `<nav>`: a first arrival is told of the room already stood in.
+            let meta = self.id.is_none().then(|| self.meta.take()).flatten();
             *self = Self {
                 id: id.map(str::to_owned),
+                meta,
                 ..Self::default()
             };
         }

@@ -2,7 +2,7 @@
 //!
 //! The screen is drawn inside Hydra's own process, from the same board the
 //! windows and the web page draw from, and sent to whichever terminal
-//! attached: `hydra tui` in any terminal on this computer, or over SSH to
+//! attached: `hydra-tui` in any terminal on this computer, or over SSH to
 //! it. Several terminals can attach at once, each its own screen; closing
 //! one leaves its characters playing.
 //!
@@ -12,8 +12,10 @@
 
 pub mod app;
 pub mod arrange;
+pub mod ask;
 pub mod backend;
 pub mod card;
+pub mod chrome;
 pub mod client;
 pub mod client_keys;
 pub mod edit;
@@ -34,6 +36,7 @@ pub mod select;
 pub mod story;
 pub mod text;
 pub mod theme;
+pub mod vellum;
 pub mod widgets;
 pub mod wire;
 

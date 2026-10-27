@@ -363,8 +363,15 @@ pub fn urchin_until(line: &str) -> Option<u32> {
     let era = year.div_euclid(400);
     let of_era = year.rem_euclid(400);
     let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468;
-    u32::try_from(days * 86_400 + (hour + behind) * 3_600 + minute * 60 + second).ok()
+    // A year written past any calendar overflows the arithmetic: no date,
+    // as any that does not read.
+    let days = era
+        .checked_mul(146_097)?
+        .checked_add(of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468)?;
+    let seconds = days
+        .checked_mul(86_400)?
+        .checked_add((hour + behind) * 3_600 + minute * 60 + second)?;
+    u32::try_from(seconds).ok()
 }
 
 /// Read one `AFFILIATIONS` line from `profile`.

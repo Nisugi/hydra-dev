@@ -1,0 +1,8 @@
+<openDialog type='dynamic' id='Buffs' title='Buffs' location='right' height='150' resident='true'> </openDialog>
+<openDialog type='dynamic' id='Debuffs' title='Debuffs' location='right' height='150' resident='true'> </openDialog>
+<prompt time="1791835475">R&gt;</prompt>
+<!-- CLIENT -->raise longbow<!-- ENDCLIENT -->
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 0' justify='4' width='189'/><label id='lblitem1' value='!a darkened ruic longbow etched with thorns' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/> </dialogData>
+As you begin to raise your ruic longbow, the briars imbedded in your flesh release their stored blood in a massive pulse of power that you can feel in the core of your very being.  The vines lose all crimson hues, and strength courses through your blood.
+<prompt time="1791835476">&gt;</prompt>

@@ -40,11 +40,15 @@ impl TitleBarPage {
         values: &[String],
     ) -> Option<Change> {
         let mut change = None;
-        ui.heading(&page.title);
-        ui.weak(format!(
-            "Saved in {}; a change takes effect {}.",
-            page.file, page.takes
-        ));
+        crate::form::head(
+            ui,
+            &page.title,
+            Some(&format!(
+                "Saved in {}; a change takes effect {}.",
+                page.file, page.takes
+            )),
+        );
+        crate::form::section(ui, "Title bar");
         if let Some(own) = page.rows.iter().find(|row| row.key == titlebar::OWN) {
             let mut on = matches!(own.value, Value::On(true));
             if ui
@@ -69,7 +73,7 @@ impl TitleBarPage {
                 Value::Text(text) => titlebar::read(text).unwrap_or_default(),
                 _ => Vec::new(),
             };
-            ui.label(egui::RichText::new(side.label()).strong());
+            crate::form::section(ui, side.label());
             if let Some(now) = self.side(ui, side, &items, values) {
                 change = Some(Change {
                     character: String::new(),
@@ -157,18 +161,24 @@ impl TitleBarPage {
         let mut picked = None;
         ui.horizontal(|ui| {
             ui.label("Game value");
-            let typed = ui.add(
-                egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("part of a name, Stats.level")
-                    .desired_width(220.0),
-            );
+            let typed = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text("part of a name, Stats.level")
+                        .desired_width(220.0),
+                )
+                .on_hover_text("Part of a value's name; Enter takes what is typed");
             if typed.lost_focus()
                 && ui.input(|input| input.key_pressed(egui::Key::Enter))
                 && !self.search.trim().is_empty()
             {
                 picked = Some(self.search.trim().to_owned());
             }
-            if ui.button("Cancel").clicked() {
+            if ui
+                .button("Cancel")
+                .on_hover_text("Stop adding a game value")
+                .clicked()
+            {
                 self.adding = None;
             }
         });
@@ -179,7 +189,10 @@ impl TitleBarPage {
             .take(12)
             .collect();
         if found.is_empty() {
-            ui.weak("No name the game has told matches; Enter takes what is typed.");
+            crate::form::hint(
+                ui,
+                "No name the game has told matches; Enter takes what is typed.",
+            );
         }
         ui.horizontal_wrapped(|ui| {
             for name in found {
@@ -212,6 +225,12 @@ fn picker(
                     picked = Some(REMOVE.to_owned());
                 }
             }
+        })
+        .response
+        .on_hover_text(if removable {
+            "What shows at this place in the title bar: pick another, or Remove it"
+        } else {
+            "What to add to the title bar; Game value... for any value of the game state"
         });
     picked
 }

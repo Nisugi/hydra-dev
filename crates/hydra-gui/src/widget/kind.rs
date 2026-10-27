@@ -42,18 +42,37 @@ impl BarLook for Widget {
                 percent: false,
                 words: false,
             },
+            // The stack says nothing inside: its page's rows for words are
+            // not drawn.
+            Widget::Vitals => Says {
+                label: false,
+                numbers: false,
+                percent: false,
+                words: false,
+            },
             _ => return None,
         };
         Some(Look {
-            fills: Fills::Right,
+            // The stack's rings take its look: fills and tracks of a ring.
+            fills: if *self == Widget::Vitals {
+                Fills::Ring
+            } else {
+                Fills::Right
+            },
             place: Place::Inside,
             says,
             color: None,
             overlay: None,
             background: None,
+            track: crate::bar::Track::default(),
             fill_image: None,
             ring: Look::RING,
             clock: false,
+            text_color: None,
+            outline_color: None,
+            outline: Look::OUTLINE,
+            second_emblem: false,
+            stat: None,
             // Encumbrance grades itself: green to 20, yellow to 40, red
             // from 41. No other bar has thresholds unless the player sets
             // them.

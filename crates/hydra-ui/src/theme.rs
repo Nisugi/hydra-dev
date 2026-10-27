@@ -21,7 +21,7 @@ mod wrayth;
 pub use file::{Chosen, Outfit, RecipeFile, Theme, Themes, file_stem};
 pub use harmony::{Group, Recipe, Role, Scheme, generate, hue_variants, seed_swatches};
 pub use oklch::{contrast, delta_e, hue_distance};
-pub use shape::{Buttons, Corners, CornersFile, Density, Shape, ShapeFile, TitleAlign};
+pub use shape::{Buttons, Corners, CornersFile, Density, Shape, ShapeFile, TabStyle, TitleAlign};
 pub use typeface::{Face, Type, TypeFile};
 pub use wrayth::{Skin, import as import_wrayth, pins_from_wrayth, read_skin, settings_presets};
 
@@ -75,6 +75,10 @@ pub enum Token {
     Muted,
     /// Behind selected text.
     Selection,
+    /// A tab's ground, where its style fills it.
+    Tab,
+    /// The shown tab's ground.
+    TabShown,
     // Accents and Hydra's own text.
     /// The accent: what is chosen, a guide while arranging, a find's hit.
     Accent,
@@ -117,6 +121,48 @@ pub enum Token {
     Command,
     /// A link under the pointer, the `selectedLink` preset.
     SelectedLink,
+    /// A creature's death, the `creature_death` preset: its line as the
+    /// bestiary has it.
+    CreatureDeath,
+    /// A fatal critical hit, the `fatal_crit` preset: the crit the combat
+    /// reader read as a killing blow, which a creature immune to them never
+    /// suffers. Drawn as the story's own text until a theme pins it.
+    FatalCrit,
+    /// A creature preparing a spell, the `creature_prep` preset: the warning
+    /// before the cast lands.
+    CreaturePrep,
+    /// A creature about to land a special -- a bind, a web, a silence -- the
+    /// `creature_trigger` preset.
+    CreatureTrigger,
+    /// A creature standing up or shaking off a stun, the `creature_recover`
+    /// preset.
+    CreatureRecover,
+    /// A flare, the `flare` preset: a weapon's or armor's proc, as the
+    /// combat reader read it.
+    Flare,
+    /// A status landing on the character -- stunned, webbed, knocked down --
+    /// the `status_you` preset.
+    StatusYou,
+    /// A line the lookout found new, the `lookout` preset: where the story
+    /// marks it, and always where its stat is absurd.
+    Lookout,
+    /// A line's time, where a widget shows it.
+    Timestamp,
+    // Channels: a line said on one, whole.
+    /// The Merchant channel.
+    ChannelMerchant,
+    /// The General channel.
+    ChannelGeneral,
+    /// The Help channel.
+    ChannelHelp,
+    /// The Realm channel.
+    ChannelRealm,
+    /// The OOC channel.
+    ChannelOoc,
+    /// The Society channel.
+    ChannelSociety,
+    /// The House channel.
+    ChannelHouse,
     // Vitals: each bar's fill.
     /// Health.
     Health,
@@ -224,7 +270,7 @@ pub enum Token {
 
 impl Token {
     /// Every token, in the order they are listed.
-    pub const ALL: [Token; 77] = [
+    pub const ALL: [Token; 95] = [
         Token::Canvas,
         Token::Surface,
         Token::Raised,
@@ -234,6 +280,8 @@ impl Token {
         Token::Text,
         Token::Muted,
         Token::Selection,
+        Token::Tab,
+        Token::TabShown,
         Token::Accent,
         Token::Link,
         Token::Hydra,
@@ -253,6 +301,22 @@ impl Token {
         Token::Watching,
         Token::Command,
         Token::SelectedLink,
+        Token::CreatureDeath,
+        Token::FatalCrit,
+        Token::CreaturePrep,
+        Token::CreatureTrigger,
+        Token::CreatureRecover,
+        Token::Flare,
+        Token::StatusYou,
+        Token::Lookout,
+        Token::Timestamp,
+        Token::ChannelMerchant,
+        Token::ChannelGeneral,
+        Token::ChannelHelp,
+        Token::ChannelRealm,
+        Token::ChannelOoc,
+        Token::ChannelSociety,
+        Token::ChannelHouse,
         Token::Health,
         Token::Mana,
         Token::Stamina,
@@ -304,6 +368,37 @@ impl Token {
         Token::Mark,
     ];
 
+    /// Whether a theme may leave it plain, a pin's `none`: a kind of line
+    /// drawn, so, as the story's own text, as if it had no colour.
+    #[must_use]
+    pub const fn may_be_plain(self) -> bool {
+        matches!(
+            self,
+            Token::CreatureDeath
+                | Token::FatalCrit
+                | Token::CreaturePrep
+                | Token::CreatureTrigger
+                | Token::CreatureRecover
+                | Token::Flare
+                | Token::StatusYou
+                | Token::Lookout
+                | Token::ChannelMerchant
+                | Token::ChannelGeneral
+                | Token::ChannelHelp
+                | Token::ChannelRealm
+                | Token::ChannelOoc
+                | Token::ChannelSociety
+                | Token::ChannelHouse
+        )
+    }
+
+    /// Whether it is drawn as the story's own text until a theme pins it:
+    /// a kind of line coloured only by those who ask.
+    #[must_use]
+    pub const fn plain_unless_pinned(self) -> bool {
+        matches!(self, Token::FatalCrit)
+    }
+
     /// Its name, as a theme file will write it: `health`, `map_room`.
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -317,6 +412,8 @@ impl Token {
             Token::Text => "text",
             Token::Muted => "muted",
             Token::Selection => "selection",
+            Token::Tab => "tab",
+            Token::TabShown => "tab_shown",
             Token::Accent => "accent",
             Token::Link => "link",
             Token::Hydra => "hydra",
@@ -336,6 +433,22 @@ impl Token {
             Token::Watching => "watching",
             Token::Command => "command",
             Token::SelectedLink => "selected_link",
+            Token::CreatureDeath => "creature_death",
+            Token::FatalCrit => "fatal_crit",
+            Token::CreaturePrep => "creature_prep",
+            Token::CreatureTrigger => "creature_trigger",
+            Token::CreatureRecover => "creature_recover",
+            Token::Flare => "flare",
+            Token::StatusYou => "status_you",
+            Token::Lookout => "lookout",
+            Token::Timestamp => "timestamp",
+            Token::ChannelMerchant => "channel_merchant",
+            Token::ChannelGeneral => "channel_general",
+            Token::ChannelHelp => "channel_help",
+            Token::ChannelRealm => "channel_realm",
+            Token::ChannelOoc => "channel_ooc",
+            Token::ChannelSociety => "channel_society",
+            Token::ChannelHouse => "channel_house",
             Token::Health => "health",
             Token::Mana => "mana",
             Token::Stamina => "stamina",
@@ -409,7 +522,8 @@ impl Token {
             // Surfaces step up from the background; the text on them is the
             // seed's hue nearly greyed, lifted to read.
             Token::Canvas => Role::Surface { dl: 0.0 },
-            Token::Surface => Role::Surface { dl: 0.05 },
+            // A tab's ground is a control's, the shown one the selection's.
+            Token::Surface | Token::Tab => Role::Surface { dl: 0.05 },
             Token::Raised => Role::Surface { dl: 0.09 },
             Token::Inset => Role::Surface { dl: -0.02 },
             Token::Line => Role::Surface { dl: 0.14 },
@@ -418,11 +532,12 @@ impl Token {
                 dl: 0.75,
                 dc: -0.28,
             },
-            Token::Muted => Role::Onto {
+            // A line's time steps back as weak text does.
+            Token::Muted | Token::Timestamp => Role::Onto {
                 dl: 0.55,
                 dc: -0.28,
             },
-            Token::Selection => free(0, -0.2, 0.0),
+            Token::Selection | Token::TabShown => free(0, -0.2, 0.0),
             // Accents and Hydra's own text: the seed's own hue, and the next.
             Token::Accent => free(0, 0.0, 0.0),
             Token::Link => free(0, -0.06, 0.02),
@@ -440,11 +555,30 @@ impl Token {
             Token::Watching => free(2, -0.06, -0.02),
             Token::Command => free(0, -0.1, 0.02),
             Token::SelectedLink => free(0, 0.08, 0.04),
+            // The channels: hues of their own, kept apart from each other.
+            Token::ChannelMerchant => free(1, 0.02, 0.02),
+            Token::ChannelGeneral => free(0, 0.04, -0.02),
+            Token::ChannelHelp => free(3, 0.04, 0.0),
+            Token::ChannelRealm => free(4, 0.0, 0.02),
+            Token::ChannelOoc => free(2, 0.02, -0.04),
+            Token::ChannelSociety => free(5, -0.02, 0.0),
+            Token::ChannelHouse => free(1, -0.08, 0.0),
+            // A creature's own lines: hues that carry their meaning in every
+            // theme -- a death muted, a spell coming amber, a special about
+            // to land red, a recovery teal.
+            Token::CreatureDeath => anchored(-0.1, -0.08),
+            Token::CreatureTrigger => anchored(0.04, 0.02),
             // A warning is amber and a wrong is red always; the vitals keep
             // their hues, blood darker than health; the pulse and a wrong a
             // little lighter; the map's door and route, and the marks, a
-            // legend, keep their colours.
-            Token::Warning
+            // legend, keep their colours; a creature's spell coming and its
+            // recovery keep theirs.
+            Token::CreaturePrep
+            | Token::CreatureRecover
+            | Token::FatalCrit
+            | Token::Flare
+            | Token::StatusYou
+            | Token::Warning
             | Token::Stunned
             | Token::Health
             | Token::Mana
@@ -469,7 +603,7 @@ impl Token {
             | Token::MarkAlchemist
             | Token::Container
             | Token::Shut => anchored(0.0, 0.0),
-            Token::Wrong | Token::Pulse => anchored(0.06, 0.0),
+            Token::Wrong | Token::Pulse | Token::Lookout => anchored(0.06, 0.0),
             Token::Blood => anchored(-0.15, 0.0),
             // Injuries: a wound's ramp is in its hues (brown, orange, red),
             // a scar's in lightness alone, greys.
@@ -513,7 +647,9 @@ impl Token {
             | Token::LineStrong
             | Token::Text
             | Token::Muted
-            | Token::Selection => Group::Surfaces,
+            | Token::Selection
+            | Token::Tab
+            | Token::TabShown => Group::Surfaces,
             Token::Accent
             | Token::Link
             | Token::Hydra
@@ -532,7 +668,23 @@ impl Token {
             | Token::RoomDesc
             | Token::Watching
             | Token::Command
-            | Token::SelectedLink => Group::Text,
+            | Token::SelectedLink
+            | Token::CreatureDeath
+            | Token::FatalCrit
+            | Token::CreaturePrep
+            | Token::CreatureTrigger
+            | Token::CreatureRecover
+            | Token::Flare
+            | Token::StatusYou
+            | Token::Lookout
+            | Token::Timestamp => Group::Text,
+            Token::ChannelMerchant
+            | Token::ChannelGeneral
+            | Token::ChannelHelp
+            | Token::ChannelRealm
+            | Token::ChannelOoc
+            | Token::ChannelSociety
+            | Token::ChannelHouse => Group::Channels,
             Token::Health
             | Token::Mana
             | Token::Stamina
@@ -589,18 +741,35 @@ impl Token {
         match self {
             // egui's dark visuals, which the window wore (`Visuals::dark`).
             Token::Canvas => [0x1b, 0x1b, 0x1b],
-            Token::Surface | Token::Line => [0x3c, 0x3c, 0x3c],
+            Token::Surface | Token::Line | Token::Tab => [0x3c, 0x3c, 0x3c],
             Token::Raised => [0x46, 0x46, 0x46],
             Token::Inset => [0x0a, 0x0a, 0x0a],
             Token::LineStrong => [0x96, 0x96, 0x96],
             // Drawn as plain text before they had their own.
-            Token::Text | Token::RoomDesc | Token::Watching => [0xb4, 0xb4, 0xb4],
-            Token::Muted => [0x8c, 0x8c, 0x8c],
-            Token::Selection => [0x00, 0x5c, 0x80],
+            // A fatal crit too, until a theme pins it.
+            Token::Text | Token::RoomDesc | Token::Watching | Token::FatalCrit => {
+                [0xb4, 0xb4, 0xb4]
+            }
+            Token::Muted | Token::Timestamp => [0x8c, 0x8c, 0x8c],
+            Token::Selection | Token::TabShown => [0x00, 0x5c, 0x80],
             Token::Accent | Token::Warning | Token::RoomName => [0xd7, 0xad, 0x63],
             // A command's link was drawn as any link's.
             Token::Link | Token::Command => [0x47, 0x7a, 0xb3],
             Token::SelectedLink => [0x7a, 0xa8, 0xe0],
+            Token::CreatureDeath => [0x9a, 0x86, 0xb8],
+            Token::CreaturePrep => [0xe8, 0xa2, 0x4e],
+            Token::CreatureTrigger => [0xf0, 0x6e, 0x50],
+            Token::CreatureRecover => [0x6c, 0xc4, 0xb4],
+            Token::Flare => [0xf2, 0xd2, 0x5a],
+            Token::StatusYou => [0xe0, 0x6c, 0xd0],
+            Token::Lookout => [0x5c, 0xe0, 0xe8],
+            Token::ChannelMerchant => [0xe0, 0xb0, 0x5c],
+            Token::ChannelGeneral => [0x8c, 0xc8, 0xe8],
+            Token::ChannelHelp => [0x7c, 0xd0, 0x8c],
+            Token::ChannelRealm => [0xc8, 0x96, 0xe8],
+            Token::ChannelOoc => [0xe8, 0x96, 0x8c],
+            Token::ChannelSociety => [0x6c, 0xc4, 0xc0],
+            Token::ChannelHouse => [0xd8, 0xa8, 0xc8],
             Token::Hydra => [0x8f, 0xc9, 0xa8],
             Token::Wrong => [0xf0, 0x96, 0x8c],
             Token::Creature => [0xbd, 0x8c, 0xff],
@@ -655,10 +824,51 @@ impl Token {
     }
 }
 
-/// A colour for every token.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How one character of the game's prompt is drawn: `R` for roundtime,
+/// `!` bleeding, `S` stunned, `H` hiding. Either left out is the prompt's
+/// own: faint, on the story's ground.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PromptLook {
+    /// Its colour.
+    pub fg: Option<Rgb>,
+    /// Its ground.
+    pub bg: Option<Rgb>,
+}
+
+/// The prompt characters every theme colours unless it says otherwise, each
+/// in the colour of what it means: roundtime and bleeding as an error,
+/// stunned as a warning, hiding as a link. `>` and the rest are faint.
+#[must_use]
+pub fn prompt_defaults(palette: &Palette) -> std::collections::BTreeMap<char, PromptLook> {
+    [
+        ('R', Token::Wrong),
+        ('!', Token::Wrong),
+        ('S', Token::Warning),
+        ('H', Token::Link),
+    ]
+    .into_iter()
+    .map(|(character, token)| {
+        (
+            character,
+            PromptLook {
+                fg: Some(palette.get(token)),
+                bg: None,
+            },
+        )
+    })
+    .collect()
+}
+
+/// A colour for every token, and for each kind of line named one by one
+/// that the theme colours on its own (`flare:acid`), and each prompt
+/// character's look.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Palette {
     colors: [Rgb; Token::ALL.len()],
+    /// A named line's colour by its preset, over its kind's.
+    names: std::sync::Arc<std::collections::BTreeMap<String, Rgb>>,
+    /// Each prompt character's look; one not here is faint.
+    prompt: std::sync::Arc<std::collections::BTreeMap<char, PromptLook>>,
 }
 
 impl Palette {
@@ -670,7 +880,30 @@ impl Palette {
         for (slot, token) in colors.iter_mut().zip(Token::ALL) {
             *slot = token.bare();
         }
-        Self { colors }
+        let mut palette = Self {
+            colors,
+            names: std::sync::Arc::default(),
+            prompt: std::sync::Arc::default(),
+        };
+        palette.set_prompt(prompt_defaults(&palette));
+        palette
+    }
+
+    /// How the prompt character `character` is drawn; `None`, faint.
+    #[must_use]
+    pub fn prompt(&self, character: char) -> Option<PromptLook> {
+        self.prompt.get(&character).copied()
+    }
+
+    /// Every prompt character's look, by character.
+    #[must_use]
+    pub fn prompts(&self) -> &std::collections::BTreeMap<char, PromptLook> {
+        &self.prompt
+    }
+
+    /// Draw the prompt characters as `looks` say.
+    pub fn set_prompt(&mut self, looks: std::collections::BTreeMap<char, PromptLook>) {
+        self.prompt = std::sync::Arc::new(looks);
     }
 
     /// `token`'s colour.
@@ -682,6 +915,24 @@ impl Palette {
     /// Set `token`'s colour.
     pub fn set(&mut self, token: Token, color: Rgb) {
         self.colors[Self::slot(token)] = color;
+    }
+
+    /// The colour of a line named `preset` (`flare:acid`), where the theme
+    /// gives that name one of its own; `None`, its kind's.
+    #[must_use]
+    pub fn named(&self, preset: &str) -> Option<Rgb> {
+        self.names.get(preset).copied()
+    }
+
+    /// Every named line's colour, by its preset.
+    #[must_use]
+    pub fn names(&self) -> &std::collections::BTreeMap<String, Rgb> {
+        &self.names
+    }
+
+    /// Give the lines named as `names`' keys their colours.
+    pub fn set_names(&mut self, names: std::collections::BTreeMap<String, Rgb>) {
+        self.names = std::sync::Arc::new(names);
     }
 
     /// Every token's colour by its name, as `#rrggbb`: what crosses the

@@ -160,9 +160,9 @@ pub(super) fn minimap(
     let square = (zoom * 0.7).clamp(3.0, 10.0);
     for &(next, offset) in &layers[1..] {
         let moved = |p: Vec2| to_screen(p + offset);
-        draw_lines(&painter, next, &moved, zoom, &|_| FADED);
+        draw_lines(&painter, rect, next, &moved, zoom, &|_| FADED);
         draw_rooms(&painter, rect, next, &moved, zoom, &|_| FADED);
-        marks::draw_marks(&painter, next, &moved, zoom, &|_| FADED);
+        marks::draw_marks(&painter, rect, next, &moved, zoom, &|_| FADED);
     }
     // In a place, the rest of the sheet dimmed; outdoors, everything.
     let fade = |building: Option<usize>| {
@@ -172,10 +172,10 @@ pub(super) fn minimap(
             FADED
         }
     };
-    draw_lines(&painter, scene, &to_screen, zoom, &fade);
+    draw_lines(&painter, rect, scene, &to_screen, zoom, &fade);
     draw_rooms(&painter, rect, scene, &to_screen, zoom, &fade);
-    marks::draw_marks(&painter, scene, &to_screen, zoom, &fade);
-    marks::draw_labels(&painter, scene, &to_screen, zoom, &fade);
+    marks::draw_marks(&painter, rect, scene, &to_screen, zoom, &fade);
+    marks::draw_labels(&painter, rect, scene, &to_screen, zoom, &fade);
     if let Some(route) = route {
         route::draw_route(
             &painter,
@@ -217,17 +217,42 @@ fn pointer(
     clicked(ui, response, at, goal)
 }
 
-/// One sheet's lines, each as dim as `fade` says for the building it is in.
+/// One sheet's lines, each as dim as `fade` says for the building it is
+/// in; those `rect` shows no part of are left undrawn.
 pub(crate) fn draw_lines(
     painter: &egui::Painter,
+    rect: Rect,
     scene: &MapScene,
     to_screen: &dyn Fn(Vec2) -> Pos2,
     zoom: f32,
     fade: &dyn Fn(Option<usize>) -> f32,
 ) {
+    let colours = (
+        theme::color(painter.ctx(), T::MapLine),
+        theme::color(painter.ctx(), T::MapConnector),
+    );
+    let shown = rect.expand(zoom * 2.0 + 20.0);
     for edge in &scene.edges {
-        draw_edge(painter, edge, to_screen, zoom, fade(edge.building));
+        let points: Vec<Pos2> = edge
+            .path
+            .iter()
+            .map(|&(x, y)| to_screen(vec2(x, y)))
+            .collect();
+        if !shows_any(shown, &points) {
+            continue;
+        }
+        draw_edge(painter, edge, points, colours, zoom, fade(edge.building));
     }
+}
+
+/// Whether `rect` shows any part of the line through `points`: a point in
+/// it, or a stretch across it.
+fn shows_any(rect: Rect, points: &[Pos2]) -> bool {
+    points.iter().any(|p| rect.contains(*p))
+        || points.windows(2).any(|pair| {
+            let line = Rect::from_two_pos(pair[0], pair[1]);
+            rect.intersects(line)
+        })
 }
 
 /// One sheet's rooms and way-in dots, over its lines.
@@ -240,18 +265,20 @@ pub(crate) fn draw_rooms(
     fade: &dyn Fn(Option<usize>) -> f32,
 ) {
     let square = (zoom * 0.7).clamp(3.0, 10.0);
+    let (fill, edge) = (
+        theme::color(painter.ctx(), T::MapRoom),
+        theme::color(painter.ctx(), T::MapRoomEdge),
+    );
+    let shown = rect.expand(square);
     for room in &scene.rooms {
         let at = to_screen(cell(room.cell));
-        if rect.expand(square).contains(at) {
+        if shown.contains(at) {
             let f = fade(room.building);
             painter.rect(
                 Rect::from_center_size(at, Vec2::splat(square)),
                 1.4,
-                theme::color(painter.ctx(), T::MapRoom).gamma_multiply(f),
-                Stroke::new(
-                    1.0,
-                    theme::color(painter.ctx(), T::MapRoomEdge).gamma_multiply(f),
-                ),
+                fill.gamma_multiply(f),
+                Stroke::new(1.0, edge.gamma_multiply(f)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -457,22 +484,20 @@ fn keep_in_view(camera: &mut Camera, you: Vec2, size: Vec2, dead_zone: f32) {
     }
 }
 
+/// `edge` drawn through `points`, its screen path, in the line and
+/// connector `colours`, as dim as `fade`.
 fn draw_edge(
     painter: &egui::Painter,
     edge: &SceneEdge,
-    to_screen: &dyn Fn(Vec2) -> Pos2,
+    points: Vec<Pos2>,
+    colours: (egui::Color32, egui::Color32),
     zoom: f32,
     fade: f32,
 ) {
     let (line, connector) = (
-        theme::color(painter.ctx(), T::MapLine).gamma_multiply(fade),
-        theme::color(painter.ctx(), T::MapConnector).gamma_multiply(fade),
+        colours.0.gamma_multiply(fade),
+        colours.1.gamma_multiply(fade),
     );
-    let points: Vec<Pos2> = edge
-        .path
-        .iter()
-        .map(|&(x, y)| to_screen(vec2(x, y)))
-        .collect();
     match edge.kind {
         EdgeKind::Directional => {
             painter.add(Shape::line(points, Stroke::new(1.35, line)));
@@ -545,6 +570,6 @@ pub(crate) use marks::{KINDS as MARK_KINDS, draw_labels, draw_marks, hover as dr
 mod ocean;
 mod route;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use look::MinimapLook;

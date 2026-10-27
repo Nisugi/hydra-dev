@@ -1,6 +1,6 @@
 //! The commands a play window does itself, since what they change is the
-//! window's: `.keys import`, a Wrayth key set into this character's keys or
-//! every character's; and `.doll`, its Injuries widgets turned, or a
+//! window's: `.keys import`, a Wrayth key set or Vellum's keybinds into
+//! this character's keys or every character's, or Vellum's whole folder; and `.doll`, its Injuries widgets turned, or a
 //! folder's doll pictures brought into Hydra's `dolls` folder; and
 //! `.controller`, the settings menu opened at its page; `.hotbars`, the
 //! hotbar editor opened, or the hotbars files read again. Answered in
@@ -16,11 +16,11 @@ use hydra_session::{Event, Notice, NoticeKind};
 
 use super::App;
 use crate::keys::page::{KeyChange, Place};
-use crate::keys::{Whose, wrayth, write};
+use crate::keys::{Imported, Whose, vellum, wrayth, write};
 use crate::play::Asked;
 use crate::seat::Seat;
 
-use hydra_board::hotbars::HELP as HOTBAR_HELP;
+use hydra_board::hotbars::{HELP as HOTBAR_HELP, is_macro_run};
 
 /// Whether `rest`, a line's words after its command symbol, is `.hotbar`.
 fn is_hotbar_word(rest: &str) -> bool {
@@ -32,13 +32,17 @@ fn is_hotbar_word(rest: &str) -> bool {
 /// What `.doll` says when it is not given a word it knows.
 const DOLL_HELP: &str = "doll face <degrees>: turn this window's Infinite doll (0 faces you, 90 \
                          turns its front to the right, -90 to the left, 180 away); doll import \
-                         <folder>: the doll pictures in <folder>, or in its global/images/dolls, \
-                         into Hydra's dolls folder, the calibration in a <picture>.toml beside \
-                         each written into it. Pick a picture on the Injuries widget's page.";
+                         <folder>: the doll pictures in <folder> into Hydra's dolls folder, the \
+                         calibration in a <picture>.toml beside each written into it. A pack's \
+                         dolls need no import. Pick a picture on the Injuries widget's page.";
 
 /// What `.keys` says when it is not given `import` and a file.
-const USAGE: &str = "keys import <Wrayth settings file>: its key sets into this character's \
-                     keys; keys import global <file>: into every character's.";
+const USAGE: &str = "keys import <file>: a Wrayth settings file's key sets, or one of \
+                     Vellum's keybinds.toml, into this character's keys; keys import global \
+                     <file>: into every character's; keys import <Vellum's .vellum-fe \
+                     folder>: its global keys into every character's, and each character's \
+                     own into theirs. Keys Vellum ships as its defaults are left as Hydra \
+                     has them.";
 
 impl App {
     /// `line`, typed on `seat`'s window, done here when it is `.keys` or
@@ -60,7 +64,7 @@ impl App {
         } else if word.eq_ignore_ascii_case("controller") {
             self.controller_command(seat, rest)
         } else if word.eq_ignore_ascii_case("hotbars") {
-            self.hotbars_command(rest)
+            self.hotbars_command(seat, rest)
         } else if word.eq_ignore_ascii_case("savelayout") {
             self.layout_command(seat, rest, true)
         } else if word.eq_ignore_ascii_case("loadlayout") {
@@ -101,20 +105,29 @@ impl App {
                 continue;
             };
             for line in lines {
-                let rest = line
+                let after_symbol = line
                     .trim()
                     .strip_prefix(symbol)
                     .map(str::trim_start)
-                    .and_then(|rest| rest.get("hotbar".len()..))
                     .unwrap_or_default();
+                let (first, rest) = after_symbol
+                    .split_once(char::is_whitespace)
+                    .map_or((after_symbol, ""), |(first, rest)| (first, rest.trim()));
+                let is_macro = first.eq_ignore_ascii_case("macro");
+                // `.macro` alone, and its help, list, show and alias, are
+                // the command line's own answers: not the window's to run.
+                if is_macro && !is_macro_run(rest) {
+                    continue;
+                }
                 let pressed = {
                     let story = seat.story();
-                    match (crate::hotbars::named(rest), story.world()) {
-                        (None, _) => Err(HOTBAR_HELP.to_owned()),
-                        (Some(_), None) => {
-                            Err("Not yet: the character is not known yet.".to_owned())
+                    match (is_macro, crate::hotbars::named(rest), story.world()) {
+                        (_, _, None) => Err("Not yet: the character is not known yet.".to_owned()),
+                        (true, _, Some(world)) => character.play.macro_run(rest, &world),
+                        (false, None, _) => Err(HOTBAR_HELP.to_owned()),
+                        (false, Some(named), Some(world)) => {
+                            character.play.hotbar_press(named, &world)
                         }
-                        (Some(named), Some(world)) => character.play.hotbar_press(named, &world),
                     }
                 };
                 // A button that presses buttons would press for ever.
@@ -130,7 +143,7 @@ impl App {
                     }
                 });
                 match pressed {
-                    Ok(command) => asks.push((Arc::clone(&seat), Asked::Send(command))),
+                    Ok(command) => asks.push((Arc::clone(&seat), Asked::Chain(command))),
                     Err(why) => {
                         let said = Notice::line(NoticeKind::Warn, why).answering();
                         seat.story().push(hydra_ui::Shown::Said(said));
@@ -154,12 +167,12 @@ impl App {
         let whose =
             (!rest.eq_ignore_ascii_case("global")).then(|| format!("{}:{}", seat.game, seat.name));
         let said = if whose.is_some() {
-            "The Controller page is open, on this character's own."
+            "The Editors window is open at the Controller, on this character's own."
         } else {
-            "The Controller page is open, on every character's."
+            "The Editors window is open at the Controller, on every character's."
         };
-        self.settings
-            .open_at(whose, Some(crate::settings_menu::CONTROLLER));
+        self.editors
+            .open_at(whose, crate::editors_menu::Editor::Controller);
         vec![said.to_owned()]
     }
 
@@ -282,34 +295,158 @@ impl App {
         seat.symbols(&self.data).0
     }
 
-    /// The Wrayth key sets in `file` into `seat`'s character's keys, or
-    /// every character's (`every`); what was done, a line at a time.
+    /// `file` imported: a Wrayth settings file's key sets, or a Vellum
+    /// keybinds file, into `seat`'s character's keys or every character's
+    /// (`every`); or Vellum's folder ([`Self::import_vellum_folder`]). What
+    /// was done, a line at a time.
     fn import(&mut self, seat: &Seat, file: &Path, every: bool) -> Vec<String> {
+        if file.is_dir() {
+            return self.import_vellum_folder(file);
+        }
         let text = match std::fs::read_to_string(file) {
             Ok(text) => text,
             Err(why) => return vec![format!("Keys: {} could not be read: {why}", file.display())],
         };
-        let (imported, mut said) = wrayth::read(&text);
-        let (path, whose, whom) = if every {
-            (
-                self.keys_file.clone(),
-                Whose::Every,
-                "every character's keys".to_owned(),
-            )
+        let whom = if every {
+            self.every_characters()
         } else {
-            (
-                self.mine_path(seat),
-                Whose::Character,
-                format!("{}'s keys", seat.name),
-            )
+            Whom {
+                path: self.mine_path(seat),
+                whose: Whose::Character,
+                named: format!("{}'s keys", seat.name),
+            }
         };
+        let name = super::keyed::name_of(file);
+        // Wrayth's settings are XML; Vellum's keybinds, TOML.
+        if text.trim_start().starts_with('<') {
+            let (imported, said) = wrayth::read(&text);
+            return self.bind_imported(&whom, &imported, said, ("Wrayth", &name));
+        }
+        self.vellum_into(&text, &whom, &name)
+    }
+
+    /// Every character's keys, as an import's place.
+    fn every_characters(&self) -> Whom {
+        Whom {
+            path: self.keys_file.clone(),
+            whose: Whose::Every,
+            named: "every character's keys".to_owned(),
+        }
+    }
+
+    /// Vellum's keybinds file `text`, called `name` in what is said, into
+    /// `whom`'s keys; what was done.
+    fn vellum_into(&mut self, text: &str, whom: &Whom, name: &str) -> Vec<String> {
+        let read = match vellum::read(text) {
+            Ok(read) => read,
+            Err(why) => return vec![format!("Keys: {name} is {why}.")],
+        };
+        let mut lines = self.bind_imported(whom, &read.keys, read.said, ("Vellum", name));
+        if read.defaults > 0 {
+            lines.insert(
+                1,
+                format!(
+                    "{} still at Vellum's own defaults, so left as Hydra has them.",
+                    read.defaults
+                ),
+            );
+        }
+        lines
+    }
+
+    /// Vellum's folder, `.vellum-fe`: its `global/keybinds.toml` into every
+    /// character's keys, then each character's own,
+    /// `profiles/<name>/keybinds.toml`, into theirs -- a character seated or
+    /// on the roster, by name, on whichever game it plays. A profile of a
+    /// character Hydra does not know is named, not imported.
+    fn import_vellum_folder(&mut self, folder: &Path) -> Vec<String> {
+        let global = folder.join("global").join("keybinds.toml");
+        let profiles = folder.join("profiles");
+        if !global.is_file() && !profiles.is_dir() {
+            return vec![format!(
+                "Keys: {} holds no Vellum keybinds: Vellum keeps them in global/keybinds.toml \
+                 and profiles/<character>/keybinds.toml.",
+                folder.display()
+            )];
+        }
+        let mut lines = Vec::new();
+        if let Ok(text) = std::fs::read_to_string(&global) {
+            let whom = self.every_characters();
+            lines.extend(self.vellum_into(&text, &whom, "global/keybinds.toml"));
+        }
+        // Every character Hydra knows, by name, and its keys file.
+        let mut known: Vec<(String, std::path::PathBuf)> = self
+            .characters
+            .values()
+            .map(|character| (character.seat.name.clone(), self.mine_path(&character.seat)))
+            .collect();
+        for card in self.sessions.glance(std::time::Instant::now()).roster {
+            let path = self.mine_path_of(&card.game, &card.character);
+            if !known.iter().any(|(_, kept)| *kept == path) {
+                known.push((card.character, path));
+            }
+        }
+        let mut folders: Vec<std::path::PathBuf> = std::fs::read_dir(&profiles)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|profile| profile.join("keybinds.toml").is_file())
+            .collect();
+        folders.sort();
+        let mut strangers = Vec::new();
+        for profile in folders {
+            let name = super::keyed::name_of(&profile);
+            let Ok(text) = std::fs::read_to_string(profile.join("keybinds.toml")) else {
+                continue;
+            };
+            let theirs: Vec<(String, std::path::PathBuf)> = known
+                .iter()
+                .filter(|(character, _)| character.eq_ignore_ascii_case(&name))
+                .cloned()
+                .collect();
+            if theirs.is_empty() {
+                strangers.push(name);
+                continue;
+            }
+            for (character, path) in theirs {
+                self.mine_now(&path);
+                let whom = Whom {
+                    path,
+                    whose: Whose::Character,
+                    named: format!("{character}'s keys"),
+                };
+                let shown = format!("profiles/{name}/keybinds.toml");
+                lines.extend(self.vellum_into(&text, &whom, &shown));
+            }
+        }
+        if !strangers.is_empty() {
+            lines.push(format!(
+                "Not characters Hydra knows, so not imported: {}.",
+                strangers.join(", ")
+            ));
+        }
+        lines
+    }
+
+    /// `imported`, another front end's keys, bound in `whom`'s keys file,
+    /// with `said`, what could not be, after; `from` the front end and the
+    /// file's name, for what is said. What was done, a line at a time.
+    fn bind_imported(
+        &mut self,
+        whom: &Whom,
+        imported: &[Imported],
+        mut said: Vec<String>,
+        (from, file): (&str, &str),
+    ) -> Vec<String> {
+        let (path, whose) = (whom.path.clone(), whom.whose);
+        let every = whose == Whose::Every;
         // A key already doing what it would -- in that file as it is now,
         // its own line counted -- is left as it is.
         let mine = (!every)
             .then(|| self.mine.get(&path).map(|(mine, _)| mine))
             .flatten();
         let (mut changes, mut already, mut moved) = (Vec::new(), 0, Vec::new());
-        for key in &imported {
+        for key in imported {
             let beneath = self.keys.beneath(whose, &key.chord);
             if key.set == 0 && self.keys.in_file(whose, mine, &key.chord) == Some(&key.does) {
                 already += 1;
@@ -348,15 +485,13 @@ impl App {
                     .map(|(text, _, _)| text)
             }),
         );
-        let name = file
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let mut lines = vec![format!(
-            "Keys: {made} imported from {name} into {whom}; {already} already so."
+            "Keys: {made} imported from {file} into {}; {already} already so.",
+            whom.named
         )];
         if !moved.is_empty() {
             lines.push(format!(
-                "These now do what Wrayth had them do, not Hydra's: {}. Restore one on the Keys page for Hydra's.",
+                "These now do what {from} had them do, not Hydra's: {}. Restore one on the Keybinds page for Hydra's.",
                 moved.join(", ")
             ));
         }
@@ -367,6 +502,17 @@ impl App {
         }
         lines
     }
+}
+
+/// Where an import's keys go: the keys file, whose it is, and how it is
+/// named in what is said.
+struct Whom {
+    /// The keys file.
+    path: std::path::PathBuf,
+    /// Every character's, or one character's own.
+    whose: Whose,
+    /// `every character's keys`, `Ashryn's keys`.
+    named: String,
 }
 
 /// What a doll import says it brought.

@@ -1,7 +1,7 @@
 //! The editor's icon fields: what an icon shows -- a sheet's cell, picked
 //! from the sheet drawn as its cells, or an image from the icons folder --
-//! drawn grey or not, and its border; and the icons folder's sheets and
-//! images, a new one copied in.
+//! drawn grey or not, and its border; and the Icons page: the icons
+//! folder's sheets and images, a new one copied in.
 
 use std::path::PathBuf;
 
@@ -54,82 +54,106 @@ enum Kind {
     Image,
 }
 
-/// `icon` edited in `ui`: none, a sheet's cell, or an image; grey; its
-/// border. `salt` keeps two apart.
-pub(super) fn icon_ui(ui: &mut egui::Ui, icon: &mut Option<Icon>, folder: &Folder, salt: &str) {
+/// `icon` edited in `ui`: what it shows ([`source_ui`]), and how it is
+/// drawn over that ([`look_ui`]). `salt` keeps two apart.
+pub(crate) fn icon_ui(ui: &mut egui::Ui, icon: &mut Option<Icon>, folder: &Folder, salt: &str) {
     ui.push_id(("hotbar-icon", salt), |ui| {
-        let kind = match icon.as_ref().map(|icon| &icon.art) {
-            None | Some(Art::None) => Kind::None,
-            Some(Art::Cell { .. }) => Kind::Cell,
-            Some(Art::Image(_)) => Kind::Image,
-        };
-        let mut chose = kind;
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut chose, Kind::None, "none");
-            ui.radio_value(&mut chose, Kind::Cell, "a sheet's cell");
-            ui.radio_value(&mut chose, Kind::Image, "an image");
-        });
-        if chose != kind {
-            let art = match chose {
-                Kind::None => None,
-                Kind::Cell => Some(Art::Cell {
-                    sheet: folder
-                        .sheets
-                        .sheets
-                        .keys()
-                        .next()
-                        .cloned()
-                        .unwrap_or_default(),
-                    cell: 1,
-                }),
-                Kind::Image => Some(Art::Image(
-                    folder.images.first().cloned().unwrap_or_default(),
-                )),
-            };
-            *icon = art.map(|art| match icon.take() {
-                Some(mut kept) => {
-                    kept.art = art;
-                    kept
-                }
-                None => Icon::of(art),
-            });
+        source(ui, icon, folder);
+        if let Some(icon) = icon {
+            look(ui, icon);
         }
-        let Some(icon) = icon else {
-            return;
+    });
+}
+
+/// What `icon` shows, edited in `ui`: none, a sheet's cell, or an image.
+/// `salt` keeps two apart.
+pub(crate) fn source_ui(ui: &mut egui::Ui, icon: &mut Option<Icon>, folder: &Folder, salt: &str) {
+    ui.push_id(("hotbar-icon", salt), |ui| source(ui, icon, folder));
+}
+
+/// How `icon` is drawn over its picture, edited in `ui`: grey, and its
+/// border. `salt` keeps two apart.
+pub(crate) fn look_ui(ui: &mut egui::Ui, icon: &mut Icon, salt: &str) {
+    ui.push_id(("hotbar-icon-look", salt), |ui| look(ui, icon));
+}
+
+/// [`source_ui`]'s fields.
+fn source(ui: &mut egui::Ui, icon: &mut Option<Icon>, folder: &Folder) {
+    let kind = match icon.as_ref().map(|icon| &icon.art) {
+        None | Some(Art::None) => Kind::None,
+        Some(Art::Cell { .. }) => Kind::Cell,
+        Some(Art::Image(_)) => Kind::Image,
+    };
+    let mut chose = kind;
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut chose, Kind::None, "none");
+        ui.radio_value(&mut chose, Kind::Cell, "a sheet's cell");
+        ui.radio_value(&mut chose, Kind::Image, "an image");
+    });
+    if chose != kind {
+        let art = match chose {
+            Kind::None => None,
+            Kind::Cell => Some(Art::Cell {
+                sheet: folder
+                    .sheets
+                    .sheets
+                    .keys()
+                    .next()
+                    .cloned()
+                    .unwrap_or_default(),
+                cell: 1,
+            }),
+            Kind::Image => Some(Art::Image(
+                folder.images.first().cloned().unwrap_or_default(),
+            )),
         };
-        match &mut icon.art {
-            Art::Cell { sheet, cell } => cell_ui(ui, (sheet, cell), folder),
-            Art::Image(path) => image_ui(ui, path, folder),
-            Art::None => {}
-        }
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut icon.grayscale, "grey");
-            ui.label("border");
-            super::button::colour_ui(ui, &mut icon.border);
-            if icon.border.is_some() {
-                let mut width = icon.border_width.unwrap_or(2);
-                ui.add(egui::DragValue::new(&mut width).range(1..=10).suffix(" px"));
-                icon.border_width = (width != 2).then_some(width);
-                ui.label("to");
-                super::button::colour_ui(ui, &mut icon.border_end);
-                if icon.border_end.is_some() {
-                    egui::ComboBox::from_id_salt("hotbar-border-dir")
-                        .selected_text(dir_name(icon.border_dir))
-                        .show_ui(ui, |ui| {
-                            for dir in [
-                                GradientDir::Horizontal,
-                                GradientDir::Vertical,
-                                GradientDir::DiagonalDown,
-                                GradientDir::DiagonalUp,
-                                GradientDir::Radial,
-                                GradientDir::Square,
-                            ] {
-                                ui.selectable_value(&mut icon.border_dir, dir, dir_name(dir));
-                            }
-                        });
-                }
+        *icon = art.map(|art| match icon.take() {
+            Some(mut kept) => {
+                kept.art = art;
+                kept
             }
+            None => Icon::of(art),
         });
+    }
+    let Some(icon) = icon else {
+        return;
+    };
+    match &mut icon.art {
+        Art::Cell { sheet, cell } => cell_ui(ui, (sheet, cell), folder),
+        Art::Image(path) => image_ui(ui, path, folder),
+        Art::None => {}
+    }
+}
+
+/// [`look_ui`]'s fields.
+fn look(ui: &mut egui::Ui, icon: &mut Icon) {
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut icon.grayscale, "grey");
+        ui.label("border");
+        super::button::colour_ui(ui, &mut icon.border);
+        if icon.border.is_some() {
+            let mut width = icon.border_width.unwrap_or(2);
+            ui.add(egui::DragValue::new(&mut width).range(1..=10).suffix(" px"));
+            icon.border_width = (width != 2).then_some(width);
+            ui.label("to");
+            super::button::colour_ui(ui, &mut icon.border_end);
+            if icon.border_end.is_some() {
+                egui::ComboBox::from_id_salt("hotbar-border-dir")
+                    .selected_text(dir_name(icon.border_dir))
+                    .show_ui(ui, |ui| {
+                        for dir in [
+                            GradientDir::Horizontal,
+                            GradientDir::Vertical,
+                            GradientDir::DiagonalDown,
+                            GradientDir::DiagonalUp,
+                            GradientDir::Radial,
+                            GradientDir::Square,
+                        ] {
+                            ui.selectable_value(&mut icon.border_dir, dir, dir_name(dir));
+                        }
+                    });
+            }
+        }
     });
 }
 
@@ -148,7 +172,10 @@ const fn dir_name(dir: GradientDir) -> &'static str {
 fn cell_ui(ui: &mut egui::Ui, (sheet, cell): (&mut String, &mut u32), folder: &Folder) {
     ui.horizontal(|ui| {
         if folder.sheets.sheets.is_empty() {
-            ui.weak("No sheets yet: add one under Icons, below.");
+            ui.weak("No sheets yet: add one on the Icons page.");
+            if ui.button("Icons page").clicked() {
+                crate::editors_menu::ask_editor(ui.ctx(), crate::editors_menu::Editor::Icons);
+            }
             return;
         }
         egui::ComboBox::from_id_salt("hotbar-sheet")
@@ -243,24 +270,32 @@ fn image_ui(ui: &mut egui::Ui, path: &mut String, folder: &Folder) {
     });
 }
 
-/// The icons folder: its sheets, and a sheet or an image copied in. A file
-/// to copy in, when asked.
+/// The icons folder, the Icons page: its sheets, and a sheet or an image
+/// copied in. A file to copy in, when asked.
 pub(super) fn folder_ui(ui: &mut egui::Ui, folder: &Folder, adding: &mut Adding) -> Option<Adding> {
     let mut asked = None;
-    egui::CollapsingHeader::new("Icons")
-        .id_salt("hotbar-icons")
-        .show(ui, |ui| {
-            ui.weak(format!(
-                "Kept in {}: icons.toml names the sheets; any PNG there is an image.",
-                folder.dir.display()
+    ui.vertical(|ui| {
+        ui.label(
+            "Pictures for hotbar buttons and indicators. A sheet is one picture cut into square cells, each an icon; any other PNG here is an icon whole.",
+        );
+        ui.weak(format!(
+            "Kept in {}: icons.toml names the sheets.",
+            folder.dir.display()
+        ));
+        ui.add_space(6.0);
+        ui.strong("Sheets");
+        if folder.sheets.sheets.is_empty() {
+            ui.weak("None yet.");
+        }
+        for (name, sheet) in &folder.sheets.sheets {
+            ui.label(format!(
+                "{name}: {} in cells of {} px",
+                sheet.path,
+                sheet.cell()
             ));
-            for (name, sheet) in &folder.sheets.sheets {
-                ui.label(format!(
-                    "{name}: {} in cells of {} px",
-                    sheet.path,
-                    sheet.cell()
-                ));
-            }
+        }
+        ui.add_space(6.0);
+        ui.strong("Copy one in");
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut adding.file)

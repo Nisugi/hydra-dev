@@ -1,7 +1,44 @@
 //! Art laid over a bar, after its fill and before its text: a whole image
-//! stretched, or a frame, a nine-slice.
+//! stretched, or a frame, a nine-slice; or a kit ([`Kit`]), rails along a
+//! bar or round a ring with caps at a bar's ends, the fill kept to the
+//! channel between the rails.
 
 use egui::{Color32, Rect, Vec2};
+
+/// A picture of `size` pixels, as a texture.
+pub type Picture = (egui::TextureId, Vec2);
+
+/// A bar or ring overlay kit: looping rails, and a cap for each end of a
+/// bar, drawn at the scale the bar's thickness makes of the kit's height.
+/// The fill and its track keep to the channel: `rail` pixels in from each
+/// long side and, on a bar, `cap` pixels in from each end, at that scale.
+/// A cap picture may be wider than `cap`: its ornament reaches over the
+/// channel. A ring has no caps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Kit {
+    /// The rails, read so they repeat: along a bar, or round a ring with
+    /// their top rail outside.
+    pub rails: Picture,
+    /// The cap at a bar's left end (its foot, upright).
+    pub cap_left: Picture,
+    /// The cap at a bar's right end (its head, upright).
+    pub cap_right: Picture,
+    /// How far in from each long side the channel starts, in the kit's
+    /// pixels.
+    pub rail: f32,
+    /// How far in from each end of a bar the channel starts, in the kit's
+    /// pixels.
+    pub cap: f32,
+}
+
+impl Kit {
+    /// What one of the kit's pixels is in points on a bar `thickness`
+    /// points across: the kit is drawn at its height.
+    #[must_use]
+    pub fn scale(&self, thickness: f32) -> f32 {
+        thickness / self.rails.1.y.max(1.0)
+    }
+}
 
 /// Art laid over a bar: a texture of `size` pixels, stretched whole, or
 /// framed -- a nine-slice, whose corners keep their size and whose edges

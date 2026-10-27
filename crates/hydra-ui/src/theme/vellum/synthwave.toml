@@ -1,0 +1,34 @@
+# Vellum's "synthwave" theme, as Hydra wears it.
+name = "Synthwave"
+
+[recipe]
+seed = "#5cffff"
+background = "#0e0128"
+scheme = "split"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#0e0128"
+surface = "#17063a"
+raised = "#0e0128"
+inset = "#17063a"
+line = "#ff5fce"
+line_strong = "#ff5fce"
+text = "#ffd6ff"
+muted = "#ad9eff"
+selection = "#23084c"
+tab = "#ffd6ff"
+tab_shown = "#ffd6ff"
+accent = "#5cffff"
+link = "#63b0ff"
+hydra = "#5cffff"
+warning = "#ffcf6d"
+wrong = "#ff3170"
+speech = "#ffcf6d"
+whisper = "#5cffff"
+thought = "#ff5fce"
+command = "#ffd6ff"
+unhurt = "#000000"

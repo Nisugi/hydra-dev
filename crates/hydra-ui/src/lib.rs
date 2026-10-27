@@ -26,8 +26,12 @@
 //! - [`settings`]: a settings page, and how a value is shown and typed.
 
 pub mod bounty;
+pub mod channel_line;
+pub mod combat_line;
 pub mod complete;
 pub mod condition;
+pub mod creature_line;
+pub mod dialog_layout;
 pub mod effects;
 pub mod emoji;
 #[doc(hidden)]
@@ -41,9 +45,12 @@ pub mod injuries;
 mod input;
 pub mod inventory;
 pub mod lines;
+pub mod lookout_line;
+pub mod macros;
 pub mod merge;
 mod object_menu;
 pub mod perf;
+pub mod picture;
 pub mod printed;
 pub mod quick;
 pub mod room;
@@ -65,6 +72,9 @@ pub use hub::{
 pub use input::{InputError, MAX_COMMAND_BYTES, validate_line};
 pub use merge::{MergedHistory, MergedLine, Merger};
 pub use object_menu::{MenuEntry, MenuGroup, link_command, object_menu};
-pub use run::{RunLink, StyledRun, game_line, preset_token, run_token, styled};
+pub use run::{
+    PROMPT, RunLink, StyledRun, TIMESTAMP, game_line, is_web, preset_token, prompt_coloured,
+    run_rgb, run_token, styled,
+};
 pub use story::{Shown, Story};
 pub use view::{PlayView, RoomView, VitalView, exit_word, room_description};

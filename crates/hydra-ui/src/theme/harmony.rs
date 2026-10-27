@@ -12,7 +12,7 @@
 //! kept a least distance from the others in its group. A *pin* is kept as
 //! written; the rest harmonise round it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::oklch::{Lch, contrast, delta_e, from_lch, to_lch};
 use super::{Palette, Rgb, Token};
@@ -158,6 +158,8 @@ pub enum Group {
     Surfaces,
     /// The story's and the room's text, the accents.
     Text,
+    /// The lines said on the game's channels.
+    Channels,
     /// The bars.
     Vitals,
     /// The doll.
@@ -196,6 +198,17 @@ pub struct Recipe {
     pub room_spread: f64,
     /// Tokens kept as written; the rest harmonise round them.
     pub pins: BTreeMap<Token, Rgb>,
+    /// Kinds of line drawn as the story's own text, as if they had no
+    /// colour of their own: a pin's `none`. Only a token that
+    /// [`Token::may_be_plain`] is.
+    pub plain: BTreeSet<Token>,
+    /// Lines of a kind named one by one (`flare:acid`) given a colour of
+    /// their own over their kind's, by their preset; `None`, drawn as the
+    /// story's own text.
+    pub names: BTreeMap<String, Option<Rgb>>,
+    /// Prompt characters given a look of their own, over the defaults
+    /// ([`super::prompt_defaults`]).
+    pub prompt: BTreeMap<char, super::PromptLook>,
 }
 
 impl Default for Recipe {
@@ -210,6 +223,9 @@ impl Default for Recipe {
             separation: 0.09,
             room_spread: 2.5,
             pins: BTreeMap::new(),
+            plain: BTreeSet::new(),
+            names: BTreeMap::new(),
+            prompt: BTreeMap::new(),
         }
     }
 }
@@ -327,6 +343,11 @@ pub fn generate(recipe: &Recipe) -> Palette {
     let mut palette = Palette::bare();
     let mut used: BTreeMap<Group, Vec<Rgb>> = BTreeMap::new();
     for token in Token::ALL {
+        let unpinned = token.plain_unless_pinned() && !recipe.pins.contains_key(&token);
+        if token.may_be_plain() && (recipe.plain.contains(&token) || unpinned) {
+            palette.set(token, palette.get(Token::Text));
+            continue;
+        }
         if let Some(pinned) = recipe.pins.get(&token) {
             used.entry(token.group()).or_default().push(*pinned);
             palette.set(token, *pinned);
@@ -355,6 +376,17 @@ pub fn generate(recipe: &Recipe) -> Palette {
         group.push(pick);
         palette.set(token, pick);
     }
+    let text = palette.get(Token::Text);
+    palette.set_names(
+        recipe
+            .names
+            .iter()
+            .map(|(name, color)| (name.clone(), color.unwrap_or(text)))
+            .collect(),
+    );
+    let mut prompt = super::prompt_defaults(&palette);
+    prompt.extend(recipe.prompt.iter().map(|(c, look)| (*c, *look)));
+    palette.set_prompt(prompt);
     palette
 }
 

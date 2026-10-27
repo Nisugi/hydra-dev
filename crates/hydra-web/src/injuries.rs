@@ -34,17 +34,35 @@ pub struct PartOut {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ShapeOut {
     /// A circle about `c`.
-    Circle { c: (f32, f32), r: f32 },
+    Circle {
+        /// The centre.
+        c: (f32, f32),
+        /// The radius.
+        r: f32,
+    },
     /// A block from `min` to `max`.
-    Block { min: (f32, f32), max: (f32, f32) },
+    Block {
+        /// The top left corner.
+        min: (f32, f32),
+        /// The bottom right corner.
+        max: (f32, f32),
+    },
     /// A thick line from `a` to `b`.
     Line {
+        /// One end.
         a: (f32, f32),
+        /// The other end.
         b: (f32, f32),
+        /// The width.
         w: f32,
     },
     /// A letter at `c`.
-    Letter { c: (f32, f32), letter: &'static str },
+    Letter {
+        /// The centre.
+        c: (f32, f32),
+        /// The letter.
+        letter: &'static str,
+    },
 }
 
 /// A part that shows a wound or a scar.

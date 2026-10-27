@@ -48,33 +48,35 @@ fn sample() -> Vec<Vec<StyledRun>> {
     ]
 }
 
-/// The frame the draft names, round a window of four cells, so the edge,
-/// the stickers at every kind of junction and the ornaments are seen.
+/// The frame the draft names, at the draft's thickness, round a window
+/// with two panes in it, so its corners, its runs and how far its
+/// decoration reaches over the content are seen.
 fn framed(ui: &mut egui::Ui, outfit: &Outfit) {
     let Some(name) = outfit.frame.as_deref() else {
         return;
     };
-    let Some(frame) = crate::frames::recipe(ui.ctx(), name) else {
+    let Some(kit) = crate::frames::kit(ui.ctx(), name) else {
         return;
+    };
+    let worn = crate::frames::Worn {
+        kit,
+        thickness: outfit.shape.frame_thickness,
     };
     let of = |token| crate::theme::rgb(outfit.palette.get(token));
     let width = ui.available_width().max(120.0);
     let (whole, _) = ui.allocate_exact_size(egui::vec2(width, 180.0), egui::Sense::hover());
     ui.painter().rect_filled(whole, 0.0, of(Token::Canvas));
-    let area = whole.shrink(crate::frames::margin(&frame));
-    let (mid_x, mid_y) = (area.center().x, area.center().y);
-    let cells = [
-        egui::Rect::from_min_max(area.min, egui::pos2(mid_x, mid_y)),
-        egui::Rect::from_min_max(egui::pos2(mid_x, area.min.y), egui::pos2(area.max.x, mid_y)),
-        egui::Rect::from_min_max(egui::pos2(area.min.x, mid_y), egui::pos2(mid_x, area.max.y)),
-        egui::Rect::from_min_max(egui::pos2(mid_x, mid_y), area.max),
-    ];
-    let gap = frame.gap() / 2.0;
-    for cell in &cells {
+    let area = whole.shrink(worn.margin());
+    let mid = area.center().x;
+    let gap = outfit.shape.pane_gap / 2.0;
+    for pane in [
+        egui::Rect::from_min_max(area.min, egui::pos2(mid, area.max.y)),
+        egui::Rect::from_min_max(egui::pos2(mid, area.min.y), area.max),
+    ] {
         ui.painter()
-            .rect_filled(cell.shrink(gap), 0.0, of(Token::Surface));
+            .rect_filled(pane.shrink(gap), 0.0, of(Token::Surface));
     }
-    crate::frames::paint(ui.ctx(), ui.painter(), &frame, &cells);
+    worn.paint(ui.painter(), whole);
     ui.add_space(6.0);
 }
 
@@ -137,6 +139,7 @@ pub(super) fn show(ui: &mut egui::Ui, outfit: &Outfit) {
     for group in [
         Group::Surfaces,
         Group::Text,
+        Group::Channels,
         Group::Vitals,
         Group::Status,
         Group::Injuries,

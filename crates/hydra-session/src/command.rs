@@ -25,6 +25,21 @@ pub enum Origin {
     Survey,
 }
 
+impl Origin {
+    /// Its word as a sender, in the player log's tag for the commands it
+    /// sends (`crate::player_log::command_tag`).
+    #[must_use]
+    pub const fn sender(self) -> &'static str {
+        match self {
+            Origin::Player => "player",
+            Origin::Lich => "lich",
+            Origin::Travel => "travel",
+            Origin::Trigger => "trigger",
+            Origin::Survey => "survey",
+        }
+    }
+}
+
 /// How a command's round trip ended.
 ///
 /// A round trip owns what the game sends from the moment its line is
@@ -106,6 +121,9 @@ pub(crate) enum Inbox {
     Now {
         line: String,
         origin: Origin,
+        /// Its answer is kept out of the story: a question Hydra asks for
+        /// itself.
+        quiet: bool,
         generation: Generation,
         reply: oneshot::Sender<Written>,
     },
@@ -138,9 +156,9 @@ pub struct SessionHandle {
     generation: GenerationCell,
     /// Who runs the lines marked as Hydra's, once the binary has said.
     desk: crate::claimant::Slot,
-    /// The session's player log, when it keeps one: what Hydra says is
-    /// written there too.
-    log: std::sync::Arc<std::sync::OnceLock<crate::PlayerLog>>,
+    /// The session's player log, when it keeps one, and what it writes:
+    /// what Hydra says is written there too.
+    log: std::sync::Arc<std::sync::OnceLock<(crate::PlayerLog, crate::player_log::Capture)>>,
     /// The player's Lich, while one is attached (`lich`).
     pub(crate) lich: crate::lich::Shared,
     /// The character's aliases, once the binary has said where they are.
@@ -150,24 +168,93 @@ pub struct SessionHandle {
     alias_waits: std::sync::Arc<std::sync::Mutex<tokio_util::sync::CancellationToken>>,
     /// What takes a typed line the game would otherwise be sent, once the
     /// binary has said ([`Self::set_taker`]).
-    taker: std::sync::Arc<TakerSlot>,
+    taker: std::sync::Arc<Installed<Taker>>,
+    /// What the player last copied in the story, with its links, for
+    /// `.note clip`: a window or the page puts it here as the copy is made.
+    clip: std::sync::Arc<std::sync::Mutex<Option<crate::notes::Clip>>>,
 }
 
 /// What takes a typed line, by its text: `true` when it was taken, and the
 /// line goes no further.
 pub type Taker = std::sync::Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
-/// The taker, once set.
-#[derive(Default)]
-struct TakerSlot(std::sync::OnceLock<Taker>);
+/// What the binary installs on a session's handle, once, and lets go when
+/// the session ends: what it installs holds the handle (a command, a
+/// caster), and would otherwise keep the session, its events and its log,
+/// for as long as Hydra runs.
+pub(crate) struct Installed<T>(std::sync::Mutex<Holding<T>>);
 
-impl std::fmt::Debug for TakerSlot {
+/// What an [`Installed`] holds.
+enum Holding<T> {
+    /// Nothing yet.
+    Unset,
+    /// What the binary installed.
+    Set(T),
+    /// The session has ended: nothing is installed again.
+    Gone,
+}
+
+impl<T> Default for Installed<T> {
+    fn default() -> Self {
+        Self(std::sync::Mutex::new(Holding::Unset))
+    }
+}
+
+impl<T> std::fmt::Debug for Installed<T> {
+    /// By hand: a [`Taker`] is a closure and has no `Debug`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(if self.0.get().is_some() {
-            "TakerSlot(set)"
-        } else {
-            "TakerSlot(unset)"
+        f.write_str(match *self.held() {
+            Holding::Unset => "Installed(unset)",
+            Holding::Set(_) => "Installed(set)",
+            Holding::Gone => "Installed(let go)",
         })
+    }
+}
+
+impl<T: Clone> Installed<T> {
+    /// Install `value`: `false` when one is already, or the session has
+    /// ended.
+    pub(crate) fn set(&self, value: T) -> bool {
+        let mut held = self.held();
+        if !matches!(*held, Holding::Unset) {
+            return false;
+        }
+        *held = Holding::Set(value);
+        true
+    }
+
+    /// What is installed, copied, so nothing is held while it runs; `None`
+    /// before it is set and once it is let go.
+    pub(crate) fn get(&self) -> Option<T> {
+        match &*self.held() {
+            Holding::Set(value) => Some(value.clone()),
+            Holding::Unset | Holding::Gone => None,
+        }
+    }
+
+    /// Let go of what is installed: the session has ended. Dropped once the
+    /// lock is, as what it holds may hold handles of its own.
+    pub(crate) fn let_go(&self) {
+        let gone = std::mem::replace(&mut *self.held(), Holding::Gone);
+        drop(gone);
+    }
+}
+
+impl<T> Installed<T> {
+    fn held(&self) -> std::sync::MutexGuard<'_, Holding<T>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Lets go of what the binary installed on a session's handle when dropped:
+/// however the session's task ends -- in order, by a panic, or aborted.
+pub(crate) struct LetsGo(pub(crate) SessionHandle);
+
+impl Drop for LetsGo {
+    fn drop(&mut self) {
+        self.0.let_go();
     }
 }
 
@@ -186,6 +273,7 @@ impl SessionHandle {
             lich: crate::lich::Shared::default(),
             aliases: std::sync::Arc::default(),
             alias_waits: std::sync::Arc::default(),
+            clip: std::sync::Arc::default(),
             taker: std::sync::Arc::default(),
         }
     }
@@ -211,10 +299,11 @@ impl SessionHandle {
     }
 
     /// Run the lines marked with the command symbol through `desk`, never
-    /// the game. Once per session: `false` if one is already set.
+    /// the game, until the session ends. Once per session: `false` if one
+    /// is already set, or the session has ended.
     #[must_use]
     pub fn set_desk(&self, desk: crate::claimant::Desk) -> bool {
-        self.desk.set(desk).is_ok()
+        self.desk.set(desk)
     }
 
     /// Expand what is typed through `aliases` ([`crate::alias`]). Once per
@@ -225,11 +314,37 @@ impl SessionHandle {
     }
 
     /// Offer each typed line that is neither Hydra's nor marked as Lich's to
-    /// `taker` before a running Lich or the game has it. Once per session:
-    /// `false` if one is already set.
+    /// `taker` before a running Lich or the game has it, until the session
+    /// ends. Once per session: `false` if one is already set, or the
+    /// session has ended.
     #[must_use]
     pub fn set_taker(&self, taker: Taker) -> bool {
-        self.taker.0.set(taker).is_ok()
+        self.taker.set(taker)
+    }
+
+    /// What the player copied in the story just now, with its links: kept
+    /// for `.note clip`, in place of what was copied before.
+    pub fn set_clip(&self, clip: crate::notes::Clip) {
+        *self
+            .clip
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(clip);
+    }
+
+    /// What the player last copied in the story, if anything yet.
+    #[must_use]
+    pub fn clip(&self) -> Option<crate::notes::Clip> {
+        self.clip
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Let go of the desk and the taker: the session has ended. Each holds
+    /// this handle, so the session would otherwise outlast itself.
+    pub(crate) fn let_go(&self) {
+        self.desk.let_go();
+        self.taker.let_go();
     }
 
     /// What stops work a typed line set going: cancelled when the player
@@ -245,7 +360,7 @@ impl SessionHandle {
     /// The command symbol, once a desk is set.
     #[must_use]
     pub fn symbol(&self) -> Option<char> {
-        self.desk.get().map(crate::claimant::Desk::symbol)
+        self.desk.get().as_ref().map(crate::claimant::Desk::symbol)
     }
 
     /// The commands' first words, for completing what is typed after the
@@ -273,7 +388,7 @@ impl SessionHandle {
     /// one is set.
     #[must_use]
     pub fn lich_symbol(&self) -> char {
-        self.desk.get().map_or(
+        self.desk.get().as_ref().map_or(
             crate::claimant::DEFAULT_LICH_SYMBOL,
             crate::claimant::Desk::lich_symbol,
         )
@@ -318,14 +433,27 @@ impl SessionHandle {
         line.trim_start().starts_with(self.lich_symbol())
     }
 
-    /// The session keeps `log`: what Hydra says goes there too.
-    pub(crate) fn keep_log(&self, log: crate::PlayerLog) {
-        let _ = self.log.set(log);
+    /// A command for Hydra or for Lich, which goes to neither the game nor
+    /// the game's commands' log, logged as `origin` sent it. What is sent
+    /// on to the game is logged as it reaches the game, so nothing is
+    /// logged twice. Not when the commands' feed is off.
+    fn log_typed(&self, line: &str, origin: Origin) {
+        if let Some((log, capture)) = self.log.get()
+            && capture.wants(&crate::player_log::command_tag(origin))
+        {
+            log.typed(line, origin);
+        }
+    }
+
+    /// The session keeps `log`, writing what `capture` wants: what Hydra
+    /// says goes there too.
+    pub(crate) fn keep_log(&self, log: crate::PlayerLog, capture: &crate::player_log::Capture) {
+        let _ = self.log.set((log, capture.clone()));
     }
 
     /// Say something to the player, and write it in the player log.
     pub fn say(&self, notice: crate::Notice) {
-        if let Some(log) = self.log.get()
+        if let Some((log, _)) = self.log.get()
             && notice.kind != crate::NoticeKind::Debug
         {
             for line in notice.lines() {
@@ -345,7 +473,7 @@ impl SessionHandle {
     /// Put the player log on disk as of now, before reading it. `false` when
     /// the session keeps none, or its writer did not answer in time.
     pub async fn flush_player_log(&self) -> bool {
-        match self.log.get().cloned() {
+        match self.log.get().map(|(log, _)| log.clone()) {
             Some(log) => log.flush().await,
             None => false,
         }
@@ -368,6 +496,7 @@ impl SessionHandle {
         }
         if self.lichs(line) {
             let _ = self.events.send(Event::Claimed(line.to_owned()));
+            self.log_typed(line, origin);
             return self.hand_to_lich(line);
         }
         self.to_the_game(line, origin, deadline).await
@@ -385,12 +514,12 @@ impl SessionHandle {
         };
         let expanded = aliases.expand(line);
         if let Some(problem) = aliases.problem() {
-            self.say_unlogged(crate::Notice::line(crate::NoticeKind::Error, problem).answering());
+            self.say(crate::Notice::line(crate::NoticeKind::Error, problem).answering());
         }
         match expanded {
             None => self.send_as_typed(line).await,
             Some(Err(why)) => {
-                self.say_unlogged(crate::Notice::line(crate::NoticeKind::Error, why).answering());
+                self.say(crate::Notice::line(crate::NoticeKind::Error, why).answering());
                 Outcome::Claimed
             }
             Some(Ok(expanded)) => self.run_alias(expanded).await,
@@ -400,9 +529,8 @@ impl SessionHandle {
     /// Send an alias's commands as typed, in order; from its first wait on,
     /// on a task of its own, which [`Self::clear_queue`] stops.
     async fn run_alias(&self, expanded: crate::alias::Expanded) -> Outcome {
-        use crate::steps::Step;
         if let Some(rest) = &expanded.dropped {
-            self.say_unlogged(
+            self.say(
                 crate::Notice::line(
                     crate::NoticeKind::Info,
                     format!(
@@ -414,13 +542,47 @@ impl SessionHandle {
                 .answering(),
             );
         }
+        // What an alias makes is sent as typed, and is never expanded again.
+        self.run_steps(expanded.steps, false).await
+    }
+
+    /// Run a chain: each command sent -- through the aliases when `typed`,
+    /// as typed otherwise -- a wait slept, `rt` and `ct` waited out on the
+    /// model's clock, a behaviour carried out. Whatever comes before the
+    /// first wait goes now and its outcome is answered; the rest runs in a
+    /// task of its own, stopped with everything else a typed line set going
+    /// ([`Self::stopping`]).
+    ///
+    /// Boxed: a typed command may be an alias, whose chain runs through
+    /// here again.
+    #[must_use]
+    pub fn run_steps(
+        &self,
+        steps: Vec<crate::steps::Step>,
+        typed: bool,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send + '_>> {
+        Box::pin(self.run_steps_now(steps, typed))
+    }
+
+    async fn run_steps_now(&self, steps: Vec<crate::steps::Step>, typed: bool) -> Outcome {
+        use crate::steps::Step;
         let mut outcome = Outcome::Claimed;
-        let mut steps = expanded.steps.into_iter();
+        let mut steps = steps.into_iter();
         while let Some(step) = steps.next() {
             match step {
-                Step::Line(line) => outcome = self.send_as_typed(&line).await,
-                Step::Wait(wait) => {
-                    let rest: Vec<Step> = std::iter::once(Step::Wait(wait)).chain(steps).collect();
+                Step::Line(line) => outcome = self.send_line(&line, typed).await,
+                Step::Behaviour { word, rest } => {
+                    let stopped = self.stopping();
+                    match self.behave(&word, &rest, typed, &stopped).await {
+                        Ok(went) => outcome = went,
+                        Err(why) => {
+                            self.chain_stopped(&why);
+                            return outcome;
+                        }
+                    }
+                }
+                waits @ (Step::Wait(_) | Step::Roundtime | Step::Casttime) => {
+                    let rest: Vec<Step> = std::iter::once(waits).chain(steps).collect();
                     let stopped = self
                         .alias_waits
                         .lock()
@@ -429,6 +591,9 @@ impl SessionHandle {
                     let handle = self.clone();
                     tokio::spawn(async move {
                         for step in rest {
+                            if stopped.is_cancelled() {
+                                return;
+                            }
                             match step {
                                 Step::Wait(wait) => {
                                     tokio::select! {
@@ -436,11 +601,18 @@ impl SessionHandle {
                                         () = tokio::time::sleep(wait) => {}
                                     }
                                 }
+                                Step::Roundtime => handle.clock_clear(&stopped, false).await,
+                                Step::Casttime => handle.clock_clear(&stopped, true).await,
                                 Step::Line(line) => {
-                                    if stopped.is_cancelled() {
+                                    let _ = handle.send_line(&line, typed).await;
+                                }
+                                Step::Behaviour { word, rest } => {
+                                    if let Err(why) =
+                                        handle.behave(&word, &rest, typed, &stopped).await
+                                    {
+                                        handle.chain_stopped(&why);
                                         return;
                                     }
-                                    let _ = handle.send_as_typed(&line).await;
                                 }
                             }
                         }
@@ -452,6 +624,74 @@ impl SessionHandle {
         outcome
     }
 
+    /// One command of a chain: through the aliases when `typed`, else as
+    /// typed.
+    async fn send_line(&self, line: &str, typed: bool) -> Outcome {
+        if typed {
+            self.send_typed(line).await
+        } else {
+            self.send_as_typed(line).await
+        }
+    }
+
+    /// A behaviour word of a chain, carried out (`crate::behaviour`); a
+    /// word with no behaviour yet is sent as the command it reads as.
+    /// `Err`: why it could not, said, and the chain stops.
+    async fn behave(
+        &self,
+        word: &str,
+        rest: &str,
+        typed: bool,
+        stopped: &tokio_util::sync::CancellationToken,
+    ) -> Result<Outcome, String> {
+        if word == "stance" {
+            return crate::behaviour::stance(self, rest, stopped)
+                .await
+                .map(|()| Outcome::Claimed);
+        }
+        let line = if rest.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{word} {rest}")
+        };
+        Ok(self.send_line(&line, typed).await)
+    }
+
+    /// Why a chain stopped, said in the story.
+    fn chain_stopped(&self, why: &str) {
+        self.say(
+            crate::Notice::line(crate::NoticeKind::Warn, format!("Not run: {why}")).answering(),
+        );
+    }
+
+    /// Wait until the model's roundtime -- or, `cast`, its cast roundtime
+    /// -- is over, looking every quarter second, no longer than
+    /// [`crate::steps::LONGEST_WAIT`]; or until `stopped`.
+    pub(crate) async fn clock_clear(
+        &self,
+        stopped: &tokio_util::sync::CancellationToken,
+        cast: bool,
+    ) {
+        let by = tokio::time::Instant::now() + crate::steps::LONGEST_WAIT;
+        while tokio::time::Instant::now() < by {
+            let Some(snapshot) = self.snapshot().await else {
+                return;
+            };
+            let running = if cast {
+                snapshot.state.in_casttime()
+            } else {
+                snapshot.state.in_roundtime()
+            };
+            if running != Some(true) {
+                return;
+            }
+            tokio::select! {
+                () = stopped.cancelled() => return,
+                () = tokio::time::sleep(Duration::from_millis(250)) => {}
+            }
+        }
+    }
+
     /// A line as the player typed it, past the aliases. Hydra's, by its
     /// symbol; then Lich's, by Lich's symbol, or, while the player's Lich
     /// runs, any line, for its aliases and hooks, and Lich sends what it
@@ -460,20 +700,26 @@ impl SessionHandle {
     /// straight through, and the game paces what it is sent. Waiting for each
     /// answer, a key held on `look` was still being sent seconds after it was
     /// let go. Only Hydra's own lines ([`Self::send`]) wait in the queue.
-    async fn send_as_typed(&self, line: &str) -> Outcome {
+    ///
+    /// A line sent on another character by `.to` or `.all` comes here on
+    /// that character: typed there, Lich included, but never through its
+    /// aliases, so two characters' aliases cannot pass a line back and
+    /// forth without end.
+    pub async fn send_as_typed(&self, line: &str) -> Outcome {
         if self.claim(line, Origin::Player).is_some() {
             return Outcome::Claimed;
         }
         if self.lichs(line) {
             let _ = self.events.send(Event::Claimed(line.to_owned()));
+            self.log_typed(line, Origin::Player);
             return self.hand_to_lich(line);
         }
-        if let Some(taker) = self.taker.0.get()
+        if let Some(taker) = self.taker.get()
             && taker(line)
         {
             return Outcome::Claimed;
         }
-        if self.lich_running() {
+        if self.lich_takes_typing() {
             return self.hand_to_lich(line);
         }
         match self.write_now(line, Origin::Player).await {
@@ -485,10 +731,16 @@ impl SessionHandle {
     /// Write `line` to the game at once, past the queue, as `origin` sent
     /// it: whether it was.
     pub(crate) async fn write_now(&self, line: &str, origin: Origin) -> Written {
+        self.write_now_as(line, origin, false).await
+    }
+
+    /// [`Self::write_now`], its answer kept out of the story when `quiet`.
+    async fn write_now_as(&self, line: &str, origin: Origin, quiet: bool) -> Written {
         let (reply, written) = oneshot::channel();
         let now = Inbox::Now {
             line: line.to_owned(),
             origin,
+            quiet,
             generation: self.generation(),
             reply,
         };
@@ -506,6 +758,14 @@ impl SessionHandle {
         self.write_now(line, origin).await == Written::Yes
     }
 
+    /// [`Self::write`], quietly: the line and the game's answer to it, up to
+    /// the prompt that ends it, are kept out of the story
+    /// ([`Event::Quiet`]), though the game state reads them and the player
+    /// log keeps them. For a question Hydra asks the game for itself.
+    pub async fn write_quietly(&self, line: &str, origin: Origin) -> bool {
+        self.write_now_as(line, origin, true).await == Written::Yes
+    }
+
     /// What the session holds, and every event from just after it: a late
     /// joiner's state and stream, neither missing nor repeating a frame.
     /// `None` once the session has ended.
@@ -520,8 +780,10 @@ impl SessionHandle {
     /// knows it. `None`: it is not Hydra's.
     pub(crate) fn claim(&self, line: &str, origin: Origin) -> Option<crate::claimant::Claimed> {
         let desk = self.desk.get().filter(|desk| desk.marks(line))?;
-        // Echoed before it runs: its answer comes after it in the story.
+        // Echoed before it runs: its answer comes after it in the story,
+        // and in the player log, where the player typed it.
         let _ = self.events.send(Event::Claimed(line.to_owned()));
+        self.log_typed(line, origin);
         let claimed = desk
             .claim(line, origin)
             .unwrap_or(crate::claimant::Claimed::Unknown);
@@ -578,6 +840,10 @@ impl SessionHandle {
 
     /// Send `quit` and wait, up to `timeout`, for the game to close the
     /// connection. The session ends either way, and does not reconnect.
+    ///
+    /// With the player's Lich reading what is typed, the quit is handed to
+    /// it, to stop its scripts and save before it passes the quit on; it has
+    /// [`crate::actor::LICH_QUIT`] to, and `timeout` starts once it has.
     pub async fn quit(&self, timeout: Duration) -> Farewell {
         let (reply, answer) = oneshot::channel();
         if self
@@ -588,8 +854,10 @@ impl SessionHandle {
         {
             return Farewell::Unsent;
         }
-        // A little longer than the session's own wait, so its answer wins.
-        match tokio::time::timeout(timeout + Duration::from_secs(1), answer).await {
+        // A little longer than the session's own wait, Lich's turn included,
+        // so its answer wins.
+        let waited = timeout + crate::actor::LICH_QUIT + Duration::from_secs(1);
+        match tokio::time::timeout(waited, answer).await {
             Ok(Ok(farewell)) => farewell,
             Ok(Err(_)) | Err(_) => Farewell::Unsent,
         }

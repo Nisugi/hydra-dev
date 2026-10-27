@@ -97,8 +97,8 @@ fn the_frame_enum_has_the_pinned_variant_count() {
         "the enum body was never found in frame/vocabulary.rs"
     );
 
-    // 57 since `Timer`, a Lich script's timer.
-    let claimed = 57;
+    // 59 since `InlineImage`, a picture a Lich script places in the text.
+    let claimed = 59;
     assert_eq!(
         names.len(),
         claimed,

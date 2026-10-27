@@ -1,0 +1,34 @@
+# Vellum's "adhd-focus" theme, as Hydra wears it.
+name = "ADHD Focus"
+
+[recipe]
+seed = "#569cd6"
+background = "#1e1e1e"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.15
+room_spread = 2.5
+
+[pins]
+canvas = "#1e1e1e"
+surface = "#252526"
+raised = "#1e1e1e"
+inset = "#252526"
+line = "#404040"
+line_strong = "#404040"
+text = "#d4d4d4"
+muted = "#808080"
+selection = "#404040"
+tab = "#cccccc"
+tab_shown = "#d4d4d4"
+accent = "#569cd6"
+link = "#569cd6"
+hydra = "#569cd6"
+warning = "#569cd6"
+wrong = "#ce9178"
+speech = "#9cdcfe"
+whisper = "#808080"
+thought = "#cccccc"
+command = "#d4d4d4"
+unhurt = "#000000"

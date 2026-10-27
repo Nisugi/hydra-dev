@@ -1,0 +1,34 @@
+# Vellum's "lavender-dreams" theme, as Hydra wears it.
+name = "Lavender Dreams"
+
+[recipe]
+seed = "#ba68c8"
+background = "#1a1625"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#1a1625"
+surface = "#251a2e"
+raised = "#1a1625"
+inset = "#251a2e"
+line = "#7b1fa2"
+line_strong = "#7b1fa2"
+text = "#f3e5f5"
+muted = "#e1bee7"
+selection = "#7b1fa2"
+tab = "#ce93d8"
+tab_shown = "#f3e5f5"
+accent = "#ba68c8"
+link = "#ab47bc"
+hydra = "#ba68c8"
+warning = "#ffa726"
+wrong = "#f06292"
+speech = "#ba68c8"
+whisper = "#e1bee7"
+thought = "#ce93d8"
+command = "#f3e5f5"
+unhurt = "#000000"

@@ -1,0 +1,34 @@
+# Vellum's "monokai" theme, as Hydra wears it.
+name = "Monokai"
+
+[recipe]
+seed = "#f92672"
+background = "#272822"
+scheme = "triadic"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#272822"
+surface = "#49483e"
+raised = "#272822"
+inset = "#49483e"
+line = "#66d9ef"
+line_strong = "#66d9ef"
+text = "#f8f8f0"
+muted = "#75715e"
+selection = "#49483e"
+tab = "#f8f8f0"
+tab_shown = "#f8f8f0"
+accent = "#f92672"
+link = "#66d9ef"
+hydra = "#66d9ef"
+warning = "#fd971f"
+wrong = "#f92672"
+speech = "#a6e22e"
+whisper = "#66d9ef"
+thought = "#ae81ff"
+command = "#f8f8f0"
+unhurt = "#000000"

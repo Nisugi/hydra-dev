@@ -1,0 +1,34 @@
+# Vellum's "cherry-blossom" theme, as Hydra wears it.
+name = "Cherry Blossom"
+
+[recipe]
+seed = "#ec407a"
+background = "#2d1a1f"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#2d1a1f"
+surface = "#3a252e"
+raised = "#2d1a1f"
+inset = "#3a252e"
+line = "#c2185b"
+line_strong = "#c2185b"
+text = "#fce4ec"
+muted = "#f8bbd0"
+selection = "#c2185b"
+tab = "#f48fb1"
+tab_shown = "#fce4ec"
+accent = "#ec407a"
+link = "#f06292"
+hydra = "#ec407a"
+warning = "#ffb74d"
+wrong = "#e91e63"
+speech = "#f48fb1"
+whisper = "#f8bbd0"
+thought = "#ec407a"
+command = "#fce4ec"
+unhurt = "#000000"

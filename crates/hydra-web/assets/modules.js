@@ -3,11 +3,39 @@
 // Game text is set as text, never as markup; a link is drawn and its tap
 // handed to `tapped`.
 
+/** Each prompt character's look, `{ fg, bg }`, as the theme gives them. */
+let promptLooks = {};
+
+/** Wear the theme's prompt colours, as its message gives them. */
+export function wearPrompt(looks) {
+  promptLooks = looks || {};
+}
+
+/**
+ * The game's prompt a character at a time, each in its look from the
+ * theme, one with none faint: as Hydra's windows draw it.
+ */
+function promptEl(run) {
+  const el = document.createElement("span");
+  for (const character of run.text) {
+    const span = document.createElement("span");
+    span.textContent = character;
+    const look = promptLooks[character];
+    span.style.color = look?.fg ?? "var(--t-muted)";
+    if (look?.bg) span.style.background = look.bg;
+    el.append(span);
+  }
+  return el;
+}
+
 /** A run of styled text; a link's tap goes to `tapped`. */
 export function runEl(run, tapped) {
+  if (run.prompt) return promptEl(run);
   const el = document.createElement("span");
   el.textContent = run.text;
   if (run.color) el.style.color = run.color;
+  // A line named one by one: the theme's colour for its name, else its kind's.
+  else if (run.named) el.style.color = `var(--n-${run.named}, var(--t-${run.token}))`;
   else if (run.token) el.style.color = `var(--t-${run.token})`;
   if (run.background) el.style.background = run.background;
   if (run.bold) el.style.fontWeight = "600";
@@ -29,11 +57,85 @@ export function runsEl(runs, tapped, tag = "span") {
   return el;
 }
 
-/** One line of the story or a stream; a line of another stream says which. */
+/**
+ * Where a picture in the story may come from on the page: an https address,
+ * or a data URI of the four kinds. Hydra sends no other; the page holds to
+ * it too.
+ */
+export const PICTURE_SOURCE = /^(https:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i;
+
+/**
+ * One line of the story or a stream; a line of another stream says which.
+ * A picture line is its picture; one with neither picture nor words, its
+ * pictures switched off, is there and takes no room.
+ */
 export function lineEl(line, tapped) {
+  if (line.kind === "picture" && line.picture && PICTURE_SOURCE.test(line.picture.src)) {
+    return pictureEl(line, tapped);
+  }
+  if (line.kind === "help" && Array.isArray(line.help)) return helpEl(line.help);
   const el = runsEl(line.runs, tapped, "div");
   el.className = `text-line line ${line.kind}`;
   if (line.stream) el.dataset.stream = line.stream;
+  if (line.kind === "picture" && !line.runs.length) el.hidden = true;
+  return el;
+}
+
+/**
+ * Help in two columns: each command in the accent colour and the
+ * fixed-width font, what it does beside it, wrapping in its own column; a
+ * heading over its commands, a note across both.
+ */
+function helpEl(parts) {
+  const el = document.createElement("div");
+  el.className = "line help";
+  for (const part of parts) {
+    if ("heading" in part) {
+      const heading = document.createElement("div");
+      heading.className = "help-heading";
+      heading.textContent = part.heading;
+      el.append(heading);
+    } else if ("note" in part) {
+      const note = document.createElement("div");
+      note.className = "help-note";
+      note.textContent = part.note;
+      el.append(note);
+    } else if (part.entry) {
+      const command = document.createElement("span");
+      command.className = "help-command mono";
+      command.textContent = part.entry.command;
+      const says = document.createElement("span");
+      says.className = "help-says";
+      says.textContent = part.entry.says;
+      el.append(command, says);
+    }
+  }
+  return el;
+}
+
+/**
+ * A picture line: the picture at the size it asked, never wider than the
+ * page; its words in its place if it does not come.
+ */
+function pictureEl(line, tapped) {
+  const el = document.createElement("div");
+  el.className = "line picture";
+  const { src, alt, width, height } = line.picture;
+  const img = document.createElement("img");
+  img.alt = alt || "";
+  if (alt) img.title = alt;
+  if (width) img.style.width = `${width}px`;
+  if (height) img.style.height = `${height}px`;
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  img.addEventListener("error", () => {
+    const words = runsEl(line.runs, tapped);
+    el.className = "text-line line picture";
+    el.replaceChildren(words);
+  });
+  img.src = src;
+  el.append(img);
   return el;
 }
 
@@ -150,8 +252,53 @@ export class LineLog {
       fragment.append(el);
     }
     this.el.append(fragment);
+    this.foldPrompts();
     if (follow) this.toBottom();
   }
+
+  /**
+   * The story's prompts folded as every front end folds them (Hydra's
+   * `hydra_ui::story::Prompts`): one with nothing to read since the last
+   * drawn is folded away, unless its words changed. A game line read, or
+   * Hydra's own words, earn the next; what was typed, a gap and a picture
+   * do not. Here, not in Hydra, because the browser decides which streams'
+   * lines it keeps out of the story. Drawn again whenever that changes.
+   */
+  foldPrompts() {
+    let since = false;
+    let last = null;
+    for (const { line, el } of this.drawn) {
+      const text = (line.runs ?? []).map((run) => run.text).join("");
+      switch (line.kind) {
+        case "prompt": {
+          const changed = last === null || last.trim() !== text.trim();
+          const draws = since || changed;
+          if (draws) last = text;
+          since = false;
+          el.classList.toggle("folded", !draws);
+          break;
+        }
+        case "game":
+          if (text.trim() !== "" && shown(el)) since = true;
+          break;
+        case "hydra":
+          if (shown(el)) since = true;
+          break;
+        case "said":
+        case "help":
+          since = true;
+          break;
+        default:
+          break;
+      }
+    }
+  }
+}
+
+/** Whether `el` is drawn: not kept out of the story by a stream's rule. */
+function shown(el) {
+  if (typeof el.checkVisibility === "function") return el.checkVisibility();
+  return el.offsetParent !== null;
 }
 
 /** An empty module's words. */
@@ -420,6 +567,71 @@ export function renderSpells(el, view, tapped) {
     number.textContent = String(spell.number);
     row.append(number, runEl(spell.name, tapped));
     el.append(row);
+  }
+}
+
+/** What the merchants module says while no merchant is at work. */
+export const NO_MERCHANTS = "No Ebon Gate merchants working right now.";
+
+/**
+ * The Ebon Gate merchants at work, newest first, as Hydra sends them: each
+ * one's name and time left, where they work, their announcement with its
+ * links, and their rules folded. Rules opened stay open as the view comes
+ * again.
+ */
+export function renderMerchants(el, view, tapped) {
+  if (!view) {
+    empty(el, "Ebon Gate merchants unknown");
+    return;
+  }
+  if (!view.merchants?.length) {
+    empty(el, NO_MERCHANTS);
+    return;
+  }
+  const opened = new Set(
+    [...el.querySelectorAll("details.merchant-rules[open]")].map((rules) => rules.dataset.merchant),
+  );
+  el.replaceChildren();
+  for (const merchant of view.merchants) {
+    const key = merchant.name.toLowerCase();
+    const entry = document.createElement("div");
+    entry.className = "merchant";
+    const head = document.createElement("div");
+    head.className = "merchant-head";
+    const name = document.createElement("strong");
+    name.textContent = merchant.name;
+    head.append(name);
+    if (merchant.status) {
+      const word = document.createElement("span");
+      word.className = "muted";
+      word.textContent = merchant.status;
+      head.append(word);
+    }
+    if (merchant.left != null) {
+      const left = document.createElement("time");
+      left.textContent = `${clockOf(merchant.left)} left`;
+      head.append(left);
+    }
+    entry.append(head);
+    if (merchant.room) {
+      const room = document.createElement("div");
+      room.className = "merchant-room";
+      room.textContent = merchant.room;
+      entry.append(room);
+    }
+    if (merchant.announcement?.length) entry.append(runsEl(merchant.announcement, tapped, "div"));
+    if (merchant.said?.length) entry.append(runsEl(merchant.said, tapped, "div"));
+    if (merchant.rules?.length) {
+      const rules = document.createElement("details");
+      rules.className = "merchant-rules";
+      rules.dataset.merchant = key;
+      rules.open = opened.has(key);
+      const summary = document.createElement("summary");
+      summary.textContent = "Rules";
+      rules.append(summary, runsEl(merchant.rules, tapped, "div"));
+      entry.append(rules);
+    }
+    el.append(entry);
   }
 }
 

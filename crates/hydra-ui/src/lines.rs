@@ -161,6 +161,8 @@ impl<'a> Prompts<'a> {
                 self.said();
                 true
             }
+            // A picture a script placed takes no line of text.
+            Shown::Picture(_) => false,
         }
     }
 

@@ -60,6 +60,35 @@ pub enum Body {
         /// Each line's spans, in order; their text is the line's.
         spans: Vec<Vec<Span>>,
     },
+    /// Help: commands and what each does, under headings. Drawn as two
+    /// columns, each description wrapping within its own; `lines` are the
+    /// same padded into fixed-width columns, for whoever draws none.
+    Help {
+        /// The parts padded into lines.
+        lines: Vec<String>,
+        /// The parts, in order.
+        parts: Vec<HelpPart>,
+    },
+}
+
+/// One part of a help notice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelpPart {
+    /// A heading over the commands after it.
+    Heading(String),
+    /// A command, and what it does.
+    Entry {
+        /// The command as typed, without its symbol: `go2 help`,
+        /// `to <name> <line>`.
+        command: String,
+        /// What a click on it runs, without the symbol; none when a click
+        /// would do more than show something.
+        runs: Option<String>,
+        /// What it does.
+        says: String,
+    },
+    /// A line of prose across both columns.
+    Note(String),
 }
 
 /// What a click on a span does.
@@ -76,7 +105,9 @@ pub enum NoticeLink {
 /// A piece of a linked line: its words, and what a click on them does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
+    /// The words.
     pub text: String,
+    /// What a click on them does; none for plain words.
     pub link: Option<NoticeLink>,
 }
 
@@ -175,6 +206,62 @@ impl Notice {
         }
     }
 
+    /// Help, as its parts: padded into lines for whoever draws no columns.
+    #[must_use]
+    pub fn help(kind: NoticeKind, parts: Vec<HelpPart>) -> Notice {
+        let widest = parts
+            .iter()
+            .filter_map(|part| match part {
+                HelpPart::Entry { command, .. } => Some(command.chars().count()),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        let lines = parts
+            .iter()
+            .map(|part| match part {
+                HelpPart::Heading(heading) => heading.clone(),
+                HelpPart::Entry { command, says, .. } => {
+                    format!("  {command:<widest$}  {says}")
+                }
+                HelpPart::Note(note) => note.clone(),
+            })
+            .collect();
+        Notice {
+            kind,
+            body: Body::Help { lines, parts },
+            answer: false,
+        }
+    }
+
+    /// Help written as a table, each line a command, two or more spaces,
+    /// and what it does; a line with no such gap is prose. Read into
+    /// [`Notice::help`]'s parts, a command that ends in `help` a link.
+    #[must_use]
+    pub fn help_table(kind: NoticeKind, lines: &[impl AsRef<str>]) -> Notice {
+        let parts = lines
+            .iter()
+            .map(|line| {
+                let line = line.as_ref().trim_end();
+                match line.split_once("  ") {
+                    Some((command, says))
+                        if !command.trim().is_empty() && !says.trim().is_empty() =>
+                    {
+                        let command = command.trim().to_owned();
+                        let runs = command.ends_with(" help").then(|| command.clone());
+                        HelpPart::Entry {
+                            command,
+                            runs,
+                            says: says.trim().to_owned(),
+                        }
+                    }
+                    _ => HelpPart::Note(line.trim().to_owned()),
+                }
+            })
+            .collect();
+        Notice::help(kind, parts)
+    }
+
     /// This, as an answer to something the player did ([`Notice::answer`]).
     #[must_use]
     pub fn answering(mut self) -> Notice {
@@ -182,18 +269,37 @@ impl Notice {
         self
     }
 
+    /// It says a hunt closed: the combat recorder's word, with the hunt's
+    /// report a click away.
+    #[must_use]
+    pub fn closes_a_hunt(&self) -> bool {
+        let Body::Linked { spans, .. } = &self.body else {
+            return false;
+        };
+        spans.iter().flatten().any(|span| {
+            span.text == "[report]"
+                && matches!(&span.link, Some(NoticeLink::Hydra(command)) if command.starts_with("cstats "))
+        })
+    }
+
     /// The lines, whichever body holds them: what a plain terminal prints.
     #[must_use]
     pub fn lines(&self) -> &[String] {
         match &self.body {
-            Body::Lines(lines) | Body::Mono(lines) | Body::Linked { lines, .. } => lines,
+            Body::Lines(lines)
+            | Body::Mono(lines)
+            | Body::Linked { lines, .. }
+            | Body::Help { lines, .. } => lines,
         }
     }
 
     /// Whether its columns matter: a table, linked or not.
     #[must_use]
     pub fn is_mono(&self) -> bool {
-        matches!(self.body, Body::Mono(_) | Body::Linked { .. })
+        matches!(
+            self.body,
+            Body::Mono(_) | Body::Linked { .. } | Body::Help { .. }
+        )
     }
 }
 

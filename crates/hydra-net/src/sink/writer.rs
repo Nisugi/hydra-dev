@@ -12,8 +12,16 @@ use super::config::{
     CLIENT_CLOSE, CLIENT_OPEN, bytes_timestamps_enabled, line_time, rotate_after_lines,
 };
 use super::redactions::Redactions;
+use crate::behind::{Behind, Gap};
 use std::fs::{self, File};
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
+use std::time::Duration;
+
+/// How long finishing a session's files waits for the disk: written by
+/// threads of their own ([`Behind`]), so a stalled disk holds them, not the
+/// session, and what is still waiting after this is written all the same,
+/// before Hydra exits.
+const SETTLE: Duration = Duration::from_secs(5);
 use std::path::{Path, PathBuf};
 
 /// Two files for one session: the raw wire, and what we did.
@@ -23,8 +31,9 @@ use std::path::{Path, PathBuf};
 /// contending on one logger.
 #[derive(Debug)]
 pub struct SessionSink {
-    bytes: BufWriter<File>,
-    events: BufWriter<File>,
+    /// Written behind the session: the disk never holds up the game.
+    bytes: Behind,
+    events: Behind,
     redactions: Redactions,
     bytes_path: PathBuf,
     events_path: PathBuf,
@@ -64,7 +73,8 @@ pub struct SessionSink {
 /// Flush on drop, so a sink that is simply dropped still leaves a complete
 /// file.
 ///
-/// `BufWriter` already does this for its own buffer, but the straddle tail
+/// Each file's [`Behind`] hands over what it has gathered as it goes, and
+/// waits a bounded time for its thread to write it; but the straddle tail
 /// (`redact_across_chunks`) is OURS: bytes the wire really carried, held back
 /// deliberately. Losing them would make the `.bytes` file silently short --
 /// exactly the failure mode the file exists to prevent, since it is what
@@ -75,8 +85,9 @@ pub struct SessionSink {
 impl Drop for SessionSink {
     fn drop(&mut self) {
         let _ = self.drain_pending();
-        let _ = self.bytes.flush();
-        let _ = self.events.flush();
+        self.note_gap();
+        self.bytes.settle(SETTLE);
+        self.events.settle(SETTLE);
     }
 }
 
@@ -171,8 +182,8 @@ impl SessionSink {
                 }
             }
         };
-        let bytes = BufWriter::new(bytes);
-        let mut events = BufWriter::new(events);
+        let bytes = Behind::new(bytes, bytes_path.display().to_string());
+        let mut events = Behind::new(events, events_path.display().to_string());
 
         // Say what this file is and what it is not, in the file itself. A log
         // read six months from now must not have to guess whether it was
@@ -354,7 +365,28 @@ impl SessionSink {
         if let Some(last) = bytes.last() {
             self.at_line_start = *last == b'\n';
         }
+        self.note_gap();
         Ok(())
+    }
+
+    /// A gap in the bytes file -- the disk too far behind to take what
+    /// came, then caught up -- noted in the events file at each end, so the
+    /// recording says where it is short and a replay of it is not taken as
+    /// whole. The bytes file holds no mark: it is the wire, nothing else.
+    fn note_gap(&mut self) {
+        let said = match self.bytes.gap() {
+            Some(Gap::Began) => {
+                "recording gap: the disk is too far behind; the wire from here is left out of \
+                 the .bytes file"
+                    .to_owned()
+            }
+            Some(Gap::Ended(bytes)) => format!(
+                "recording gap ended: {bytes} bytes of the wire are missing from the .bytes \
+                 file before here"
+            ),
+            None => return,
+        };
+        let _ = self.event(&said);
     }
 
     /// One outbound command, redacted and framed, ready to write.
@@ -567,7 +599,7 @@ impl SessionSink {
             self.stem.file_name().unwrap_or_default().to_string_lossy(),
             next_part
         ));
-        self.bytes = BufWriter::new(File::create(&next)?);
+        self.bytes = Behind::new(File::create(&next)?, next.display().to_string());
         self.part = next_part;
         self.bytes_path = next;
         self.lines_written = 0;
@@ -647,6 +679,41 @@ impl SessionSink {
         // caller flushes to make the file complete, and a session that panics
         // should still leave the log explaining why.
         self.drain_pending()?;
+        self.note_gap();
+        let left_out = self.bytes.left_out();
+        let bytes_settled = self.bytes.settle(SETTLE);
+        let events_settled = self.events.settle(SETTLE);
+        // Told the truth: a file the disk has not taken, or is short of,
+        // is not complete.
+        if !bytes_settled || !events_settled {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!(
+                    "the disk did not take the recording within {}s",
+                    SETTLE.as_secs()
+                ),
+            ));
+        }
+        if left_out > 0 {
+            return Err(io::Error::other(format!(
+                "{left_out} bytes of the wire were left out of the .bytes file: the disk \
+                 was too far behind"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Hand both files everything held for them, the straddle tail
+    /// included, without waiting for the disk: what a session calls as its
+    /// connection ends, while other characters may still be playing.
+    /// [`Self::flush`] waits.
+    ///
+    /// # Errors
+    ///
+    /// Any failure handing over the held tail.
+    pub fn hand_over(&mut self) -> io::Result<()> {
+        self.drain_pending()?;
+        self.note_gap();
         self.bytes.flush()?;
         self.events.flush()
     }

@@ -139,3 +139,23 @@ fn a_gift_pulse_is_a_change_of_the_bars_text() {
     );
     assert_eq!(state.character.experience.gift_pulses, 2);
 }
+
+/// An instant absorb is summed from its line, and a brooch rub counted,
+/// from a running state: what tells a lump from a pulse.
+#[test]
+fn an_instant_absorb_and_a_brooch_rub_are_counted() {
+    let mut state = GameState::default();
+    for frame in Parser::new().push_bytes(
+        b"You trace the central orb of blue in your brooch and your fingertips begin to tingle as spiritual energy flows into you.  Within seconds, you feel Lumnis' Vigor course through your veins.\n\
+          [You have instantly absorbed 869 experience points!]\n\
+          <prompt time=\"1\">&gt;</prompt>\n\
+          [You have instantly absorbed 1,200 experience points!]\n\
+          <prompt time=\"2\">&gt;</prompt>\n",
+    ) {
+        state.apply(&frame);
+    }
+    let xp = &state.character.experience;
+    assert_eq!(xp.instant_absorbed, 2069);
+    assert_eq!(xp.instant_count, 2);
+    assert_eq!(xp.brooch_rubs, 1);
+}

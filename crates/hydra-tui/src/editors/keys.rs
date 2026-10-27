@@ -364,6 +364,12 @@ impl KeysEditor {
                 ));
                 Doing::Looking
             }
+            Some(Macro::Run(name)) => {
+                self.note = Some(format!(
+                    "{key} runs the macro {name}: change it in the windows' macro editor."
+                ));
+                Doing::Looking
+            }
             Some(Macro::Send(text)) => Doing::Typing {
                 key,
                 place,

@@ -1,0 +1,34 @@
+# Vellum's "dracula" theme, as Hydra wears it.
+name = "Dracula"
+
+[recipe]
+seed = "#ff79c6"
+background = "#282a36"
+scheme = "complementary"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#282a36"
+surface = "#44475a"
+raised = "#282a36"
+inset = "#44475a"
+line = "#bd93f9"
+line_strong = "#bd93f9"
+text = "#f8f8f2"
+muted = "#6272a4"
+selection = "#44475a"
+tab = "#f8f8f2"
+tab_shown = "#f8f8f2"
+accent = "#ff79c6"
+link = "#bd93f9"
+hydra = "#8be9fd"
+warning = "#f1fa8c"
+wrong = "#ff5555"
+speech = "#50fa7b"
+whisper = "#8be9fd"
+thought = "#ff79c6"
+command = "#f8f8f2"
+unhurt = "#000000"

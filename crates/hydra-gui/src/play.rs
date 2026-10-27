@@ -18,6 +18,7 @@
 
 pub(crate) mod arrange;
 mod calibrator;
+mod command_line;
 mod draw;
 mod drawers;
 mod find;
@@ -28,7 +29,9 @@ mod links;
 pub(crate) use links::MenuNav;
 mod menu;
 mod options;
+mod stacking;
 pub(crate) mod titlebar;
+mod trainer_popup;
 
 use std::path::PathBuf;
 
@@ -36,10 +39,10 @@ use egui::Id;
 use hydra_session::{Snapshot, State};
 use hydra_ui::{History, Story, complete};
 
-use crate::layout::{Drawers, GRID, Layout, Zones};
+use crate::layout::{Drawers, Layout, Zones};
 use crate::widget::Widget;
 use holders::Engaged;
-pub(crate) use options::{PREFIX as WIDGET_PAGE, Pictures, thresholds};
+pub(crate) use options::{DRAWERS_PAGE, PREFIX as WIDGET_PAGE, Pictures, Shelved, thresholds};
 
 pub(crate) use hydra_ui::game_line;
 
@@ -48,6 +51,17 @@ pub(crate) use hydra_ui::game_line;
 pub(crate) enum Asked {
     /// Send this line on the character, as typed.
     Send(String),
+    /// Run this chain on the character (`hydra_session::steps`): a hotbar
+    /// button's, a macro's.
+    Chain(String),
+    /// Press the hotbar `bar`'s button `id`, as a click on it does: its
+    /// chain run as the button's state chooses now.
+    Press {
+        /// The bar.
+        bar: String,
+        /// The button's id.
+        id: String,
+    },
     /// Send this line the game gave -- a link's command, a dialog's button,
     /// an object menu's entry -- once checked ([`game_line`]): one line, and
     /// never Hydra's or Lich's.
@@ -72,6 +86,8 @@ pub(crate) enum Asked {
     ReloadKeys,
     /// Open the character's log window.
     Log,
+    /// What the title bar's Menu was asked for, from this character.
+    Menu(crate::main_menu::Choice),
     /// Step the zoom of every window up (`1`) or down (`-1`): the title
     /// bar's − or +.
     Zoom(i8),
@@ -88,6 +104,9 @@ pub(crate) enum Asked {
     Command(String),
     /// Do this with the character's skill trainer.
     Trainer(crate::trainer::Ask),
+    /// Bring this rule, made from a line, to the Streams page to be looked
+    /// over and saved: *Send lines like this to*.
+    StreamRule(Box<crate::stream_editor::Brought>),
 }
 
 /// What a play window shows this frame.
@@ -114,6 +133,8 @@ pub(crate) struct PlayView<'a> {
     pub(crate) minimap: Option<&'a hydra_map::MinimapView>,
     /// What its Travel widget shows; `None` with none placed.
     pub(crate) travel: Option<&'a crate::widget::travel::TravelView>,
+    /// What its Notes widget shows; `None` with none placed.
+    pub(crate) notes: Option<&'a crate::widget::notes::NotesView>,
     /// What its skill trainer shows.
     pub(crate) trainer: Option<&'a crate::trainer::TrainerView>,
     /// How its creatures' tags look, while `.targetid` shows them.
@@ -122,6 +143,26 @@ pub(crate) struct PlayView<'a> {
     pub(crate) symbol: Option<char>,
     /// Its commands' first words, which Tab completes after the symbol.
     pub(crate) commands: &'a [String],
+    /// The streams the stream rules make, offered for a window beside the
+    /// game's and those it has heard.
+    pub(crate) streams: &'a [String],
+}
+
+/// How banners are shown now, as the *Banners* page says: set each frame
+/// for every play window to draw by.
+pub(crate) fn set_banner(context: &egui::Context, look: hydra_board::banner::Look) {
+    context.data_mut(|data| data.insert_temp(banner_id(), look));
+}
+
+/// How banners are shown now; the page's defaults before anything set it.
+pub(crate) fn banner(context: &egui::Context) -> hydra_board::banner::Look {
+    context
+        .data(|data| data.get_temp(banner_id()))
+        .unwrap_or_else(|| hydra_board::banner::BannerFile::default().look())
+}
+
+fn banner_id() -> egui::Id {
+    egui::Id::new("banner-look")
 }
 
 /// A play window's own state, which outlives a frame.
@@ -141,6 +182,9 @@ pub(crate) struct Play {
     tracked: crate::tracked::TrackedEffects,
     /// The character's goal profiles, kept beside its layout.
     profiles: crate::trainer::GoalProfiles,
+    /// The character's containers' choices, kept beside its layout, and the
+    /// labels kept for every character.
+    containers: crate::widget::containers::ContainersShown,
     /// Where the character aimed when the game last said, kept beside its
     /// layout for the Aim widget until the game says again.
     remembered: crate::widget::aim::Remembered,
@@ -164,6 +208,12 @@ pub(crate) struct Play {
     /// Each custom window's inside as last drawn, from the play area's top
     /// left: where its cells were when a press comes.
     insides: Vec<(u32, egui::Rect)>,
+    /// How tall each window's title strip was last drawn, by holder id:
+    /// what hiding its title takes off its top (`holders.rs`).
+    title_bands: std::collections::HashMap<u32, f32>,
+    /// Windows whose title was just hidden or shown again, each with which,
+    /// their strip to be taken off or given back when next drawn.
+    retitled: Vec<(u32, bool)>,
     /// Where the main area and each open drawer lie this frame.
     zones: Zones,
     /// How far each widget that counts what it says was read, by its id: a
@@ -189,6 +239,9 @@ pub(crate) struct Play {
     /// `Some(true)` once the layout changed meanwhile, to be written when
     /// it is let go.
     save_held: Option<bool>,
+    /// When the player last clicked the banners away: those before it are
+    /// not shown again.
+    banners_gone: Option<std::time::Instant>,
     /// The line being typed.
     input: String,
     /// What was typed, for up and down.
@@ -210,6 +263,8 @@ pub(crate) struct Play {
     targets: (Vec<i64>, Option<i64>),
     /// The Find bar, while it is open (`find.rs`).
     find: Option<find::FindBar>,
+    /// The trainer's window of its own (`trainer_popup.rs`).
+    trainer_popup: trainer_popup::TrainerPopup,
     /// Where each widget showing was drawn last frame, by placed id: where
     /// the Find bar goes.
     shown_rects: Vec<(u32, egui::Rect)>,
@@ -230,6 +285,18 @@ impl Play {
         instance: Option<String>,
         layouts: Option<PathBuf>,
     ) -> Self {
+        // A change to one of its files still waiting to be written is
+        // written first, so none is read as it was: a character started
+        // again within the minute a save waits.
+        if let Some(dir) = layouts.as_deref()
+            && crate::store::pending_for(&crate::layout::character_file(
+                dir,
+                instance.as_deref(),
+                name,
+            ))
+        {
+            crate::store::flush();
+        }
         let layout = layouts
             .as_deref()
             .and_then(|dir| Layout::load(dir, instance.as_deref(), name));
@@ -242,6 +309,16 @@ impl Play {
         let profiles = layouts.as_deref().map_or_else(Default::default, |dir| {
             crate::trainer::GoalProfiles::load(dir, instance.as_deref(), name)
         });
+        let containers = crate::widget::containers::ContainersShown {
+            who: name.to_owned(),
+            choices: layouts.as_deref().map_or_else(Default::default, |dir| {
+                hydra_board::containers::Containers::load(dir, instance.as_deref(), name)
+            }),
+            shared: layouts.as_deref().map_or_else(
+                Default::default,
+                hydra_board::containers::SharedLabels::load,
+            ),
+        };
         let hotbars = layouts.as_deref().map_or_else(Default::default, |dir| {
             crate::hotbars::Hotbars::load(dir, instance.as_deref(), name)
         });
@@ -256,6 +333,7 @@ impl Play {
             layout,
             tracked,
             profiles,
+            containers,
             remembered,
             hotbars,
             engaged: Vec::new(),
@@ -265,6 +343,8 @@ impl Play {
             room_parts: false,
             cell: None,
             insides: Vec::new(),
+            title_bands: std::collections::HashMap::new(),
+            retitled: Vec::new(),
             zones: Zones::default(),
             read: std::collections::HashMap::new(),
             adding: None,
@@ -275,6 +355,7 @@ impl Play {
             out: None,
             unsaved: None,
             save_held: None,
+            banners_gone: None,
             input: String::new(),
             history,
             walked: false,
@@ -283,6 +364,7 @@ impl Play {
             unread_tabs: Vec::new(),
             targets: (Vec::new(), None),
             find: None,
+            trainer_popup: trainer_popup::TrainerPopup::default(),
             shown_rects: Vec::new(),
             history_saves: crate::store::Later::default(),
             layout_saves: crate::store::Later::default(),
@@ -371,17 +453,16 @@ impl Play {
 
     /// What the top bar asked, done: whether the layout changed, and what
     /// the window is to do.
-    fn top_done(
-        &mut self,
-        top: Option<draw::Top>,
-        grid: f32,
-        drawers: Drawers,
-    ) -> (bool, Option<Asked>) {
+    fn top_done(&mut self, top: Option<draw::Top>, drawers: Drawers) -> (bool, Option<Asked>) {
         let asked = match top {
-            Some(draw::Top::Keys) => Asked::Settings(Some(crate::settings_menu::KEYS.to_owned())),
+            Some(draw::Top::Keys) => Asked::Menu(crate::main_menu::Choice::Editor(
+                crate::editors_menu::Editor::Keybinds,
+            )),
             Some(draw::Top::Settings) => Asked::Settings(None),
+            Some(draw::Top::LayoutSettings) => Asked::Settings(Some(titlebar::PAGE.to_owned())),
             Some(draw::Top::ReloadKeys) => Asked::ReloadKeys,
             Some(draw::Top::Log) => Asked::Log,
+            Some(draw::Top::Menu(choice)) => Asked::Menu(choice),
             Some(draw::Top::Zoom(by)) => Asked::Zoom(by),
             Some(draw::Top::AddWidget) => {
                 self.adding = Some(menu::Adding::default());
@@ -390,21 +471,6 @@ impl Play {
             Some(draw::Top::Fit) => {
                 self.layout = None;
                 return (true, None);
-            }
-            Some(draw::Top::FitHere) => {
-                // Through the zones the windows were last drawn by: the
-                // frame before, in the same area.
-                let area = self.zones.area();
-                let done = area.is_finite()
-                    && self.layout.as_mut().is_some_and(|layout| {
-                        layout.fit_to(area, &self.zones);
-                        true
-                    });
-                return (done, None);
-            }
-            Some(draw::Top::Grid) => {
-                let layout = self.layout.as_mut();
-                return (layout.map(|layout| layout.grid = grid).is_some(), None);
             }
             Some(draw::Top::Drawers) => {
                 let layout = self.layout.as_mut();
@@ -451,10 +517,9 @@ impl Play {
         let session = self.session;
         let (mut changed, top_asked) = self.top_bar(ui, view);
         asked = asked.or(top_asked);
-        draw::alerts(ui, session, view.story);
+        draw::alerts(ui, session, view.story, &mut self.banners_gone);
         // The command line: at the foot of the window, unless a Command line
-        // widget is placed, when it is drawn where that widget is, once the
-        // widgets are (below).
+        // widget is placed, when that widget draws it.
         let placed_input = self.layout.as_ref().is_some_and(Layout::has_input);
         if !placed_input {
             egui::Panel::bottom(Id::new(("play-input-panel", session))).show(ui, |ui| {
@@ -469,19 +534,28 @@ impl Play {
             self.targets = (targeting.ids().to_vec(), targeting.current());
         }
         self.ask_find(ui.ctx());
+        // A Command line widget's line, entered, is sent with what the
+        // widgets asked (`holders.rs`).
         changed |= self.arrange(ui, view);
-        if placed_input && let Some(line) = self.placed_input(ui.ctx()) {
-            asked = Some(Asked::Send(line));
-        }
         self.find_bar(ui.ctx(), area);
-        let received: Vec<Widget> = (view.story.streams.ids())
+        self.trainer_popup(ui.ctx(), area, view.trainer);
+        let heard: Vec<&str> = view.story.streams.ids().collect();
+        let made = (view.streams.iter().map(String::as_str)).filter(|id| !heard.contains(id));
+        let received: Vec<Widget> = (heard.iter().copied().chain(made))
             .map(|id| Widget::Stream(id.to_owned()))
             .chain(view.snapshot.into_iter().flat_map(|snapshot| {
                 (snapshot.state.dialogs.iter()).map(|(id, _)| Widget::Dialog(id.to_owned()))
             }))
             .collect();
-        changed |= self.add_list(ui.ctx(), area, view.others, view.presets, &received);
-        changed |= self.right_click(ui.ctx(), area, view.others, &received);
+        let state = view.snapshot.map(|snapshot| &snapshot.state);
+        changed |= self.add_list(
+            ui.ctx(),
+            area,
+            (view.others, state),
+            view.presets,
+            &received,
+        );
+        changed |= self.right_click(ui.ctx(), area, (view.others, &received, view.streams));
         self.object_menu(ui.ctx(), view);
         self.calibrator(ui.ctx());
         crate::carry::show(ui.ctx(), session);
@@ -507,6 +581,11 @@ impl Play {
         self.layout.as_ref().is_some_and(Layout::travels)
     }
 
+    /// Whether a Notes widget is placed: the notes file is read once one is.
+    pub(crate) fn notes(&self) -> bool {
+        self.layout.as_ref().is_some_and(Layout::notes)
+    }
+
     /// What the window asked and has not yet given up: taken.
     #[cfg(test)]
     pub(crate) fn take_out(&mut self) -> Option<Asked> {
@@ -529,6 +608,35 @@ impl Play {
             .map(|why| why.to_string());
     }
 
+    /// Change the character's containers' choices, or a label kept for every
+    /// character, and keep them, when the change changed anything.
+    pub(crate) fn contain(&mut self, change: crate::widget::containers::Contained) {
+        use crate::widget::containers::Contained;
+        let saved = match change {
+            Contained::Own(change) => {
+                if !self.containers.choices.apply(change) {
+                    return;
+                }
+                self.layouts.as_ref().map(|dir| {
+                    self.containers
+                        .choices
+                        .save(dir, self.instance.as_deref(), &self.name)
+                })
+            }
+            Contained::Shared(name, label) => {
+                if !self.containers.shared.set(name, label) {
+                    return;
+                }
+                self.layouts
+                    .as_ref()
+                    .map(|dir| self.containers.shared.save(dir))
+            }
+        };
+        if let Some(saved) = saved {
+            self.unsaved = saved.err().map(|why| why.to_string());
+        }
+    }
+
     /// The game has said where the character aims (`GameState::aim_said`):
     /// kept for the next run when it is news.
     fn remember_aim(&mut self, state: Option<&hydra_model::GameState>) {
@@ -545,8 +653,34 @@ impl Play {
     }
 
     /// The character's hotbars.
+    /// This window now `session`'s: the character reconnected, a new
+    /// session, and keeps its window as it was -- its history, its layout,
+    /// its tracked effects -- rather than reading each from a file a save
+    /// may not have reached.
+    pub(crate) fn reseat(&mut self, session: u32) {
+        self.session = session;
+    }
+
+    /// The history's lines, oldest first.
+    #[cfg(test)]
+    pub(crate) fn history_lines(&self) -> &[String] {
+        self.history.lines()
+    }
+
+    /// `line` typed and entered, as the player would.
+    #[cfg(test)]
+    pub(crate) fn type_line(&mut self, line: &str) -> Option<String> {
+        self.input = line.to_owned();
+        self.enter()
+    }
+
     pub(crate) fn hotbars_mut(&mut self) -> &mut crate::hotbars::Hotbars {
         &mut self.hotbars
+    }
+
+    /// Its hotbars and their icons, to read.
+    pub(crate) fn hotbars(&self) -> &crate::hotbars::Hotbars {
+        &self.hotbars
     }
 
     /// What pressing the hotbar `bar`'s button `key` sends in `world`, as
@@ -557,7 +691,31 @@ impl Play {
         world: &hydra_ui::condition::World<'_>,
     ) -> Result<String, String> {
         self.hotbars.fresh(None);
-        crate::hotbars::press(&self.hotbars.file, bar, key, world)
+        let hotbars = &mut self.hotbars;
+        crate::hotbars::press(
+            &hotbars.file,
+            (&hotbars.macros, &mut hotbars.runs),
+            bar,
+            key,
+            world,
+        )
+    }
+
+    /// The chain the macro `name` runs in `world`, as a key or `.macro`
+    /// asks; or why nothing is.
+    pub(crate) fn macro_run(
+        &mut self,
+        name: &str,
+        world: &hydra_ui::condition::World<'_>,
+    ) -> Result<String, String> {
+        self.hotbars.fresh(None);
+        let hotbars = &mut self.hotbars;
+        hydra_board::macro_chain(
+            &hotbars.macros,
+            name,
+            world,
+            (&mut hotbars.runs, std::time::Instant::now()),
+        )
     }
 
     /// A goal profile saved or deleted, and kept; or loaded, which is the
@@ -573,20 +731,28 @@ impl Play {
                 return Some(Ask::Change(Change::Aim { name, goals }));
             }
             Profiled::Save { name, goals } => {
-                self.profiles.profiles.insert(name, goals);
+                self.profiles.profiles.insert(name.clone(), goals.clone());
+                self.change_profile(&name, Some(goals));
             }
             Profiled::Delete(name) => {
                 self.profiles.profiles.remove(&name)?;
+                self.change_profile(&name, None);
             }
         }
-        if let Some(dir) = &self.layouts {
-            self.unsaved = self
-                .profiles
-                .save(dir, self.instance.as_deref(), &self.name)
-                .err()
-                .map(|why| why.to_string());
-        }
         None
+    }
+
+    /// The profile `name` kept as `goals`, or deleted, in the character's
+    /// file as it stands, beside what a web page keeps there.
+    fn change_profile(&self, name: &str, goals: Option<std::collections::BTreeMap<u32, i64>>) {
+        if let Some(dir) = &self.layouts {
+            crate::trainer::GoalProfiles::change(
+                dir,
+                self.instance.as_deref(),
+                &self.name,
+                (name, goals),
+            );
+        }
     }
 
     /// Keep the layout under the character's name, or say why it could not
@@ -619,11 +785,34 @@ impl Play {
         );
     }
 
+    /// How large its window draws everything: its layout's own zoom, held
+    /// in Hydra's bounds; none, Hydra's zoom.
+    pub(crate) fn zoom(&self) -> Option<f32> {
+        self.layout
+            .as_ref()
+            .and_then(|layout| layout.zoom)
+            .filter(|zoom| zoom.is_finite())
+            .map(|zoom| zoom.clamp(hydra_board::own::ZOOM_LEAST, hydra_board::own::ZOOM_MOST))
+    }
+
+    /// Its window drawn `by` steps larger, smaller below 0, from `from`, the
+    /// zoom it is drawn at now: held in Hydra's bounds, rounded to a
+    /// hundredth, and kept with its layout. What it is; none with no layout
+    /// yet.
+    pub(crate) fn zoom_by(&mut self, by: i8, from: f32) -> Option<f32> {
+        use hydra_board::own::{ZOOM_LEAST, ZOOM_MOST, ZOOM_STEP};
+        let layout = self.layout.as_mut()?;
+        let zoom = from + f32::from(by) * ZOOM_STEP;
+        let zoom = (zoom.clamp(ZOOM_LEAST, ZOOM_MOST) * 100.0).round() / 100.0;
+        layout.zoom = Some(zoom);
+        self.save();
+        Some(zoom)
+    }
+
     /// The top bar, drawn and its asks done: whether the layout changed,
     /// and what the window is to do.
     fn top_bar(&mut self, ui: &mut egui::Ui, view: &PlayView<'_>) -> (bool, Option<Asked>) {
         let session = self.session;
-        let mut grid = self.layout.as_ref().map_or(GRID, |layout| layout.grid);
         let unsaved = self
             .unsaved
             .clone()
@@ -634,6 +823,12 @@ impl Play {
             });
         let mut arranging = self.arranging;
         let mut locked = self.layout.as_ref().is_some_and(|layout| layout.locked);
+        let set_guides = self
+            .layout
+            .as_ref()
+            .map(crate::layout::Layout::guides)
+            .unwrap_or_default();
+        let mut guides = set_guides;
         let mut drawers = self
             .layout
             .as_ref()
@@ -649,8 +844,8 @@ impl Play {
                     ui,
                     view,
                     &title,
-                    (&mut grid, &mut drawers),
-                    (&mut arranging, &mut locked),
+                    &mut drawers,
+                    (&mut arranging, &mut locked, &mut guides),
                     unsaved.as_deref(),
                 )
             })
@@ -665,94 +860,30 @@ impl Play {
             layout.locked = locked;
             self.save();
         }
-        self.top_done(top, grid, drawers)
+        if let Some(layout) = &mut self.layout
+            && guides != set_guides
+        {
+            layout.set_guides(guides);
+            self.save();
+        }
+        self.top_done(top, drawers)
     }
 
-    /// The command line drawn where the Command line widget is, over its
-    /// place, as the widget was drawn this frame; nothing while the widget
-    /// is a tab behind another.
-    fn placed_input(&mut self, ctx: &egui::Context) -> Option<String> {
-        let rect = self
-            .layout
-            .as_ref()?
-            .placed()
-            .into_iter()
-            .find(|placed| placed.widget == Widget::Input)
-            .and_then(|placed| {
-                self.shown_rects
-                    .iter()
-                    .find(|(id, _)| *id == placed.id)
-                    .map(|(_, rect)| *rect)
-            })?;
-        egui::Area::new(Id::new(("play-input-area", self.session)))
-            .order(egui::Order::Middle)
-            .fixed_pos(rect.min)
-            .show(ctx, |ui| {
-                ui.set_clip_rect(rect);
-                ui.set_width(rect.width());
-                ui.set_height(rect.height());
-                self.input(ui)
-            })
-            .inner
-    }
-
-    /// The command input: Enter sends. Up and down walk what was sent as
-    /// keys bind them (`keyed.rs`).
+    /// The command input at the window's foot: Enter sends. Up and down
+    /// walk what was sent as keys bind them (`keyed.rs`).
     fn input(&mut self, ui: &mut egui::Ui) -> Option<String> {
         let id = self.input_id();
-        let output = egui::TextEdit::singleline(&mut self.input)
-            .id(id)
-            // Tab is the keys', never egui's to move the keyboard on.
-            .lock_focus(true)
-            .hint_text("Type a command")
-            .desired_width(f32::INFINITY)
-            .show(ui);
-        let response = output.response.response.clone();
-        if std::mem::take(&mut self.walked) {
-            let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-            let end = egui::text::CCursor::new(self.input.chars().count());
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::one(end)));
-            state.store(ui.ctx(), id);
-        }
-        self.ghost(ui, &output);
-        let entered =
-            response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        if !entered {
-            return None;
-        }
-        response.request_focus();
-        self.enter()
-    }
-
-    /// The ghost after what is typed (`hydra_ui::complete`), in the weak colour,
-    /// while the cursor stands at the end with nothing selected.
-    fn ghost(&self, ui: &egui::Ui, output: &egui::text_edit::TextEditOutput) {
-        let Some(range) = output.cursor_range else {
-            return;
+        let mut typing = command_line::Typing {
+            input: &mut self.input,
+            walked: &mut self.walked,
+            history: &self.history,
+            id,
         };
-        let end = self.input.chars().count();
-        if range.primary.index.0 != end || range.secondary.index.0 != end {
-            return;
+        if command_line::command_line(ui, &mut typing) {
+            self.enter()
+        } else {
+            None
         }
-        let Some(rest) = complete::ghost(&self.input, &self.history) else {
-            return;
-        };
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let galley = ui
-            .painter()
-            .layout_no_wrap(rest, font, ui.visuals().weak_text_color());
-        let at = egui::pos2(
-            output.galley_pos.x + output.galley.rect.width(),
-            output.galley_pos.y,
-        );
-        // Inside the field, not the text's own clip, which hugs what is
-        // typed and would cut the ghost away.
-        let field = output.response.rect.shrink2(egui::vec2(0.0, 1.0));
-        ui.painter()
-            .with_clip_rect(field)
-            .galley(at, galley, ui.visuals().weak_text_color());
     }
 }
 
@@ -764,4 +895,4 @@ impl Drop for Play {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

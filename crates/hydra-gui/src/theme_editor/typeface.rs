@@ -31,7 +31,10 @@ pub(super) fn show(ui: &mut egui::Ui, kind: &mut Type, names: &Names) {
     ui.separator();
     widgets(ui, kind, names);
     if names.folder.is_empty() {
-        ui.weak("A .ttf or .otf in the data folder's fonts folder is offered too.");
+        crate::form::hint(
+            ui,
+            "A .ttf or .otf in the data folder's fonts folder is offered too.",
+        );
     }
 }
 
@@ -127,7 +130,7 @@ fn font(ui: &mut egui::Ui, label: &str, chosen: &mut Option<String>, names: &Nam
         if let Some(name) = chosen
             && !names.knows(name)
         {
-            ui.weak(format!("{name} is not found; egui's own is drawn"));
+            crate::form::hint(ui, format!("{name} is not found; egui's own is drawn"));
         }
     });
 }

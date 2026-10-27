@@ -74,6 +74,7 @@ fn shown(editor: &mut Editor, then: &[&str]) -> Vec<Asked> {
         .build_ui(|ui| {
             let view = View {
                 bars: vec![(combat(), false)],
+                macros: vec!["barrage".to_owned()],
                 character: Some("Ashryn"),
                 world: Some(&world),
                 folder: Folder::default(),
@@ -172,6 +173,7 @@ fn the_editor_as_drawn() {
         .build_ui(|ui| {
             let view = View {
                 bars: vec![(combat(), false)],
+                macros: vec!["barrage".to_owned()],
                 character: Some("Ashryn"),
                 world: Some(&world),
                 folder: Folder::default(),

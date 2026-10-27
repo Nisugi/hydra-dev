@@ -63,6 +63,13 @@ pub struct Cell {
     /// Which side its tab strip runs along.
     #[serde(default, skip_serializing_if = "Bar::is_top")]
     pub bar: Bar,
+    /// How its tabs are drawn; `None`, as the theme says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<hydra_ui::theme::TabStyle>,
+    /// How tall each of its tabs is, in points; `None`, the theme's title
+    /// bars' height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_height: Option<u8>,
 }
 
 /// Which side of a cell its tab strip runs along.
@@ -179,6 +186,8 @@ impl Custom {
                     tabs: vec![placed],
                     showing: 0,
                     bar: Bar::default(),
+                    look: None,
+                    tab_height: None,
                 });
                 x += width;
             }
@@ -314,6 +323,13 @@ pub fn save(later: &mut Later, data: &Path, design: &Custom) {
         card: design.clone(),
     };
     if let Ok(text) = serde_json::to_string_pretty(&kept) {
-        later.write(data, data.join(FILE), text.into_bytes());
+        // A file there that `load` could not read is kept beside, not
+        // written over: a hand edit that broke it, or a later build's.
+        later.write_keeping_unread(data, data.join(FILE), text.into_bytes(), reads);
     }
+}
+
+/// Whether `text` reads as the design this build keeps.
+fn reads(text: &str) -> bool {
+    serde_json::from_str::<Kept>(text).is_ok()
 }

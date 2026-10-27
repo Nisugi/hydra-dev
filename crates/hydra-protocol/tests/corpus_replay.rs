@@ -137,32 +137,6 @@ fn stratified(files: &[PathBuf], budget: usize) -> Vec<&PathBuf> {
 /// To change your score, enter this command:  <stat name> +/- <#>
 /// ```
 ///
-/// An XML name may not be empty, may not contain `#`, and may not contain a
-/// space, so none of these can be an element however the wire meant them.
-///
-/// `Frame::UnknownTag` carrying them to the user as text is the **correct**
-/// outcome, so this replay does not count them as vocabulary gaps. Note the
-/// parser is still right to emit `UnknownTag` here: it cannot know what the
-/// sender meant, and text is what the user needs to see.
-fn is_prose_not_an_element(name: &str, raw: &str) -> bool {
-    // The raw tag decides. An element's attributes are `key='value'` pairs, so
-    // a body with whitespace and no `=` is prose: `<stat name>` has a space
-    // and no attribute, while `<nav rm='1'/>` has both.
-    let body = raw
-        .trim_start_matches('<')
-        .trim_end_matches('>')
-        .trim_end_matches('/');
-    let prose_body = body.contains(char::is_whitespace) && !body.contains('=');
-    name.is_empty()
-        || name.contains('#')
-        || raw.contains('#')
-        || prose_body
-        || name
-            .chars()
-            .next()
-            .is_none_or(|c| !c.is_ascii_alphabetic() && c != '_')
-}
-
 /// A corpus line, with the Lich header and CRLF handled.
 fn replay_file(path: &Path) -> Result<Findings, std::io::Error> {
     let bytes = std::fs::read(path)?;
@@ -199,8 +173,11 @@ impl Findings {
             // markup. Judged on the name alone, `<stat name>` looks like a new
             // protocol element; judged on the raw bytes it is plainly help
             // text.
+            // Prose in angle brackets (`<skill#>`, `<stat name>`) the
+            // parser keeps as text; judged on the raw tag here too, in case
+            // one reaches here by another path, so it is never a novel tag.
             Frame::UnknownTag { name, raw } if !tags::is_known(name) => {
-                if !is_prose_not_an_element(name, raw) {
+                if !hydra_protocol::text::is_prose(raw) {
                     self.novel_tags.push((name.clone(), file));
                 }
             }
@@ -263,12 +240,9 @@ fn the_corpus_replays_without_panicking_or_meeting_an_unknown_tag() {
     // Novel tags are the real finding: a name the wire sent that the
     // vocabulary does not know.
     //
-    // Prose in angle brackets was already excluded as the frames were
-    // counted, by `is_prose_not_an_element`, which judges the raw tag. That
-    // exclusion is not a loophole: the game's help
-    // text writes `<skill#> +/- <#ranks>` and `<stat name> +/- <#>`, and those
-    // must reach the user as text, which is exactly what Frame::UnknownTag
-    // does with them.
+    // Prose in angle brackets -- the game's help text writes `<skill#> +/-
+    // <#ranks>` and `<stat name> +/- <#>` -- is text to the parser, and
+    // excluded again as the frames were counted, by `text::is_prose`.
     let mut names: Vec<&(String, String)> = findings.novel_tags.iter().collect();
     names.sort();
     names.dedup_by(|a, b| a.0 == b.0);

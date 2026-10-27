@@ -243,6 +243,13 @@ mod urchins {
             urchin_until("You have permanent access to the urchin guides."),
             None
         );
+        // A year past any calendar is no date, not an overflow.
+        assert_eq!(
+            urchin_until(
+                "You will have access to the urchin guides until 1/18/99999999999 21:14:07 CST."
+            ),
+            None
+        );
         // The line that follows the answer says nothing about access.
         assert_eq!(urchin_line("You cannot call a street urchin here."), None);
     }
@@ -526,9 +533,9 @@ mod groups {
 
     #[test]
     fn the_group_count_is_stated_and_checked() {
-        // `Group::ALL`'s doc says "All seven". A doc comment is a copy of a
+        // `Group::ALL`'s doc says "All eight". A doc comment is a copy of a
         // number like any other; this is the command that proves it.
-        assert_eq!(Group::ALL.len(), 7);
+        assert_eq!(Group::ALL.len(), 8);
     }
 }
 /// Through the real parser, from live wire bytes.

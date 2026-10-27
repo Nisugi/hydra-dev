@@ -158,16 +158,10 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
             return None;
         }
         let say = |kind, lines: Vec<String>| {
-            handle.say_unlogged(Notice::prose(kind, lines).answering());
+            handle.say(Notice::prose(kind, lines).answering());
         };
         match asked(rest) {
-            Asked::Help => handle.say_unlogged(
-                Notice::table(
-                    NoticeKind::Info,
-                    HELP.iter().map(|&line| line.to_owned()).collect(),
-                )
-                .answering(),
-            ),
+            Asked::Help => handle.say(Notice::help_table(NoticeKind::Info, HELP).answering()),
             Asked::Detail(id) => {
                 let line = format!("_inventory viewitem {} {id}", token());
                 let handle = handle.clone();
@@ -187,7 +181,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
                     crate::commands::spawn(async move {
                         let said = load(&handle).await;
                         loading.store(false, Ordering::Release);
-                        handle.say_unlogged(said.answering());
+                        handle.say(said.answering());
                     });
                 }
             }
@@ -409,6 +403,7 @@ mod tests {
             &login,
             alone,
             &crate::lich_command::Lichs::default(),
+            hydra_session::stream_rules::StreamRules::default(),
         );
         let running = tokio::spawn(session.run());
         tokio::time::sleep(Duration::from_millis(10)).await;

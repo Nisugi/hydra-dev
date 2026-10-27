@@ -204,3 +204,31 @@ fn another_characters_convulsions_settle_nothing() {
     );
     assert!(!state.character.nerves.settled);
 }
+
+/// A script that switches the window to Scars and back each move shows
+/// the hurt nerves whole under Scars and `Nsys1` under Both: the wound is
+/// kept through the Scars refill, so the doll never flickers.
+#[test]
+fn a_nerve_wound_is_kept_through_a_scars_refill() {
+    let (mut parser, mut state) = (Parser::new(), GameState::default());
+    chunk(&mut parser, &mut state, &window("bothRad"));
+    chunk(&mut parser, &mut state, &image("nsys", "Nsys1"));
+    assert_eq!(nsys(&state), Injury { wound: 1, scar: 0 }, "hurt");
+    for _ in 0..3 {
+        chunk(&mut parser, &mut state, &window("scarRad"));
+        chunk(&mut parser, &mut state, &image("nsys", "nsys"));
+        assert_eq!(
+            nsys(&state),
+            Injury { wound: 1, scar: 0 },
+            "whole under Scars says nothing of the wound"
+        );
+        chunk(&mut parser, &mut state, &window("bothRad"));
+        chunk(&mut parser, &mut state, &image("nsys", "Nsys1"));
+        assert_eq!(nsys(&state), Injury { wound: 1, scar: 0 });
+    }
+    chunk(&mut parser, &mut state, &image("nsys", "nsys"));
+    assert!(
+        !state.character.injuries.contains_key("nsys"),
+        "whole under Both: healed"
+    );
+}

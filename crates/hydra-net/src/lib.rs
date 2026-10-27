@@ -12,8 +12,10 @@
 //! - [`answering`]: a stand-in game for tests in this and higher crates.
 //! - [`eastern`]: the US Eastern clock the game's own day runs on.
 //! - [`trainer`]: the play.net skill manager, read and answered without a browser.
+//! - [`store`]: the play.net store, the month's Simucoins claimed without a browser.
 
 pub mod answering;
+pub mod behind;
 pub mod bytes;
 pub mod eaccess;
 pub mod eastern;
@@ -28,17 +30,19 @@ pub mod live;
 pub mod record;
 pub mod replay;
 pub mod sink;
+pub mod store;
 pub mod trainer;
 
 pub use answering::{AnsweringSource, LOGIN_BURST, TranscriptHandle};
 pub use bytes::ByteSource;
 pub use eaccess::{
-    Credentials, EaccessError, LaunchPayload, PIN_FILENAME, Prefer, Provider, authenticate,
-    authenticate_via, connect_game, list_characters,
+    Credentials, EaccessError, GameSource, LaunchPayload, PIN_FILENAME, Prefer, Provider,
+    authenticate, authenticate_via, connect_game, list_characters,
 };
 pub use live::{KEEPALIVE_IDLE, KEEPALIVE_INTERVAL, LiveSource, UNACKED_SEND_TIMEOUT};
 pub use record::{MAX_RECORDED_BYTES, RecordedEvent, Recorder};
 pub use replay::ReplaySource;
 pub use sink::{
-    DEFAULT_LOG_DIR, Redactions, SessionSink, date_dir, file_stamp, line_time, log_dir, stamp_ago,
+    DEFAULT_LOG_DIR, Redactions, SessionSink, date_dir, file_stamp, line_time, log_dir, moment,
+    stamp_ago,
 };

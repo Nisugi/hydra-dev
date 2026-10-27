@@ -8,7 +8,7 @@ use hydra_ui::theme::{Palette, Rgb, Token, parse_hex};
 use ratatui::style::{Color, Modifier, Style};
 
 /// The colours a screen is drawn in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Colors {
     palette: Palette,
 }
@@ -89,7 +89,8 @@ impl Colors {
 
     /// `run` as the windows colour it: its own colour, else its meaning's
     /// (a creature, a link, a preset), else the text's; its own ground; bold
-    /// as the game marked it. A link is underlined, so it reads as one.
+    /// as the game marked it. A link is known by its colour alone: nothing
+    /// on the screen is underlined.
     #[must_use]
     pub fn run(&self, run: &StyledRun) -> Style {
         let fg = run
@@ -106,9 +107,6 @@ impl Colors {
         if run.bold {
             style = style.add_modifier(Modifier::BOLD);
         }
-        if run.link.is_some() {
-            style = style.add_modifier(Modifier::UNDERLINED);
-        }
         style
     }
 }
@@ -118,7 +116,7 @@ mod tests {
     use super::*;
 
     /// A run's own colour wins; a creature is the creature's colour, bold;
-    /// a link is underlined.
+    /// a link is not underlined.
     #[test]
     fn a_run_is_coloured_as_the_windows_colour_it() {
         let colors = Colors::default();
@@ -141,7 +139,7 @@ mod tests {
             ..StyledRun::plain("look")
         };
         assert!(
-            colors
+            !colors
                 .run(&link)
                 .add_modifier
                 .contains(Modifier::UNDERLINED)

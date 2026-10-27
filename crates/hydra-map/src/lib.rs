@@ -34,7 +34,7 @@ pub use overrides::{Overrides, filed_area, pocket};
 pub use room::{Found, described, found};
 pub use sailing::{Navigator, Sailing};
 pub use scene::{
-    EdgeKind, MapScene, MinimapView, NextDoor, SceneDoor, SceneEdge, SceneLabel, SceneRoom,
+    ById, EdgeKind, MapScene, MinimapView, NextDoor, SceneDoor, SceneEdge, SceneLabel, SceneRoom,
 };
 pub use shown::{ShownCourse, ShownRoute, show_course, show_route, shown_course, shown_route};
 

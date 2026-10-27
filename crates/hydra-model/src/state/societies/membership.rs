@@ -128,7 +128,7 @@ fn standing_pattern() -> Option<&'static Regex> {
     static STANDING: OnceLock<Option<Regex>> = OnceLock::new();
     STANDING
         .get_or_init(|| {
-            Regex::new(
+            crate::pattern::compile(
                 r"^\s*You are a (?P<standing>Master|member) (?:in|of) the (?P<society>Order of Voln|Council of Light|Guardians of Sunfist)(?: at (?:rank|step) (?P<rank>[0-9]+))?\.$",
             )
             .ok()

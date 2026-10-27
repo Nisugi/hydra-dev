@@ -221,3 +221,54 @@ outcome	already_dead		175			(?<target>.+?) is quite dead already\.
 outcome	fumble		176			d100 == 1 FUMBLE!
 outcome	hindrance		177			\[Spell Hindrance for (?<armor>.+?) is (?<hindrance_amount>\d+)% with current Armor Use skill, d100= (?<roll>\d+)\]
 outcome	confused		178			Something confusing enters your mind at the worst possible moment, and the distraction disrupts your .+?!
+outcome	resisted		179			The horrific nature of .+? startles you, but you manage to steel yourself\.
+outcome	resisted		180			Taking a deep breath, you stand fast against (?<attacker>.+?)'s unnerving howl!
+outcome	resisted		181			Fear still claws at your heart, but you stand fast against (?<attacker>.+?)'s unnerving howl!
+outcome	hit		182			You fall further into the clutches of primal terror, insensate with the sound of (?<attacker>.+?)'s cries!
+outcome	miss		183			(?<attacker>.+?) fails to bring you down, but manages to scramble to (?:his|her|its) feet!
+outcome	hit		184			(?<attacker>.+?) pins you to the ground and quickly jumps to (?:his|her|its) feet!
+outcome	fumble		185			(?<attacker>.+?)'s attempt to bash fails miserably and managed to hit (?:himself|herself|itself) instead!
+outcome	parry		186			With (?:blinding speed|incredible finesse), you parry the attack with your .+?!
+outcome	parry		187			You (?:easily|skillfully|expertly) parry the attack with your .+?!
+outcome	parry		188			You skillfully deflect the attack with your .+?!
+outcome	parry		189			You skillfully interpose your .+? between yourself and the incoming .+?!
+outcome	parry		190			In the nick of time, you interpose your .+? between you.*
+outcome	parry		191			You gauge the attack and expertly parry it with your .+?!
+outcome	unaffected		192			You are unaffected by (?<attacker>.+?)'s futile bash!
+outcome	resisted		193			You stand firm and manage to maintain your balance\.
+outcome	hit		194			You manage to turn away in time, resulting in a light kick to your leg instead\.
+outcome	miss		195			(?<attacker>.+?) misses entirely, leaving (?:him|her|it) slightly off balance\.
+outcome	evade		196			You avoid the charge!
+outcome	resisted		197			(?<attacker>.+?) attempts to jab .+? into your .+?, but it doesn't faze you\.
+outcome	resisted		198			You keep your wits amidst (?<attacker>.+?)'s angry trumpeting!
+outcome	miss		199			(?<attacker>.+?) fails to connect with (?:his|her|its) attack!
+outcome	fumble		200			(?<attacker>.+?) attempts to attack you, but fails miserably, leaving (?:himself|herself|itself) vulnerable and off-balance\.
+outcome	evade		201			You scurry out of the way of the huge fingers
+outcome	evade		202			charges at you, but seeing it coming, you acrobatically spring over
+outcome	unaffected		203			The air ripples dimly around you, but nothing comes of it\.
+outcome	resisted		204			After a moment's weakness, you shake off the projected emotions!
+outcome	resisted		205			You brace yourself against the blast of wind
+outcome	resisted		206			You endure the luminescence and are unscathed!
+outcome	evade		207			You avoid the bash!
+outcome	evade		208			You deftly avoid the bash\.
+outcome	hit		209			(?<attacker>.+?)'s push connects!
+outcome	evade		210			You easily move out of (?<attacker>.+?)'s way and (?:his|her|its) punch catches only air!
+outcome	evade		211			You narrowly avoid (?<attacker>.+?)'s flailing hooves!
+outcome	evade		212			You rear back and the luminous coil crackles through empty air!
+outcome	evade		213			You hurtle away from the colored light, which sears a swathe across the ground!
+outcome	unaffected		214			The ominous sigil streaks toward you, but it sputters into motes of glimmering color as it strikes!
+outcome	evade		215			With lightning-swift reflexes, you throw yourself away from the wave of elemental cold!
+outcome	evade		216			You leap out of (?<attacker>.+?)'s way at the last second
+outcome	parry		217			You deflect the bolt with your .+?!
+outcome	evade		218			You barely dodge the bolt!
+outcome	miss		219			Finding no purchase, the spectral mist recedes\.
+outcome	hit		220			A dizzying array of golden runes surround and suffuse you before being absorbed into your body\.
+outcome	miss		221			(?<attacker>.+?) fails to knock the .+? away!
+outcome	evade		222			You manage to fend off (?<attacker>.+?)'s attack!
+outcome	evade		223			You deftly avoid (?<attacker>.+?)'s headbutt!
+outcome	unaffected		224			Annoying, but otherwise inconsequential\.
+outcome	evade		225			You deftly avoid the stroke\.  The metallic spear flies harmlessly aside\.
+outcome	miss		226			The wisps dissipate harmlessly into the air\.
+outcome	hit		227			You lose your balance and fall over\.
+outcome	miss		228			(?<attacker>.+?) traces a brightly prismatic sigil in the air with one finger\.  It sparkles away into harmless motes\.
+outcome	evade		229			(?<target>.+?) narrowly avoids (?<attacker>.+?)'s flailing hooves!

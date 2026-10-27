@@ -20,11 +20,10 @@ const NEW = {
   line: false,
   squelch: false,
   substitute: "",
-  redirect: "",
-  copy: false,
   sound: "",
   alert: null,
   notify: null,
+  push: null,
   off: false,
 };
 
@@ -91,7 +90,7 @@ export class HighlightEditor {
     });
     $("hl-remove").addEventListener("click", () => {
       if (typeof this.chosen !== "string") return;
-      if (confirm(`Take the highlight ${this.chosen} away?`)) {
+      if (confirm(`Take the trigger ${this.chosen} away?`)) {
         this.send({ t: "highlight_remove", name: this.chosen });
       }
     });
@@ -109,6 +108,7 @@ export class HighlightEditor {
     for (const [box, input] of [
       ["hl-alert-on", "hl-alert"],
       ["hl-notify-on", "hl-notify"],
+      ["hl-push-on", "hl-push"],
     ]) {
       $(box).addEventListener("change", () => {
         $(input).disabled = !$(box).checked;
@@ -174,7 +174,7 @@ export class HighlightEditor {
     $("hl-form").hidden = true;
     $("hl-back").hidden = true;
     $("hl-list").hidden = false;
-    $("hl-title").textContent = "Highlights";
+    $("hl-title").textContent = "Triggers";
     this.#drawList();
   }
 
@@ -185,7 +185,7 @@ export class HighlightEditor {
       [rule.name, rule.form.category, rule.form.find].some((said) =>
         (said || "").toLowerCase().includes(filter),
       );
-    $("hl-count").textContent = `${this.rules.length} highlight(s)`;
+    $("hl-count").textContent = `${this.rules.length} trigger(s)`;
     const groups = $("hl-groups");
     groups.replaceChildren();
     for (const category of this.categories) {
@@ -259,7 +259,7 @@ export class HighlightEditor {
     $("hl-list").hidden = true;
     $("hl-form").hidden = false;
     $("hl-back").hidden = false;
-    $("hl-title").textContent = name === null ? "New highlight" : name;
+    $("hl-title").textContent = name === null ? "New trigger" : name;
     const form = rule ? rule.form : NEW;
     $("hl-name").value = name ?? "";
     $("hl-category").value = name === null ? "" : form.category;
@@ -281,11 +281,10 @@ export class HighlightEditor {
     $("hl-line").checked = form.line;
     $("hl-squelch").checked = form.squelch;
     $("hl-substitute").value = form.substitute;
-    $("hl-redirect").value = form.redirect;
-    $("hl-copy").checked = form.copy;
     for (const [key, box, input] of [
       ["alert", "hl-alert-on", "hl-alert"],
       ["notify", "hl-notify-on", "hl-notify"],
+      ["push", "hl-push-on", "hl-push"],
     ]) {
       $(box).checked = form[key] !== null;
       $(input).value = form[key] ?? "";
@@ -314,12 +313,14 @@ export class HighlightEditor {
       $(clear).checked = form[key]?.clear === true;
     }
     $("hl-rumble").value = form.rumble ?? "";
+    $("hl-picture").value = form.picture ?? "";
     numbered("hl-cooldown", form.cooldown);
     numbered("hl-volume", form.volume);
     $("hl-speak-on").checked = form.speak != null;
     $("hl-speak").value = form.speak ?? "";
     $("hl-speak").disabled = form.speak == null;
     $("hl-characters").value = form.characters ?? "";
+    $("hl-stream").value = form.stream ?? "";
     $("hl-problem").textContent = rule?.problem ? `Not used: ${rule.problem}` : "";
     $("hl-problem").hidden = !rule?.problem;
     this.#drawChoices(form.sound);
@@ -371,7 +372,7 @@ export class HighlightEditor {
   #save() {
     const name = $("hl-name").value.trim();
     if (!name) {
-      this.#say("Give the highlight a name.");
+      this.#say("Give the trigger a name.");
       return;
     }
     const given = (box, input) => ($(box).checked ? $(input).value.trim() : null);
@@ -393,11 +394,10 @@ export class HighlightEditor {
       line: $("hl-line").checked,
       squelch: $("hl-squelch").checked,
       substitute: $("hl-substitute").value,
-      redirect: $("hl-redirect").value.trim(),
-      copy: $("hl-copy").checked,
       sound: $("hl-sound").value,
       alert: given("hl-alert-on", "hl-alert"),
       notify: given("hl-notify-on", "hl-notify"),
+      push: given("hl-push-on", "hl-push"),
       send: $("hl-send").value.replace(/\r?\n/g, "\r").replace(/\r+$/, ""),
       when: this.when.get(),
       rearm: number("hl-rearm"),
@@ -410,10 +410,12 @@ export class HighlightEditor {
       flag: mark("hl-flag", "hl-flag-seconds", "hl-flag-clear"),
       status: mark("hl-status", "hl-status-seconds", "hl-status-clear"),
       rumble: $("hl-rumble").value.trim(),
+      picture: $("hl-picture").value.trim(),
       cooldown: number("hl-cooldown"),
       volume: number("hl-volume"),
       speak: given("hl-speak-on", "hl-speak"),
       characters: $("hl-characters").value.trim(),
+      stream: $("hl-stream").value.trim(),
       off: !$("hl-on").checked,
     };
     this.send({

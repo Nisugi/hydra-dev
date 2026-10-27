@@ -115,12 +115,9 @@ pub fn key(layout: &mut Layout, focus: &mut usize, key: &Key, area: (u16, u16)) 
         (_, Some('a')) => return Asked::AddWindow,
         (_, Some('t')) if *focus < count => return Asked::AddTab,
         (_, Some('x')) => {
-            if let Some(window) = layout.windows.get_mut(*focus)
-                && window.tabs.len() > 1
-            {
-                let showing = window.showing.min(window.tabs.len() - 1);
-                window.tabs.remove(showing);
-                window.showing = showing.min(window.tabs.len() - 1);
+            if let Some(window) = layout.windows.get_mut(*focus) {
+                let showing = window.showing.min(window.tabs.len().saturating_sub(1));
+                window.remove_tab(showing);
             }
         }
         ("Delete", _) | (_, Some('d')) if *focus < count => {
@@ -131,9 +128,9 @@ pub fn key(layout: &mut Layout, focus: &mut usize, key: &Key, area: (u16, u16)) 
             if let Some(window) = layout.windows.get_mut(*focus) {
                 let at = Border::ALL
                     .iter()
-                    .position(|border| *border == window.border)
+                    .position(|border| *border == window.border())
                     .unwrap_or(0);
-                window.border = Border::ALL[(at + 1) % Border::ALL.len()];
+                window.set_border(Border::ALL[(at + 1) % Border::ALL.len()]);
             }
         }
         (_, Some('f')) => layout.fit(area),
@@ -204,7 +201,7 @@ pub fn new_window(widget: Widget, at: (u16, u16), (cols, rows): (u16, u16)) -> W
     let row = at.1.min(rows.saturating_sub(1));
     let width = want_cols.clamp(4, cols.saturating_sub(col).max(1));
     let height = want_rows.clamp(1, rows.saturating_sub(row).max(1));
-    Window::new((row, col), (height, width), vec![widget], border)
+    Window::new((row, col), (height, width), &[widget], border)
 }
 
 /// The catalog to choose a widget from: each group under its heading, the
@@ -247,9 +244,10 @@ mod tests {
             cols: 80,
             rows: 24,
             windows: vec![
-                Window::new((0, 0), (10, 40), vec![Widget::Story], Border::Rounded),
-                Window::new((0, 40), (1, 20), vec![Widget::Health], Border::None),
+                Window::new((0, 0), (10, 40), &[Widget::Story], Border::Rounded),
+                Window::new((0, 40), (1, 20), &[Widget::Health], Border::None),
             ],
+            kept: crate::layout::Kept::default(),
         }
     }
 
@@ -268,21 +266,21 @@ mod tests {
         let mut layout = layout();
         let mut focus = 0;
         key(&mut layout, &mut focus, &with("ArrowRight", 0), (80, 24));
-        assert_eq!(layout.windows[0].col, 1);
+        assert_eq!(layout.windows[0].rect().x, 1);
         key(
             &mut layout,
             &mut focus,
             &with("ArrowLeft", Mods::CTRL),
             (80, 24),
         );
-        assert_eq!(layout.windows[0].col, 0, "not off the screen");
+        assert_eq!(layout.windows[0].rect().x, 0, "not off the screen");
         key(
             &mut layout,
             &mut focus,
             &with("ArrowDown", Mods::SHIFT),
             (80, 24),
         );
-        assert_eq!(layout.windows[0].rows, 11);
+        assert_eq!(layout.windows[0].rect().height, 11);
         key(&mut layout, &mut focus, &with("Tab", 0), (80, 24));
         assert_eq!(focus, 1);
         assert_eq!(
@@ -309,9 +307,11 @@ mod tests {
         let mut layout = layout();
         layout.windows[0].place(rect);
         drag(&mut layout, &moving, (18, 7), (80, 24));
-        assert_eq!((layout.windows[0].col, layout.windows[0].row), (13, 7));
+        let at = layout.windows[0].rect();
+        assert_eq!((at.x, at.y), (13, 7));
         drag(&mut layout, &sizing, (34, 14), (80, 24));
-        assert_eq!((layout.windows[0].cols, layout.windows[0].rows), (25, 10));
+        let at = layout.windows[0].rect();
+        assert_eq!((at.width, at.height), (25, 10));
     }
 
     /// The catalog names every group the widgets are in, and the streams

@@ -22,6 +22,7 @@ fn drawn<'a>(snapshot: Option<Snapshot>) -> Harness<'a, ()> {
                 tags: None,
                 minimap: None,
                 travel: None,
+                notes: None,
                 trainer: None,
                 hydra: true,
             };
@@ -44,6 +45,29 @@ fn every_kind_is_listed_once_under_a_name_of_its_own() {
         .map(|widget| widget.name().into_owned())
         .collect();
     assert_eq!(names.len(), all.len());
+}
+
+/// Every kind the list offers stands in one of its categories: a stream
+/// read under Streams, the game's listings under Game panels, the pulse
+/// with the clocks, who is fighting with the room.
+#[test]
+fn every_kind_stands_in_a_category() {
+    for kind in Widget::all() {
+        assert!(Group::ALL.contains(&kind.group()), "{kind:?}");
+    }
+    let stream = |id: &str| Widget::Stream(id.to_owned());
+    assert_eq!(stream("lnet").group(), Group::Streams, "a trigger's stream");
+    assert_eq!(stream("thoughts").group(), Group::Streams);
+    assert_eq!(stream("bounty").group(), Group::GamePanels);
+    assert_eq!(
+        Widget::Dialog("befriend".to_owned()).group(),
+        Group::GamePanels
+    );
+    assert_eq!(Widget::Pulse.group(), Group::Countdowns);
+    assert_eq!(Widget::Combat.group(), Group::Room);
+    assert_eq!(Widget::Hydra.group(), Group::Streams);
+    assert!(Widget::Hydra.stacks() && stream("lnet").stacks());
+    assert!(!Widget::Health.stacks());
 }
 
 #[test]
@@ -100,6 +124,7 @@ fn a_widget_says_what_it_does_not_know() {
         ("Reserve unknown", 1),
         ("Containers unknown", 1),
         ("World events unknown", 1),
+        ("Ebon Gate merchants unknown", 1),
         ("Pulse ?", 1),
     ] {
         assert_eq!(harness.query_all_by_label(label).count(), count, "{label}");
@@ -145,6 +170,7 @@ fn a_one_line_widget_stays_one_line() {
                 tags: None,
                 minimap: None,
                 travel: None,
+                notes: None,
                 trainer: None,
                 hydra: true,
             };
@@ -246,7 +272,20 @@ fn the_characters_widgets_say_what_is_not_known() {
     }
 }
 
-/// Each indicator says whether it is on, off, or not yet told.
+/// Numbers are grouped by thousands, as the game writes them.
+#[test]
+fn numbers_are_grouped_as_the_game_writes_them() {
+    for (n, said) in [
+        (0, "0"),
+        (999, "999"),
+        (1_000, "1,000"),
+        (68_809_898, "68,809,898"),
+    ] {
+        assert_eq!(hydra_ui::sheet::grouped(n), said);
+    }
+}
+
+/// Each indicator says whether it is on, off, or not reported yet.
 #[test]
 fn an_indicator_says_whether_it_is_on() {
     let mut ashryn = snapshot();
@@ -256,8 +295,8 @@ fn an_indicator_says_whether_it_is_on() {
     for label in [
         "Stunned: yes",
         "Hidden: no",
-        "Poisoned: unknown",
-        "Grouped: unknown",
+        "Poisoned: not reported yet",
+        "Grouped: not reported yet",
     ] {
         assert!(harness.query_by_label(label).is_some(), "{label}");
     }
@@ -312,7 +351,7 @@ fn time_left_reads_as_a_clock() {
 }
 
 /// Indicators and a list of effects as drawn: some indicators on, some
-/// off, one never told; buffs, full and less so.
+/// off, and one never told, drawn off as well; buffs, full and less so.
 #[test]
 fn indicators_and_effects_as_drawn() {
     let mut ashryn = snapshot();
@@ -355,6 +394,7 @@ fn indicators_and_effects_as_drawn() {
                 tags: None,
                 minimap: None,
                 travel: None,
+                notes: None,
                 trainer: None,
                 hydra: true,
             };
@@ -376,6 +416,10 @@ fn indicators_and_effects_as_drawn() {
             });
         });
     harness.run();
+    assert!(
+        harness.query_by_label("Dead: not reported yet").is_some(),
+        "drawn off, and said as it is"
+    );
     crate::fixture::picture(&mut harness, "status");
 }
 
@@ -399,6 +443,7 @@ fn compass<'a>(
                 tags: None,
                 minimap: None,
                 travel: None,
+                notes: None,
                 trainer: None,
                 hydra: true,
             };
@@ -587,6 +632,7 @@ fn the_compass_and_combat_as_drawn() {
                 tags: None,
                 minimap: None,
                 travel: None,
+                notes: None,
                 trainer: None,
                 hydra: true,
             };
@@ -619,6 +665,7 @@ fn a_streams_widget_shows_its_lines() {
         tags: None,
         minimap: None,
         travel: None,
+        notes: None,
         trainer: None,
         hydra: true,
     };
@@ -637,6 +684,7 @@ fn a_streams_widget_shows_its_lines() {
                 tags: None,
                 minimap: None,
                 travel: None,
+                notes: None,
                 trainer: None,
                 hydra: true,
             };
@@ -669,6 +717,7 @@ fn hydras_messages_fall_back_to_the_story() {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    notes: None,
                     trainer: None,
                     hydra,
                 };
@@ -990,6 +1039,7 @@ fn lag_says_the_games_answers_median() {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    notes: None,
                     trainer: None,
                     hydra: true,
                 };
@@ -1046,6 +1096,7 @@ fn the_bounty_widget_says_the_task_in_brief() {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    notes: None,
                     trainer: None,
                     hydra: true,
                 };

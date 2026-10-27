@@ -22,7 +22,7 @@ flare	breeze		20		damaging=0;aoe=1;spawns=0	(?<target>.+?) is buffeted by a burs
 flare	breeze		21		damaging=0;aoe=1;spawns=0	(?<target>.+?) is buffeted by a sudden gust of wind!
 flare	breeze		22		damaging=0;aoe=1;spawns=0	A gust of wind shoves (?<target>.+?) back!
 flare	briar		23		damaging=1;aoe=1;spawns=0	Vines of vicious briars whip out from your [^,]+, raking the \w+ with its thorns\.  The \w+ looks slightly ill as the glistening emerald coating from each briar works itself under its skin\.
-flare	chameleon_shroud		24		damaging=0;aoe=1;spawns=0	A tenebrous shroud stitches itself into existence around you as you gracefully retreat into the shadows!
+flare	chameleon_shroud		24		damaging=0;aoe=1;spawns=0;gemstone=1;property=chamshroud	A tenebrous shroud stitches itself into existence around you as you gracefully retreat into the shadows!
 flare	cold		25		damaging=1;aoe=1;spawns=0	Your .+? glows intensely with a cold blue light!
 flare	cold		26		damaging=1;aoe=1;spawns=0	(?<attacker>.+?)'s .+? glows intensely with a cold blue light!
 flare	cold_gef		27		damaging=1;aoe=1;spawns=0	\*\* A vortex of razor-sharp ice gusts from .+? and coalesces around (?<target>[^!]+)! \*\*
@@ -31,15 +31,15 @@ flare	concussive_blows		29		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s bl
 flare	disintegration		30		damaging=1;aoe=1;spawns=0	\*\* Your .+? releases a shimmering beam of disintegration! \*\*
 flare	disintegration		31		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? releases a shimmering beam of disintegration! \*\*
 flare	dispel_flux		32		damaging=1;aoe=0;spawns=0	The (?:elemental aura|hazy film|murky veil) around (?<target>.+?) fluxes chaotically!
-flare	dispel		33		damaging=1;aoe=0;spawns=0	\*\* Your .+? glows? brightly for a moment, consuming the magical energies around (?<target>[^!]+)! \*\*
-flare	dispel		34		damaging=1;aoe=0;spawns=0	\*\* (?<attacker>.+?)'s .+? glows brightly for a moment, consuming the magical energies around (?<target>[^!]+)! \*\*
+flare	dispel		33		damaging=1;aoe=0;spawns=0;first_flight=1	\*\* Your .+? glows? brightly for a moment, consuming the magical energies around (?<target>[^!]+)! \*\*
+flare	dispel		34		damaging=1;aoe=0;spawns=0;first_flight=1	\*\* (?<attacker>.+?)'s .+? glows brightly for a moment, consuming the magical energies around (?<target>[^!]+)! \*\*
 flare	disruption		35		damaging=1;aoe=1;spawns=0	\*\* Your .+? releases a quivering wave of disruption! \*\*
 flare	disruption		36		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? releases a quivering wave of disruption! \*\*
 flare	earth_flourish		37		damaging=1;aoe=1;spawns=0	\*\* Chunks of earth violently orbit .+?, pelting (?<target>.+?) with heavy debris and stone! \*\*
 flare	earth_gef		38		damaging=1;aoe=1;spawns=0	\*\* A violent explosion of frenetic energy rumbles from .+? and pummels (?<target>[^!]+)! \*\*
 flare	energy		39		damaging=1;aoe=1;spawns=0;markup=1	\*\* A beam of .+? energy emits from the tip of your .+? and collides with (?<target>.+?</a>) .+?! \*\*
-flare	ensorcell		40		damaging=0;aoe=1;spawns=0	\*\* Necrotic energy from your .+? overflows into you! \*\*
-flare	ensorcell		41		damaging=0;aoe=1;spawns=0	\*\* Necrotic energy from (?<attacker>.+?) flares up momentarily! \*\*
+flare	ensorcell		40		damaging=0;aoe=1;spawns=0;first_flight=1	\*\* Necrotic energy from your .+? overflows into you! \*\*
+flare	ensorcell		41		damaging=0;aoe=1;spawns=0;first_flight=1	\*\* Necrotic energy from (?<attacker>.+?) flares up momentarily! \*\*
 flare	fire		42		damaging=1;aoe=1;spawns=0	\*\* Your .+? flares with a burst of flame! \*\*
 flare	fire		43		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? flares with a burst of flame! \*\*
 flare	fire_flourish		44		damaging=1;aoe=1;spawns=0	\*\* A blazing inferno erupts around .+?, engulfing (?<target>.+?) and scorching everything in its wake! \*\*
@@ -68,9 +68,9 @@ flare	parasite		66		damaging=1;aoe=1;spawns=0	A slender .+? and black tendril la
 flare	physical_prowess		67		damaging=0;aoe=1;spawns=0	The vitality of nature bestows you with a burst of strength!
 flare	plasma		68		damaging=1;aoe=1;spawns=0	\*\* Your .+? pulses with a burst of plasma energy(?: at (?<target>[^!]+))?! \*\*
 flare	plasma		69		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? pulses with a burst of plasma energy(?: at (?<target>[^!]+))?! \*\*
-flare	phosphorescence		70		damaging=1;aoe=1;spawns=0	\*\* Countless points of pale phosphorescence awaken across your .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
-flare	phosphorescence		71		damaging=1;aoe=1;spawns=0	\*\* Countless points of pale phosphorescence awaken across (?<attacker>.+?)'s .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
-flare	glowbright		72		damaging=0;aoe=1;spawns=0	\*\* Phosphorescent light races through the .+? as its entire surface blossoms with dazzling radiance, flooding the surroundings in ghostly light! \*\*
+flare	phosphorescence		70		damaging=1;aoe=1;spawns=0;first_flight=1	\*\* Countless points of pale phosphorescence awaken across your .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
+flare	phosphorescence		71		damaging=1;aoe=1;spawns=0;first_flight=1	\*\* Countless points of pale phosphorescence awaken across (?<attacker>.+?)'s .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
+flare	glowbright		72		damaging=0;aoe=1;spawns=0;first_flight=1	\*\* Phosphorescent light races through the .+? as its entire surface blossoms with dazzling radiance, flooding the surroundings in ghostly light! \*\*
 flare	spectral_bloom		73		damaging=1;aoe=1;spawns=0	\*\* A bloom of spectral light blossoms around (?<target>.+?), engulfing .+? in searing brilliance! \*\*
 flare	psychic_assault		74		damaging=1;aoe=1;spawns=0	\*\* Your .+? unleashes a blast of psychic energy(?: at the (?<target>[^!]+))?! \*\*
 flare	psychic_assault		75		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? unleashes a blast of psychic energy(?: at the (?<target>[^!]+))?! \*\*
@@ -108,7 +108,7 @@ flare	water_flourish		106		damaging=1;aoe=1;spawns=0	\*\* A watery deluge erupts
 flare	shield_spike		107		damaging=1;aoe=0;spawns=0	\*\* A spike on (?<attacker>.+?)'s .+? jabs into (?<target>[^!]+)! \*\*
 flare	shield_spike		108		damaging=1;aoe=0;spawns=0	\*\* A spike on your .+? jabs into (?<target>[^!]+)! \*\*
 flare	shield_spike		109		damaging=1;aoe=0;spawns=0	A spike on your (?<weapon>.+?) jabs into (?<target>[^!]+)!
-flare	boil_blood		110		damaging=1;aoe=0;spawns=0	\*\* A fiery aura spirals from (?<attacker>.+?) hands into (?<target>.+?) body, roiling .+? blood to a boil! \*\*
+flare	boil_blood		110		damaging=1;aoe=0;spawns=0;gemstone=1;property=burningblood	\*\* A fiery aura spirals from (?<attacker>.+?) hands into (?<target>.+?) body, roiling .+? blood to a boil! \*\*
 flare	weapon_poison		111		damaging=0;aoe=0;spawns=0	\*\* (?:Afflicted|Envenomed) by (?<attacker>.+?), (?<target>.*?) reels as the .+? poison does its work! \*\*
 flare	thundercloud		112		damaging=1;aoe=0;spawns=0	Suddenly a lightning bolt explodes from the .+? thundercloud and strikes (?<target>.+?) with a brilliant flash!
 flare	vulnerability		113		damaging=0;aoe=0;spawns=0	The attack exposes (?:a vulnerability in )?(?<target>.+?) defenses!
@@ -137,12 +137,12 @@ flare	spirit_animal_growl		135		damaging=0;aoe=0;spawns=0	A deafening growl impa
 flare	gauntlet_tendrils		136		damaging=1;aoe=0;spawns=0	\*\* Tendrils of energy lash out from your (?<weapon>.+?) and surge towards (?<target>[^!]+)! \*\*
 flare	unyielding_force		137		damaging=1;aoe=0;spawns=0	\*\* (?:Your|(?<attacker>.+?)'s) (?<weapon>.+?) meets (?<target>.+?) with unyielding force! \*\*
 flare	sigil_dispel_failed		138		damaging=0;aoe=0;spawns=0	\*\* Tendrils of .+? lash out from your .+? toward (?<target>.+?) and cage .+? within bands of concentric geometry that constrict as one, but dissipate harmlessly
-flare	mirror_image		139		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a mirror image of you shimmers into view at your side, echoing your attack with one of its own! \*\*
-flare	mirror_image		140		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside you, echoing your attack with one of its own! \*\*
-flare	mirror_image		141		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a mirror image of (?<attacker>.+?) shimmers into view beside (?:him|her), echoing (?:his|her) attack with one of its own! \*\*
-flare	mirror_image		142		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside (?<attacker>.+?), echoing (?:his|her) attack with one of its own! \*\*
-flare	hunters_afterimage		143		damaging=0;aoe=0;spawns=0	\*\* A radiant afterimage of the .+? appears in your ready hand, coalescing to replace its predecessor! \*\*
-flare	hunters_afterimage		144		damaging=0;aoe=0;spawns=0	\*\* A radiant afterimage of the .+? appears in (?<attacker>.+?)'s ready hand, coalescing to replace its predecessor! \*\*
+flare	mirror_image_atk		139		damaging=1;aoe=0;spawns=0;gemstone=1;property=mirrorimage	\*\* Fleeting and insubstantial, a mirror image of you shimmers into view at your side, echoing your attack with one of its own! \*\*
+flare	mirror_image_atk		140		damaging=1;aoe=0;spawns=0;gemstone=1;property=mirrorimage	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside you, echoing your attack with one of its own! \*\*
+flare	mirror_image_atk		141		damaging=1;aoe=0;spawns=0;gemstone=1;property=mirrorimage	\*\* Fleeting and insubstantial, a mirror image of (?<attacker>.+?) shimmers into view beside (?:him|her), echoing (?:his|her) attack with one of its own! \*\*
+flare	mirror_image_atk		142		damaging=1;aoe=0;spawns=0;gemstone=1;property=mirrorimage	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside (?<attacker>.+?), echoing (?:his|her) attack with one of its own! \*\*
+flare	hunters_afterimage		143		damaging=0;aoe=0;spawns=0;gemstone=1;property=hunterafter	\*\* A radiant afterimage of the .+? appears in your ready hand, coalescing to replace its predecessor! \*\*
+flare	hunters_afterimage		144		damaging=0;aoe=0;spawns=0;gemstone=1;property=hunterafter	\*\* A radiant afterimage of the .+? appears in (?<attacker>.+?)'s ready hand, coalescing to replace its predecessor! \*\*
 flare	glittering_motes		145		damaging=1;aoe=0;spawns=0	\*\* A winking spray of glittering motes erupts from your .+?, showering (?<target>.+?) in sparkling flecks of clinging radiance! \*\*
 flare	glittering_motes		146		damaging=1;aoe=0;spawns=0	\*\* A winking spray of glittering motes erupts from (?<attacker>.+?)'s .+?, showering (?<target>.+?) in sparkling flecks of clinging radiance! \*\*
 flare	reckoning		147		damaging=1;aoe=0;spawns=0	\*\* Falling like a hammer from the sky, a golden light strikes (?:the )?(?<target>.+?) with resounding force! \*\*
@@ -152,6 +152,13 @@ flare	spring_rod		150		damaging=1;aoe=0;spawns=0	\*\* Your .+? releases? a small
 flare	shadow_strike		151		damaging=1;aoe=0;spawns=0	\*\* The shadows surrounding your .+? swirl off and strike! \*\*
 flare	filament_corona		152		damaging=0;aoe=0;spawns=0	\*\* Branching filaments of power snap outward from your .+? in a lambent silver corona! \*\*
 flare	shadow_shroud		153		damaging=0;aoe=0;spawns=0	As (?<attacker>.+?) attacks you, a cyclone of shadows emerges? from your .+?\.\s+The shadows swirl around in an attempt to conceal you!
+flare	mirror_image_def		154		damaging=0;aoe=0;spawns=0;reactive=1;gemstone=1;property=mirrorimage;barrier=block	A mirror image of you shimmers into view, gaining substance just long enough to intercept the attack!
+flare	barkskin		155		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_endured;barrier=absorb	The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.
+flare	barkskin		156		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_crumbled;barrier=absorb	The layer of bark on you hardens and absorbs the attack!  The bark crackles as it crumbles to dust.
+flare	barkskin		157		damaging=0;aoe=0;spawns=0;reactive=1;kind=magical_endured;barrier=absorb	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles, but maintains its form.
+flare	barkskin		158		damaging=0;aoe=0;spawns=0;reactive=1;kind=magical_crumbled;barrier=absorb	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles as it crumbles to dust.
+flare	sidestep		159		damaging=0;aoe=0;spawns=0;reactive=1	You take a quick half step back\.
+flare	swardingii107_lorebenefit		160		damaging=0;aoe=0;spawns=0;reactive=1	Starburst patterns of pale blue light sweep forward from your chest and infuses? the deep blue glow with (?:its|their) energy\.
 flare_weapon_link	weapon		1		markup=1	Your <a exist="(?<id>\d+)" noun="[^"]+">(?<name>[^<]+)</a>
 status	blind	add	1			You blinded (?<target>[^!]+)!
 status	blind	add	2			You are blinded!

@@ -1,0 +1,34 @@
+# Vellum's "monochrome" theme, as Hydra wears it.
+name = "Monochrome"
+
+[recipe]
+seed = "#ffffff"
+background = "#1a1a1a"
+scheme = "monochrome"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#1a1a1a"
+surface = "#252525"
+raised = "#1a1a1a"
+inset = "#252525"
+line = "#808080"
+line_strong = "#808080"
+text = "#f0f0f0"
+muted = "#c0c0c0"
+selection = "#808080"
+tab = "#c8c8c8"
+tab_shown = "#f0f0f0"
+accent = "#ffffff"
+link = "#d0d0d0"
+hydra = "#b0b0b0"
+warning = "#909090"
+wrong = "#606060"
+speech = "#b0b0b0"
+whisper = "#c0c0c0"
+thought = "#a0a0a0"
+command = "#f0f0f0"
+unhurt = "#000000"

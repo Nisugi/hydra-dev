@@ -1,5 +1,5 @@
 //! What a terminal and Hydra say to each other over the instance's
-//! loopback port, once the terminal has asked for a screen (`hydra tui`).
+//! loopback port, once the terminal has asked for a screen (`hydra-tui`).
 //!
 //! The terminal sends what the player does -- each key, paste, mouse
 //! event, resize -- and Hydra sends each frame drawn, as the bytes the

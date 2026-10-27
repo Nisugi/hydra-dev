@@ -16,7 +16,7 @@
 
 use hydra_board::binding::{Action, Macro};
 use hydra_board::keys::Chord;
-use hydra_board::keys::wrayth::Imported;
+use hydra_board::keys::Imported;
 
 /// Vellum's actions Hydra has one like, by Vellum's name.
 const ACTIONS: [(&str, Action); 21] = [

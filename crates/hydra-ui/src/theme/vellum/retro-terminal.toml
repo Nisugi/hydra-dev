@@ -1,0 +1,34 @@
+# Vellum's "retro-terminal" theme, as Hydra wears it.
+name = "Retro Terminal"
+
+[recipe]
+seed = "#ffffff"
+background = "#040c0b"
+scheme = "monochrome"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#040c0b"
+surface = "#0a1009"
+raised = "#020803"
+inset = "#0a1009"
+line = "#ffaa33"
+line_strong = "#ffaa33"
+text = "#fff9c7"
+muted = "#c3a55d"
+selection = "#1b280f"
+tab = "#fff9c7"
+tab_shown = "#ffd782"
+accent = "#ffffff"
+link = "#ffd782"
+hydra = "#ffd782"
+warning = "#ff9f00"
+wrong = "#ff3d30"
+speech = "#a0ff8b"
+whisper = "#ffffff"
+thought = "#ff9f00"
+command = "#fff9c7"
+unhurt = "#000000"

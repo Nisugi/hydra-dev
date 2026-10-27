@@ -177,7 +177,8 @@ pub fn parse(line: &str) -> Option<Result<Command, String>> {
             let digits = name.strip_prefix(['u', 'U']).unwrap_or(&name);
             if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
                 return Err(format!(
-                    "{name} is a room, not a name: .go2 {name} goes there. Give it a word:                      .go2 save den={name}"
+                    "{name} is a room, not a name: .go2 {name} goes there. Give it a word: \
+                     .go2 save den={name}"
                 ));
             }
             Ok(Command::Save {

@@ -192,6 +192,14 @@ pub fn stamp_ago(ago: std::time::Duration) -> (String, String) {
     (day_of(&then), time_of(&then))
 }
 
+/// The wall clock as a person reads it, to the minute: `2026-10-15 14:02`.
+/// What a note is stamped with.
+#[must_use]
+pub fn moment() -> String {
+    let at = jiff::Zoned::now();
+    format!("{} {:02}:{:02}", day_of(&at), at.hour(), at.minute())
+}
+
 fn day_of(at: &jiff::Zoned) -> String {
     format!("{:04}-{:02}-{:02}", at.year(), at.month(), at.day())
 }

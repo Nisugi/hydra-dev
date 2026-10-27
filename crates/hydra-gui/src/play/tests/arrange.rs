@@ -43,13 +43,17 @@ fn arranging<'a>() -> Harness<'a, Scene> {
     harness
 }
 
-/// Arrange is a switch on the top bar, lit while it is on: on, each cell of
-/// a custom window shows its widget's name; off again, none does. A new
-/// custom window turns it on, and the same switch turns it off.
+/// Arrange put on the top bar is a switch there, lit while it is on: on,
+/// each cell of a custom window shows its widget's name; off again, none
+/// does. A new custom window turns it on, and the same switch turns it off.
 #[test]
 fn arrange_from_the_top_bar_shows_each_cell_by_name() {
     let mut harness = harness();
     harness.run();
+    bar_with(
+        &mut harness,
+        &[titlebar::Item::Arrange, titlebar::Item::Layout],
+    );
     assert!(
         harness.query_by_label("Right hand").is_none(),
         "off at first"
@@ -67,7 +71,7 @@ fn arrange_from_the_top_bar_shows_each_cell_by_name() {
 
     harness.get_by_label("Layout").click();
     harness.run();
-    harness.get_by_label("New custom window").click();
+    harness.get_by_label("Custom window").click();
     harness.run();
     assert!(harness.state().play.arranging, "a new window turns it on");
     harness.get_by_label("Arrange").click();
@@ -217,9 +221,8 @@ fn a_window_dropped_on_a_custom_window_joins_it_only_when_arranging() {
 fn a_new_custom_window_comes_empty_and_arranging() {
     let mut harness = harness();
     harness.run();
-    harness.get_by_label("Layout").click();
-    harness.run();
-    harness.get_by_label("New custom window").click();
+    open_layout(&mut harness);
+    harness.get_by_label("Custom window").click();
     harness.run();
     harness.run();
     assert!(harness.state().play.arranging);
@@ -417,12 +420,76 @@ fn a_click_on_a_window_drawn_off_its_place_shows_no_grid() {
     harness.step();
 }
 
+/// A switch flipped in the Menu's *Layout* list leaves the menu open:
+/// Arrange on and off, Lock on and off, and the list still showing; an
+/// entry that opens something, *Custom window*, closes it.
+#[test]
+fn a_switch_leaves_the_menu_open() {
+    let mut harness = harness();
+    harness.run();
+    open_layout(&mut harness);
+    harness.get_by_label("Arrange").click();
+    harness.run();
+    assert!(harness.state().play.arranging);
+    assert!(harness.query_by_label("Lock").is_some(), "still open");
+    harness.get_by_label("Arrange").click();
+    harness.run();
+    assert!(!harness.state().play.arranging);
+    harness.get_by_label("Lock").click();
+    harness.run();
+    assert!(layout(&harness).locked);
+    harness.get_by_label("Lock").click();
+    harness.run();
+    assert!(!layout(&harness).locked);
+    assert!(
+        harness.query_by_label("Custom window").is_some(),
+        "still open"
+    );
+    harness.get_by_label("Custom window").click();
+    harness.run();
+    assert!(harness.query_by_label("Lock").is_none(), "closed");
+}
+
+/// The Menu's *Layout* list sets the arranging guides beside Arrange and
+/// Lock: each on a slider, one moved off Hydra's own with a mark that puts
+/// it back, the change kept with the layout and the list left open; the
+/// title bar's page is offered after them.
+#[test]
+fn the_layout_list_sets_the_guides() {
+    let mut harness = harness();
+    harness.run();
+    let plain = crate::layout::Guides::default();
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        let mut guides = layout.guides();
+        guides.grid = plain.grid + 11.0;
+        layout.set_guides(guides);
+    }
+    open_layout(&mut harness);
+    for name in ["Grid", "Grid lines", "Veil", "Title bar settings..."] {
+        // (a slider's name labels its value too)
+        assert!(harness.query_all_by_label(name).next().is_some(), "{name}");
+    }
+    harness.get_by_label("\u{21ba}").click();
+    harness.run();
+    assert!((layout(&harness).guides().grid - plain.grid).abs() < f32::EPSILON);
+    assert!(
+        harness.query_by_label("\u{21ba}").is_none(),
+        "Hydra's own again"
+    );
+    assert!(harness.query_by_label("Lock").is_some(), "still open");
+}
+
 /// Locked, no window moves: a drag leaves each where it was, Arrange cannot
-/// be turned on, and the lock is kept with the layout.
+/// be turned on, and the lock is kept with the layout. (Lock and Arrange
+/// put on the bar.)
 #[test]
 fn a_locked_window_stays_where_it_is() {
     let mut harness = harness();
     harness.run();
+    bar_with(
+        &mut harness,
+        &[titlebar::Item::Lock, titlebar::Item::Arrange],
+    );
     harness.get_by_label("Lock").click();
     harness.run();
     assert!(layout(&harness).locked);

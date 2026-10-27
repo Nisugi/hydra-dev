@@ -11,7 +11,8 @@ use crate::StyledRun;
 
 use super::Stamp;
 
-/// Lines a stream keeps, newest last.
+/// Lines a stream keeps, newest last, unless its character's scrollback
+/// says ([`super::Scrollback`]).
 pub const MAX_STREAM: usize = 500;
 
 /// The streams read alongside the story, in the order a list shows them:
@@ -27,10 +28,30 @@ pub const STREAMS: [(&str, &str); 8] = [
     ("death", "Deaths"),
 ];
 
+/// The player's own streams among `own`, those a rule made: each trimmed,
+/// once, and not one of [`STREAMS`] nor `main`, the story, which is no
+/// stream to send lines to. What every front end offers beside the game's.
+pub fn own_streams<'a>(own: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut streams: Vec<String> = Vec::new();
+    for id in own {
+        let id = id.trim();
+        if !id.is_empty()
+            && id != "main"
+            && !STREAMS.iter().any(|(known, _)| *known == id)
+            && !streams.iter().any(|kept| kept == id)
+        {
+            streams.push(id.to_owned());
+        }
+    }
+    streams
+}
+
 /// Every stream heard, by id.
 #[derive(Debug, Default)]
 pub struct Streams {
     by_id: BTreeMap<String, Kept>,
+    /// The most lines each keeps; [`MAX_STREAM`] until set.
+    most: Option<usize>,
 }
 
 /// One stream's lines.
@@ -45,11 +66,23 @@ pub struct Kept {
 impl Streams {
     /// Keep `lines`, heard on stream `id`.
     pub fn hear(&mut self, id: &str, lines: impl IntoIterator<Item = Vec<StyledRun>>) {
+        let most = self.most.unwrap_or(MAX_STREAM);
         let kept = self.by_id.entry(id.to_owned()).or_default();
         for line in lines {
             kept.lines.push_back((Stamp::now(), line));
             kept.heard += 1;
-            while kept.lines.len() > MAX_STREAM {
+            while kept.lines.len() > most {
+                kept.lines.pop_front();
+            }
+        }
+    }
+
+    /// Keep `most` lines in each stream, from now: the oldest past it let
+    /// go at once.
+    pub fn keep(&mut self, most: usize) {
+        self.most = Some(most);
+        for kept in self.by_id.values_mut() {
+            while kept.lines.len() > most {
                 kept.lines.pop_front();
             }
         }
@@ -70,8 +103,39 @@ impl Streams {
         }
     }
 
+    /// The newest line of stream `id` that says `text`.
+    #[must_use]
+    pub fn last(&self, id: &str, text: &str) -> Option<&Vec<StyledRun>> {
+        let text = text.trim();
+        self.by_id
+            .get(id)?
+            .lines
+            .iter()
+            .rev()
+            .map(|(_, line)| line)
+            .find(|line| says(line, text))
+    }
+
+    /// The newest line of stream `id` that says `text`, taken out of it: a
+    /// line the stream rules moved to another stream.
+    pub fn take_last(&mut self, id: &str, text: &str) -> Option<Vec<StyledRun>> {
+        let text = text.trim();
+        let kept = self.by_id.get_mut(id)?;
+        let at = kept.lines.iter().rposition(|(_, line)| says(line, text))?;
+        kept.lines.remove(at).map(|(_, line)| line)
+    }
+
     /// Every stream heard, by id.
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         self.by_id.keys().map(String::as_str)
     }
+}
+
+/// Whether `line` says `text`, trimmed: its runs' text, trimmed.
+fn says(line: &[StyledRun], text: &str) -> bool {
+    line.iter()
+        .map(|run| run.text.as_str())
+        .collect::<String>()
+        .trim()
+        == text
 }

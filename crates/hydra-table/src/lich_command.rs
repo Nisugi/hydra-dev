@@ -44,7 +44,7 @@ const HELP: &[&str] = &[
     "lich                 whether this character's own Lich runs, and where Lich is",
     "lich on              start it, and start it whenever this character starts",
     "lich off             stop it, and leave it off",
-    "lich folder <folder> where your Lich is: the folder with lich.rbw in it, for every character",
+    "lich folder <folder>  where your Lich is: the folder with lich.rbw in it, for every character",
     "lich view lich       while it runs, show what Lich shows: its squelches hold, its scripts' words show",
     "lich view game       while it runs, show the game's own text, and Lich's own lines beside it",
     "With Lich on, a line you type goes to Lich, and one starting with Lich's command symbol (; \
@@ -184,8 +184,7 @@ impl Lichs {
         let said = match lower.first().map(String::as_str) {
             None => Ok(status(handle, seat)),
             Some("help") => {
-                let lines = HELP.iter().map(|&line| line.to_owned()).collect();
-                handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
+                handle.say(Notice::help_table(NoticeKind::Info, HELP).answering());
                 return;
             }
             Some("on") => keep_switch(seat, |switch| switch.on = true).map(|()| {
@@ -231,9 +230,15 @@ impl Lichs {
             });
         };
         let mut running = self.lock();
-        if running
+        // One still stopping, from a `.lich off` just before: the new one
+        // starts once it has ended, not beside it, and not never.
+        let stopping = running
             .get(&seat.character)
-            .is_some_and(|one| !one.task.is_finished())
+            .is_some_and(|one| one.stop.is_cancelled() && !one.task.is_finished());
+        if !stopping
+            && running
+                .get(&seat.character)
+                .is_some_and(|one| !one.task.is_finished())
         {
             // Started by the player's `.lich on` before the game let the
             // character in, it runs as Hydra would have started it.
@@ -260,9 +265,20 @@ impl Lichs {
             format!("Lich is starting, from {}.", launch.lich.display()),
         ));
         let stop = CancellationToken::new();
-        let relay = run(handle.lich_door(), launch, stop.clone());
+        let before = running
+            .remove(&seat.character)
+            .filter(|_| stopping)
+            .map(|one| one.task);
+        let (door, stopped) = (handle.lich_door(), stop.clone());
         let task = tokio::spawn(hydra_mem::task(hydra_mem::Part::Lich, async move {
-            let _ = relay.await;
+            if let Some(before) = before {
+                let _ = before.await;
+            }
+            // Made only now: the relay takes Lich's door as it is made, which
+            // the one stopping held until it ended.
+            if !stopped.is_cancelled() {
+                let _ = run(door, launch, stopped).await;
+            }
         }));
         running.insert(seat.character.clone(), Running { stop, task });
     }
@@ -395,6 +411,7 @@ fn launch(dir: &Path) -> Result<Launch, String> {
         lich,
         args: Vec::new(),
         env: Vec::new(),
+        stop_within: hydra_lich::STOP_DEADLINE,
     })
 }
 

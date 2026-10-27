@@ -130,3 +130,27 @@ fn nothing_is_no_item() {
             .is_some_and(|c| c.items.is_empty())
     );
 }
+
+/// Each change the game sends a container marks it changed then: a look in
+/// one marks it after the others it has not touched.
+#[test]
+fn a_container_is_marked_when_the_game_last_sent_it() {
+    let other = "<container id='9' title=\"Pouch\" target='#9'/>";
+    let state = fold(&format!("{STOW}\n{other}"));
+    let (stow, pouch) = (
+        state.inventory.container("stow").map(|c| c.changed),
+        state.inventory.container("9").map(|c| c.changed),
+    );
+    assert!(stow < pouch, "{stow:?} {pouch:?}");
+    assert_eq!(pouch, Some(state.inventory.changes()));
+
+    let looked = fold(&format!(
+        "{STOW}\n{other}\n<clearContainer id=\"stow\"/>\n\
+         <inv id='stow'> a <a exist=\"2\" noun=\"ring\">ring</a></inv>"
+    ));
+    let (stow, pouch) = (
+        looked.inventory.container("stow").map(|c| c.changed),
+        looked.inventory.container("9").map(|c| c.changed),
+    );
+    assert!(stow > pouch, "{stow:?} {pouch:?}");
+}

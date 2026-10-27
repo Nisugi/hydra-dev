@@ -140,7 +140,8 @@ fn an_export_writes_the_days_and_tags_asked_for_with_each_lines_day() {
         &root,
         "Nisugi",
         ("2026-09-26", "2026-09-27"),
-        &Streams::only(["main"]),
+        (&Streams::only(["main"]), None),
+        reader::Parts::default(),
         &out,
     )
     .expect("export");
@@ -156,6 +157,51 @@ fn an_export_writes_the_days_and_tags_asked_for_with_each_lines_day() {
     );
     // An export is not read back as a day of the log.
     assert_eq!(reader::days(&root, "Nisugi").expect("days").len(), 2);
+}
+
+/// An export writes the parts of each line asked for: without its time,
+/// without its tag, a command's sender alone or its tag without it.
+#[test]
+fn an_export_leaves_out_the_parts_of_a_line_not_asked_for() {
+    let root = temp_dir("export-parts");
+    file(
+        &root,
+        "2026-09-26",
+        &[("main", "a rock"), ("cmd/lich", "stand"), ("cmd", "look")],
+    )
+    .expect("write");
+    let out = reader::export_path(&root, "Nisugi", ("2026-09-26", "2026-09-26"));
+    let written = |parts: reader::Parts| {
+        reader::export(
+            &root,
+            "Nisugi",
+            ("2026-09-26", "2026-09-26"),
+            (&Streams::all(), None),
+            parts,
+            &out,
+        )
+        .expect("export");
+        fs::read_to_string(&out).expect("the file")
+    };
+    let parts = |time, tag, sender| reader::Parts { time, tag, sender };
+    assert_eq!(
+        written(parts(false, true, true)),
+        "[main] a rock\n[cmd/lich] stand\n[cmd] look\n"
+    );
+    assert_eq!(
+        written(parts(false, true, false)),
+        "[main] a rock\n[cmd] stand\n[cmd] look\n"
+    );
+    assert_eq!(
+        written(parts(false, false, true)),
+        "a rock\n[lich] stand\nlook\n"
+    );
+    assert_eq!(
+        written(parts(true, false, false)),
+        "2026-09-26 12:00:00.000 a rock\n2026-09-26 12:00:00.000 stand\n\
+         2026-09-26 12:00:00.000 look\n"
+    );
+    let _ = fs::remove_dir_all(&root);
 }
 
 /// One name on two games is two logs: each kept in its game's folder, and
@@ -276,7 +322,8 @@ fn exports_asked_at_once_each_finish() {
                             &root,
                             "Nisugi",
                             ("2026-09-01", "2026-09-09"),
-                            &Streams::all(),
+                            (&Streams::all(), None),
+                            reader::Parts::default(),
                             &out,
                         )
                     })

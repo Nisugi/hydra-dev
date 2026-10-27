@@ -166,6 +166,11 @@ async fn a_paired_page_plays_the_character_from_the_hub() {
     say(&mut socket, json!({"t": "attach", "id": 4})).await;
     let attached = next(&mut socket, "attached").await;
     assert_eq!(attached["name"], "Tester");
+    assert_eq!(
+        (&attached["story_lines"], &attached["stream_lines"]),
+        (&json!(1000), &json!(500)),
+        "the scrollback unless the General page says"
+    );
     assert_eq!(attached["streams"][1]["id"], "thoughts");
     assert_eq!(attached["streams"][1]["name"], "Thoughts");
     say(&mut socket, json!({"t": "send", "line": "look"})).await;
@@ -182,6 +187,41 @@ async fn a_paired_page_plays_the_character_from_the_hub() {
     assert_eq!(view["vitals"][0]["label"], "Health");
 }
 
+/// A layout request is kept for the character it names, whoever the page
+/// shows by then -- here none, from the hub -- in the layout every character
+/// shares while it has none of its own; and refused for one not on the
+/// table.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_layout_save_is_kept_for_the_character_it_names() {
+    let (_sessions, _game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    let envelope = r#"{"storage_version":1,"revision":5,"layout":{"version":1}}"#;
+    let save = |ask: u32, character: &str| json!({"t": "layout", "ask": ask, "method": "PUT", "body": envelope, "character": character});
+    say(&mut socket, save(1, "GS3:Tester")).await;
+    let kept = next(&mut socket, "layout").await;
+    assert_eq!(
+        (&kept["ask"], &kept["status"], &kept["shared"]),
+        (&json!(1), &json!(200), &json!(true))
+    );
+    let file = std::env::temp_dir()
+        .join(format!("hydra-web-socket-{port}"))
+        .join("layouts")
+        .join("web.json");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("kept"),
+        envelope,
+        "the shared one, though the page shows nobody"
+    );
+    say(&mut socket, save(2, "GS3:Nobody")).await;
+    let refused = next(&mut socket, "layout").await;
+    assert_eq!(
+        (&refused["ask"], &refused["status"]),
+        (&json!(2), &json!(409))
+    );
+}
+
 /// The hub's requests go to what answers the window's, and its answer is
 /// said to the page.
 #[tokio::test(flavor = "multi_thread")]
@@ -192,7 +232,7 @@ async fn a_launch_is_asked_as_the_hub_asks_it() {
     next(&mut socket, "welcome").await;
     say(&mut socket, json!({"t": "launch", "name": "Other"})).await;
     let said = next(&mut socket, "said").await;
-    assert_eq!(said["text"], "Asked: Add(\"Other\")");
+    assert_eq!(said["text"], "Asked: AddHeadless(\"Other\")");
     say(&mut socket, json!({"t": "launch_team", "name": "Hunt"})).await;
     let said = next(&mut socket, "said").await;
     assert_eq!(said["text"], "Asked: LaunchTeam(\"Hunt\")");
@@ -421,7 +461,7 @@ async fn a_phones_highlights_merge_into_the_computers() {
     assert_eq!(done["done"], true, "{done}");
     assert_eq!(
         done["text"],
-        "1 highlight added, 0 replaced; none taken away."
+        "1 trigger added, 0 replaced; none taken away."
     );
     let text = next(&mut socket, "highlights_text").await;
     assert!(
@@ -518,4 +558,80 @@ async fn an_inventory_act_sends_what_the_panel_sends() {
     .await
     .expect("the act sent");
     assert_eq!(game.lines(), ["_drag #800 RIGHT"]);
+}
+
+/// A page that stops reading cannot hold its connection: a write it does
+/// not take ends the connection in time, so the server never waits on it
+/// for ever, its silence and the web page's switch unheard.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_stops_reading_is_let_go() {
+    use tokio_tungstenite::WebSocketStream;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+    let (near, far) = tokio::io::duplex(64);
+    let data = std::env::temp_dir().join(format!("hydra-web-stalled-{}", std::process::id()));
+    let server = hydra_web::Server {
+        sessions: Sessions::new(Wake::default()),
+        pairing: PAIRING.into(),
+        data: data.as_path().into(),
+    };
+    let (_wanted, watched) = tokio::sync::watch::channel(Some(1));
+    let answering = tokio::spawn(async move {
+        let socket = WebSocketStream::from_raw_socket(far, Role::Server, None).await;
+        hydra_web::client::run(socket, server, (watched, 1), false).await;
+    });
+    let mut page = WebSocketStream::from_raw_socket(near, Role::Client, None).await;
+    page.send(Message::text(
+        json!({"t": "hello", "pairing": PAIRING}).to_string(),
+    ))
+    .await
+    .expect("said");
+    // From here the page reads nothing: Hydra's answers fill the pipe.
+    tokio::time::timeout(Duration::from_mins(1), answering)
+        .await
+        .expect("let go in time")
+        .expect("ran");
+    drop(page);
+}
+
+/// The page's trainer lists the goal profiles kept beside the character's
+/// layout, and a profile deleted from it is gone from the file and the
+/// list, the others kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_deleted_on_the_page_is_gone_from_the_file() {
+    use hydra_board::trainer::GoalProfiles;
+    let (sessions, _game, port) = served().await;
+    let layouts = std::env::temp_dir()
+        .join(format!("hydra-web-socket-{port}"))
+        .join("layouts");
+    let instance = sessions.glance(std::time::Instant::now()).seats[0]
+        .instance
+        .clone();
+    let goals = std::collections::BTreeMap::from([(0, 3)]);
+    for name in ["normal", "spare"] {
+        GoalProfiles::change(
+            &layouts,
+            instance.as_deref(),
+            "Tester",
+            (name, Some(goals.clone())),
+        );
+    }
+    hydra_board::store::flush();
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(&mut socket, json!({"t": "attach", "id": 4})).await;
+    next(&mut socket, "attached").await;
+    say(&mut socket, json!({"t": "trainer", "open": true})).await;
+    let shown = next(&mut socket, "trainer").await;
+    assert_eq!(shown["profiles"], json!(["normal", "spare"]));
+    say(
+        &mut socket,
+        json!({"t": "trainer_profile", "act": "delete", "name": "spare"}),
+    )
+    .await;
+    let shown = next(&mut socket, "trainer").await;
+    assert_eq!(shown["profiles"], json!(["normal"]));
+    hydra_board::store::flush();
+    let kept = GoalProfiles::load(&layouts, instance.as_deref(), "Tester");
+    assert_eq!(kept.names(), ["normal"]);
 }

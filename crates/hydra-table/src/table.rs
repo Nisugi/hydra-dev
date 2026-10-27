@@ -39,8 +39,49 @@ struct Started {
 /// keeps them, and it is shown as the team's mode says.
 #[derive(Clone, Debug)]
 pub struct Joined {
+    /// The team's name.
     pub name: String,
+    /// How the team's characters are shown.
     pub mode: TeamMode,
+}
+
+/// A character playing as Hydra restarts, to start again in the next
+/// process: by the name the roster finds it by, `GAME:Name`, and the team
+/// it was started with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resume {
+    /// The character, as `GAME:Name`.
+    pub character: String,
+    /// The team it was started with, by name.
+    pub team: Option<String>,
+}
+
+impl Resume {
+    /// As the next process is told it: `GAME:Name`, and `=` and the team
+    /// after it when it has one. A character's name has no `=`, so the
+    /// first is where the team begins.
+    #[must_use]
+    pub fn arg(&self) -> String {
+        match &self.team {
+            Some(team) => format!("{}={team}", self.character),
+            None => self.character.clone(),
+        }
+    }
+
+    /// `arg` read back.
+    #[must_use]
+    pub fn read(arg: &str) -> Self {
+        match arg.split_once('=') {
+            Some((character, team)) => Self {
+                character: character.to_owned(),
+                team: Some(team.to_owned()),
+            },
+            None => Self {
+                character: arg.to_owned(),
+                team: None,
+            },
+        }
+    }
 }
 
 /// Every character this process runs, and the windows that show them.
@@ -59,21 +100,66 @@ pub struct Table {
     closing: AtomicBool,
     /// Each character's own Lich, while one runs.
     lichs: crate::lich_command::Lichs,
+    /// Restarting, once asked: the characters to start again in the next
+    /// process.
+    restart: Mutex<Option<Vec<Resume>>>,
 }
 
 impl Table {
-    /// A table over `sessions`, running on `runtime`.
+    /// A table over `sessions`, running on `runtime`, its characters'
+    /// sessions too.
     #[must_use]
     pub fn new(sessions: Sessions, runtime: tokio::runtime::Handle) -> Arc<Self> {
+        Self::with_host(sessions, runtime, Host::new())
+    }
+
+    /// A table over `sessions`, running on `runtime`, its characters'
+    /// sessions on `game`, a runtime of their own: their game text is read
+    /// on its threads alone, so its patterns keep a copy of their caches for
+    /// each of those threads and no others (`hydra_host`).
+    #[must_use]
+    pub fn with_game_runtime(
+        sessions: Sessions,
+        runtime: tokio::runtime::Handle,
+        game: tokio::runtime::Handle,
+    ) -> Arc<Self> {
+        Self::with_host(sessions, runtime, Host::on(game))
+    }
+
+    fn with_host(sessions: Sessions, runtime: tokio::runtime::Handle, host: Host) -> Arc<Self> {
+        let dir = account::data_dir();
+        // The stream rules before any character starts: a window reads
+        // their file again as it changes.
+        if let Some(why) = hydra_board::stream_rules::load(&dir, &sessions.stream_rules()) {
+            eprintln!("{why}");
+        }
+        // The highlights too, so a Hydra without a window has them; and a
+        // trigger that moves its line, from an older file or an import, is
+        // made a stream rule here, whatever front end is on.
+        if let Some(why) = hydra_board::highlights::load(&dir, &sessions.highlights()) {
+            eprintln!("{why}");
+        }
+        // The lookout's trigger, once, so its stream sounds from the first.
+        if let Some(said) = hydra_board::lookout::add_trigger(&dir, &sessions.highlights()) {
+            eprintln!("[hydra] {said}");
+        }
+        if let Some(said) = hydra_board::stream_rules::fold_redirects(
+            &dir,
+            &sessions.highlights(),
+            &sessions.stream_rules(),
+        ) {
+            eprintln!("{said}");
+        }
         Arc::new(Self {
-            host: tokio::sync::Mutex::new(Host::new()),
+            host: tokio::sync::Mutex::new(host),
             sessions,
             runtime,
-            dir: account::data_dir(),
+            dir,
             started: Mutex::default(),
             crit: OnceLock::new(),
             closing: AtomicBool::new(false),
             lichs: crate::lich_command::Lichs::default(),
+            restart: Mutex::default(),
         })
     }
 
@@ -119,6 +205,19 @@ impl Table {
         keep: bool,
         team: Option<Joined>,
     ) -> Result<SessionId, String> {
+        self.start_seated(login, password, keep, team, true).await
+    }
+
+    /// [`Table::start`], its play window kept only when `windowed`: a
+    /// character started for the web page has none until its card opens one.
+    async fn start_seated(
+        self: &Arc<Self>,
+        login: Login,
+        password: String,
+        keep: bool,
+        team: Option<Joined>,
+        windowed: bool,
+    ) -> Result<SessionId, String> {
         let character = login.character.clone();
         if self.closing.load(Ordering::SeqCst) {
             return Err(format!("{character} not started: Hydra is shutting down."));
@@ -132,6 +231,11 @@ impl Table {
         // refused before its log is opened or its Lich started, and no other
         // start can take the account between the two.
         let mut host = self.host.lock().await;
+        // Checked again with the lock held: a shutdown that took every
+        // session meanwhile would otherwise be followed by this one.
+        if self.closing.load(Ordering::SeqCst) {
+            return Err(format!("{character} not started: Hydra is shutting down."));
+        }
         host.may_add(&login.account)
             .map_err(|e| format!("{character} not started: {e}"))?;
         let crit = self
@@ -139,10 +243,21 @@ impl Table {
             .get_or_init(|| hydra_mem::part(hydra_mem::Part::Combat, crate::session::crit_tables))
             .clone();
         let session = hydra_mem::part(hydra_mem::Part::Session, || {
-            crate::session::supervised_with(&login, password.clone(), crit)
+            crate::session::supervised_with(
+                &login,
+                password.clone(),
+                crit,
+                &self.sessions.stream_rules(),
+            )
         })?;
         let handle = session.handle();
-        crate::commands::install(&handle, &login, self.running(), &self.lichs);
+        crate::commands::install(
+            &handle,
+            &login,
+            self.running(),
+            &self.lichs,
+            self.sessions.stream_rules(),
+        );
         give_typing(&handle, &login.game_code, &character);
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
@@ -181,8 +296,12 @@ impl Table {
             seat.in_team(team.name.clone());
         }
         // Looked at before it is seated, which a terminal waiting for it
-        // sees at once.
-        let placed = placed(&self.sessions, &self.dir, &login, team.as_ref());
+        // sees at once. Started with no window, it is shown nowhere.
+        let placed = if windowed {
+            placed(&self.sessions, &self.dir, &login, team.as_ref())
+        } else {
+            (TeamMode::Headless, false)
+        };
         seat_as(&self.sessions, seat, placed, || {
             hydra_board::web_page_port(&self.dir)
         });
@@ -242,7 +361,8 @@ impl Table {
     /// The hub asked for something; say what came of it.
     pub async fn answer(self: &Arc<Self>, request: HubRequest) -> String {
         let said = match request {
-            HubRequest::Add(name) => self.add(&name).await,
+            HubRequest::Add(name) => self.add(&name, true).await,
+            HubRequest::AddHeadless(name) => self.add(&name, false).await,
             HubRequest::Login(login) => {
                 let typed = Login {
                     character: login.character.trim().to_owned(),
@@ -298,6 +418,21 @@ impl Table {
                 self.sessions.close();
                 return "Hydra is shutting down: every character is quitting.".to_owned();
             }
+            HubRequest::Restart { again } => {
+                let resume = if again {
+                    self.to_resume().await
+                } else {
+                    Vec::new()
+                };
+                eprintln!(
+                    "[hydra] restarting from the hub, {} character(s) to start again",
+                    resume.len()
+                );
+                *self.restart.lock().unwrap_or_else(PoisonError::into_inner) = Some(resume);
+                self.closing.store(true, Ordering::SeqCst);
+                self.sessions.close();
+                return "Hydra is restarting: every character is quitting.".to_owned();
+            }
         };
         self.offer().await;
         said
@@ -335,8 +470,11 @@ impl Table {
     /// Start the roster character `name` means, with its kept password,
     /// shown as its settings say: shown in its play window, that window
     /// opens, the hub left hidden if the windows were closed. One already
-    /// playing is shown again instead.
-    async fn add(self: &Arc<Self>, name: &str) -> String {
+    /// playing is shown again instead. Without `windowed` (a start from the
+    /// phone, where nobody is at the computer) it is started shown nowhere,
+    /// and one already playing is left as it is; its card opens a window
+    /// all the same.
+    async fn add(self: &Arc<Self>, name: &str, windowed: bool) -> String {
         let entry = match roster::find(&self.dir, name) {
             Ok(Some(entry)) => entry,
             Ok(None) => return format!("{name} is not on the roster."),
@@ -349,6 +487,9 @@ impl Table {
         };
         let shown = shown_as(&self.sessions, &self.dir, &login, None);
         if let Some(seat) = self.seated(&login.game_code, &login.character) {
+            if !windowed {
+                return format!("{} is playing.", login.character);
+            }
             let (shown, here) = placed(&self.sessions, &self.dir, &login, None);
             self.show(&seat, shown, here);
             return format!("Showing {}.", login.character);
@@ -360,9 +501,12 @@ impl Table {
             );
         };
         let character = login.character.clone();
-        match self.start(login, password, false, None).await {
+        match self
+            .start_seated(login, password, false, None, windowed)
+            .await
+        {
             Ok(id) => {
-                if shown == TeamMode::Gui {
+                if windowed && shown == TeamMode::Gui {
                     self.sessions.open_windows(Open::Seat(id.0));
                 }
                 format!("Starting {character}.")
@@ -516,13 +660,15 @@ impl Table {
         let hosted = self.host.lock().await.take(id)?;
         self.sessions.detach(id.0);
         let character = hosted.who.character.clone();
-        self.lichs
-            .close(&format!("{}:{character}", hosted.who.game))
-            .await;
+        let game = hosted.who.game.clone();
+        // The session quits first, through its Lich when one runs, so Lich
+        // stops its scripts and saves before the game closes; then its Lich
+        // is let go.
         match hosted.stop().await.map(|end| end.stopped_because) {
             Some(because) => eprintln!("[{character}] stopped: {because:?}"),
             None => eprintln!("[{character}] stopped"),
         }
+        self.lichs.close(&format!("{game}:{character}")).await;
         self.started
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -604,6 +750,86 @@ impl Table {
             }));
     }
 
+    /// The characters playing now, each with the team it was started with.
+    async fn to_resume(&self) -> Vec<Resume> {
+        let running: Vec<SessionId> = self
+            .host
+            .lock()
+            .await
+            .sessions()
+            .filter(|(_, hosted)| hosted.is_running())
+            .map(|(id, _)| id)
+            .collect();
+        let started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
+        running
+            .iter()
+            .filter_map(|id| started.get(id))
+            .map(|started| Resume {
+                character: format!("{}:{}", started.login.game_code, started.login.character),
+                team: started.team.as_ref().map(|team| team.name.clone()),
+            })
+            .collect()
+    }
+
+    /// The characters to start again in the next process, when Hydra was
+    /// asked to restart; `None` when it was not. Taken once every character
+    /// has quit.
+    #[must_use]
+    pub fn restarting(&self) -> Option<Vec<Resume>> {
+        self.restart
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Start again each character a restart named, with its kept password
+    /// and the team it was started with, as the team is kept now. One with
+    /// no password kept, or no longer on the roster, is said and left: the
+    /// hub offers it.
+    pub async fn resume(self: &Arc<Self>, again: Vec<Resume>) {
+        for resume in again {
+            let entry = match roster::find(&self.dir, &resume.character) {
+                Ok(Some(entry)) => entry,
+                Ok(None) => {
+                    eprintln!(
+                        "[hydra] {} is no longer on the roster: not started again",
+                        resume.character
+                    );
+                    continue;
+                }
+                Err(why) => {
+                    eprintln!("[hydra] {} not started again: {why}", resume.character);
+                    continue;
+                }
+            };
+            let Some(password) = account::kept(&entry.account) else {
+                eprintln!(
+                    "[hydra] no password is kept for {}: {} not started again",
+                    entry.account, entry.character
+                );
+                continue;
+            };
+            let joined = resume
+                .team
+                .and_then(|name| match teams::find(&self.dir, &name) {
+                    Ok(Some(team)) => Some(Joined {
+                        name: team.name,
+                        mode: team.mode,
+                    }),
+                    _ => None,
+                });
+            let login = Login {
+                character: entry.character,
+                account: entry.account,
+                game_code: entry.game_code,
+            };
+            let character = login.character.clone();
+            if let Err(why) = self.start(login, password, false, joined).await {
+                eprintln!("[hydra] {character} not started again: {why}");
+            }
+        }
+    }
+
     /// Quit every character, in order.
     pub async fn stop_everything(&self) {
         self.closing.store(true, Ordering::SeqCst);
@@ -622,6 +848,8 @@ impl Table {
             }
         }
         self.lichs.shutdown().await;
+        // What the recorders handed the ledger as their sessions ended.
+        crate::ledger::flush().await;
     }
 }
 
@@ -792,6 +1020,7 @@ fn remember(dir: &std::path::Path, saved: &Saved) -> String {
 /// by its caster (`hydra_cast`), each from the data folder.
 pub fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name: &str) {
     let dir = crate::account::data_dir();
+    crate::sync::start(handle, dir.clone());
     if let Some(aliases) =
         hydra_session::alias::Aliases::for_character(dir.clone(), game_code, name)
     {
@@ -800,6 +1029,16 @@ pub fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name:
     if let Some(instance) = hydra_net::instance(game_code) {
         let taker = hydra_cast::start(handle, dir, (instance.to_owned(), name.to_owned()));
         let _ = handle.set_taker(taker);
+        if let Some((ledger, writer)) = crate::ledger::open() {
+            hydra_exp::start(
+                handle,
+                ledger,
+                writer.clone(),
+                &hydra_ledger::Who::new(instance, name),
+            );
+            hydra_rewards::start(handle, writer, &hydra_ledger::Who::new(instance, name));
+        }
+        crate::cstats_command::start_recording(handle, hydra_ledger::Who::new(instance, name));
     }
 }
 
@@ -811,6 +1050,25 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hydra-table-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    /// A character to start again is told the next process as one argument
+    /// and read back as it was, its team's name whole, spaces and `=` in
+    /// it included.
+    #[test]
+    fn a_character_to_start_again_is_read_back_as_told() {
+        for resume in [
+            Resume {
+                character: "GS3:Nisugi".to_owned(),
+                team: None,
+            },
+            Resume {
+                character: "GS3:Nisugi".to_owned(),
+                team: Some("Hunt at night = fun".to_owned()),
+            },
+        ] {
+            assert_eq!(Resume::read(&resume.arg()), resume);
+        }
     }
 
     fn saved(favourite: bool) -> Saved {

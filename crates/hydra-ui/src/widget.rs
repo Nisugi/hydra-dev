@@ -22,6 +22,9 @@ use crate::theme::Token;
 /// One line of text, or a bar: what a one-line widget asks for, in points.
 pub const LINE: f32 = 20.0;
 
+/// What a custom indicator is called until the player names it.
+pub const UNNAMED_INDICATOR: &str = "Custom indicator";
+
 /// One kind of widget: what it shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,6 +40,9 @@ pub enum Widget {
     Stamina,
     /// Spirit, as a bar.
     Spirit,
+    /// The vitals stacked: a spirit orb with health, mana and stamina rings
+    /// round it.
+    Vitals,
     /// What the right hand holds.
     RightHand,
     /// What the left hand holds.
@@ -107,7 +113,8 @@ pub enum Widget {
     Objectives,
     /// One status indicator: stunned, hidden, poisoned, ...
     Indicator(Indicator),
-    /// The custom statuses the triggers lit, each with its time left.
+    /// The custom statuses the triggers lit, each with its time left
+    ///.
     Statuses,
     /// One of the game's lists of effects.
     Effects(Category),
@@ -140,6 +147,8 @@ pub enum Widget {
     Pulse,
     /// The world events under way.
     WorldEvents,
+    /// The Ebon Gate merchants at work.
+    EbonGateMerchants,
     /// One of the game's own dialogs, by its id: the Betrayer panel, the
     /// combat panel, one an event adds; offered once the game has sent it.
     Dialog(String),
@@ -147,6 +156,8 @@ pub enum Widget {
     Minimap,
     /// The places `.go2 save` keeps, to go to by a click.
     Travel,
+    /// The player's notes, read and edited in place.
+    Notes,
     /// The quick bar: the game's three bars and the player's own pages, one
     /// at a time.
     Quick,
@@ -158,18 +169,25 @@ pub enum Widget {
     /// The Timers panel: the effect lists merged, or only the tracked
     /// effects among them.
     Timers,
+    /// One effect chip: a mark and a few words over the effects it
+    /// gathers, with a popup listing them.
+    Chip,
     /// Everything the model holds for the character, as it prints itself:
     /// for troubleshooting.
     GameState,
     /// Lag: how long the game takes to answer what is typed, the network's
     /// time and its own.
     Lag,
-    /// A part of a hub card that is the hub's own: offered by the cards'
-    /// editor alone, never on a play window's list.
+    /// A part of a hub card that is the hub's own (`crate::card`): offered
+    /// by the cards' editor alone, never on a play window's list.
     Card(CardPart),
     /// One value of the game state, by its path through the state's print
-    /// ([`crate::printed`]): offered by the cards' editor.
+    ///: offered by the cards' editor.
     Field(Vec<String>),
+    /// An indicator the player makes, lit by a rule of their own
+    ///: its name, rule and look kept in the
+    /// layout by its id, so any number may be placed.
+    CustomIndicator,
 }
 
 /// A part of a hub card that is the hub's own, drawn by the hub from the
@@ -179,6 +197,11 @@ pub enum Widget {
 pub enum CardPart {
     /// Its name, and how it is connected.
     Name,
+    /// Its name alone.
+    Character,
+    /// How it is connected alone: connecting, logging in, connected,
+    /// reconnecting, or closed.
+    Connection,
     /// Where it is and who with: round time, the room, the group; once it
     /// has closed, why.
     Whereabouts,
@@ -188,61 +211,100 @@ pub enum CardPart {
 
 impl CardPart {
     /// Every part, in the editor's order.
-    pub const ALL: [CardPart; 3] = [CardPart::Name, CardPart::Whereabouts, CardPart::Buttons];
+    pub const ALL: [CardPart; 5] = [
+        CardPart::Name,
+        CardPart::Character,
+        CardPart::Connection,
+        CardPart::Whereabouts,
+        CardPart::Buttons,
+    ];
 }
 
-/// A category of the Add-a-widget list, in the list's order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// A widget's category: its heading in the Add-a-widget list, and its
+/// shelf in Settings' list of widgets, in the order both show them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
-    /// The story and the streams read alongside it.
+    /// The story and the streams read beside it, Hydra's own among them.
     Streams,
+    /// The bars that fill: the vitals, the mind, the stance, the burden.
+    ProgressBars,
+    /// The clocks that run down: round time, cast time, stun, the pulse.
+    Countdowns,
     /// Spells and effects on the character, by kind.
     Effects,
-    /// Whole windows: the game's listing streams, containers, the compass,
-    /// the minimap, the quick bar, the room (and, folded under it, its parts).
-    Panels,
-    /// Vitals, hands, clocks, the injuries: the character at a glance.
-    Character,
-    /// The rest of what the game says about the character and its world.
-    Info,
-    /// What Hydra adds: its messages, the hunt, the game state.
-    Hydra,
     /// The status indicators, one a widget.
     Indicators,
-    /// Any other window the game sends: a stream or dialog not named above.
-    Other,
+    /// What is held and readied: the hands, the spell, the aim.
+    Hands,
+    /// The room, whole or by its parts, and who is fighting in it.
+    Room,
+    /// Where the character is: the compass, the minimap, travel.
+    Map,
+    /// What the game says of the character: experience, its level, its
+    /// injuries.
+    Character,
+    /// The windows the game sends: its listings and its dialogs.
+    GamePanels,
+    /// What the player works with: bars of buttons, the command line,
+    /// containers, the spellbook, notes.
+    Tools,
+    /// What Hydra adds about itself: the game state, the lag.
+    Hydra,
     /// The hub card's own parts: the cards' editor's list alone.
     Card,
 }
 
 impl Group {
-    /// Every category, in the order the list shows them.
-    pub const ALL: [Group; 8] = [
+    /// Every category, in the order the lists show them.
+    pub const ALL: [Group; 12] = [
         Group::Streams,
+        Group::ProgressBars,
+        Group::Countdowns,
         Group::Effects,
-        Group::Panels,
-        Group::Character,
-        Group::Info,
-        Group::Hydra,
         Group::Indicators,
-        Group::Other,
+        Group::Hands,
+        Group::Room,
+        Group::Map,
+        Group::Character,
+        Group::GamePanels,
+        Group::Tools,
+        Group::Hydra,
     ];
 
-    /// Its heading in the list.
+    /// Its heading in the lists.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Group::Streams => "Streams",
+            Group::ProgressBars => "Progress bars",
+            Group::Countdowns => "Countdowns",
             Group::Effects => "Effects",
-            Group::Panels => "Panels",
-            Group::Character => "Character",
-            Group::Info => "Info",
-            Group::Hydra => "Hydra",
             Group::Indicators => "Indicators",
-            Group::Other => "Other game windows",
+            Group::Hands => "Hands",
+            Group::Room => "Room",
+            Group::Map => "Map",
+            Group::Character => "Character",
+            Group::GamePanels => "Game panels",
+            Group::Tools => "Tools",
+            Group::Hydra => "Hydra",
             Group::Card => "The card's own",
         }
     }
+}
+
+/// Which kinds are alike for a stack's sake (`Widget::kin`): text with
+/// text, lists and panels with each other, bars and clocks with each other,
+/// indicators together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kin {
+    /// Read: the story, the streams, Hydra's own messages.
+    Text,
+    /// The status indicators.
+    Indicators,
+    /// Seen at a glance: bars, clocks, hands, the doll.
+    Glance,
+    /// Lists and panels.
+    Panels,
 }
 
 impl Widget {
@@ -255,7 +317,7 @@ impl Widget {
         let mut every = vec![Widget::Story];
         every.extend(STREAMS.iter().map(|(id, _)| stream(id)));
         every.extend(Category::ALL.map(Widget::Effects));
-        every.extend([Widget::Missing, Widget::Timers]);
+        every.extend([Widget::Missing, Widget::Timers, Widget::Chip]);
         every.extend(PANEL_STREAMS.iter().map(|(id, _)| stream(id)));
         every.extend([
             Widget::Containers,
@@ -275,11 +337,13 @@ impl Widget {
             Widget::Exits,
             Widget::Minimap,
             Widget::Travel,
+            Widget::Notes,
             // Character
             Widget::Health,
             Widget::Mana,
             Widget::Stamina,
             Widget::Spirit,
+            Widget::Vitals,
             Widget::Stance,
             Widget::Encumbrance,
             Widget::BloodPoints,
@@ -298,6 +362,7 @@ impl Widget {
             Widget::Resources,
             Widget::Objectives,
             Widget::WorldEvents,
+            Widget::EbonGateMerchants,
             dialog("BetrayerPanel"),
             dialog("befriend"),
             Widget::Society,
@@ -317,17 +382,28 @@ impl Widget {
             Widget::GameState,
         ]);
         every.extend(Indicator::ALL.map(Widget::Indicator));
-        every.push(Widget::Statuses);
+        every.extend([Widget::Statuses, Widget::CustomIndicator]);
         every
     }
 
     /// One of the effect widgets, which show the tracked effects.
     #[must_use]
     pub fn is_effects(&self) -> bool {
+        matches!(
+            self,
+            Widget::Effects(_) | Widget::Missing | Widget::Timers | Widget::Chip
+        )
+    }
+
+    /// An effects window: one of the lists, Missing or the Timers panel,
+    /// each following what every effects window does where its own page
+    /// leaves it unset.
+    #[must_use]
+    pub fn is_effects_window(&self) -> bool {
         matches!(self, Widget::Effects(_) | Widget::Missing | Widget::Timers)
     }
 
-    /// One of the room's parts, which the list folds under the Room.
+    /// One of the room's parts, listed with the Room.
     #[must_use]
     pub fn is_room_part(&self) -> bool {
         matches!(
@@ -383,6 +459,7 @@ impl Widget {
             Widget::Mana => "Mana",
             Widget::Stamina => "Stamina",
             Widget::Spirit => "Spirit",
+            Widget::Vitals => "Vitals stack",
             Widget::RightHand => "Right hand",
             Widget::LeftHand => "Left hand",
             Widget::Roundtime => "Round time",
@@ -404,10 +481,12 @@ impl Widget {
             Widget::Hunt => "Hunt",
             Widget::Minimap => "Minimap",
             Widget::Travel => "Travel",
+            Widget::Notes => "Notes",
             Widget::Quick => "Quick",
             Widget::Hotbar => "Hotbar",
             Widget::Missing => "Missing",
             Widget::Timers => "Custom timers",
+            Widget::Chip => "Chip",
             Widget::GameState => "Game state",
             Widget::Lag => "Lag",
             Widget::Stance => "Stance",
@@ -434,82 +513,88 @@ impl Widget {
             Widget::Bestiary => "Bestiary",
             Widget::Pulse => "Pulse timer",
             Widget::WorldEvents => "World events",
+            Widget::EbonGateMerchants => "Ebon Gate merchants",
             Widget::Indicator(indicator) => indicator.name(),
             Widget::Statuses => "Custom statuses",
+            Widget::CustomIndicator => UNNAMED_INDICATOR,
             Widget::Effects(category) => category.name(),
             Widget::Stream(id) => return stream_name(id),
             Widget::Dialog(id) => return dialog_name(id),
             Widget::Card(CardPart::Name) => "Name and connection",
+            Widget::Card(CardPart::Character) => "Name",
+            Widget::Card(CardPart::Connection) => "Connection",
             Widget::Card(CardPart::Whereabouts) => "Room and group",
             Widget::Card(CardPart::Buttons) => "Buttons",
             Widget::Field(path) => return Cow::Owned(field_name(path)),
         })
     }
 
-    /// Its category in the Add-a-widget list.
+    /// Its category: in the Add-a-widget list, and in Settings' list of
+    /// widgets.
     #[must_use]
     pub fn group(&self) -> Group {
         match self {
-            Widget::Story => Group::Streams,
-            Widget::Stream(id) if STREAMS.iter().any(|(known, _)| known == id) => Group::Streams,
+            // A stream is read, the story's kin, but for the game's listings.
             Widget::Stream(id) if PANEL_STREAMS.iter().any(|(known, _)| known == id) => {
-                Group::Panels
+                Group::GamePanels
             }
-            Widget::Effects(_) | Widget::Missing | Widget::Timers => Group::Effects,
-            Widget::Dialog(id) if INFO_DIALOGS.contains(&id.as_str()) => Group::Info,
-            Widget::Stream(_) | Widget::Dialog(_) => Group::Other,
-            Widget::Containers
-            | Widget::Inventory
-            | Widget::Bestiary
-            | Widget::Trainer
-            | Widget::Compass
-            | Widget::Minimap
-            | Widget::Travel
-            | Widget::Quick
-            | Widget::Hotbar
-            | Widget::Room
+            Widget::Story | Widget::Hydra | Widget::Hunt | Widget::Stream(_) => Group::Streams,
+            Widget::Dialog(_) => Group::GamePanels,
+            Widget::Health
+            | Widget::Mana
+            | Widget::Stamina
+            | Widget::Spirit
+            | Widget::Vitals
+            | Widget::BloodPoints
+            | Widget::FieldExperience
+            | Widget::Mind
+            | Widget::NextLevel
+            | Widget::Encumbrance
+            | Widget::Stance => Group::ProgressBars,
+            Widget::Roundtime | Widget::CastTime | Widget::Stun | Widget::Pulse => {
+                Group::Countdowns
+            }
+            Widget::Effects(_) | Widget::Missing | Widget::Timers | Widget::Chip => Group::Effects,
+            Widget::Indicator(_) | Widget::Statuses | Widget::CustomIndicator => Group::Indicators,
+            Widget::RightHand
+            | Widget::LeftHand
+            | Widget::Prepared
+            | Widget::Reserve
+            | Widget::Aim => Group::Hands,
+            kind if kind.is_room_part() => Group::Room,
+            // (the room's parts, listed with the Room above; named here so
+            // every kind is)
+            Widget::Room
+            | Widget::Combat
             | Widget::RoomTitle
             | Widget::RoomDescription
             | Widget::Creatures
             | Widget::Npcs
             | Widget::Objects
             | Widget::Players
-            | Widget::Exits
-            | Widget::Spellbook => Group::Panels,
-            Widget::Health
-            | Widget::Mana
-            | Widget::Stamina
-            | Widget::Spirit
-            | Widget::Stance
-            | Widget::Encumbrance
-            | Widget::BloodPoints
-            | Widget::FieldExperience
-            | Widget::RightHand
-            | Widget::LeftHand
-            | Widget::Prepared
-            | Widget::Reserve
-            | Widget::Aim
-            | Widget::Roundtime
-            | Widget::CastTime
-            | Widget::Stun
-            | Widget::Pulse
-            | Widget::Injuries => Group::Character,
-            Widget::Resources
-            | Widget::Objectives
-            | Widget::WorldEvents
-            | Widget::Society
-            | Widget::EncumbranceDetail
-            | Widget::Mind
-            | Widget::NextLevel
+            | Widget::Exits => Group::Room,
+            Widget::Compass | Widget::Minimap | Widget::Travel => Group::Map,
+            Widget::Injuries
+            | Widget::ExperienceTotals
             | Widget::Level
             | Widget::TrainingPoints
             | Widget::ConvertedTrainingPoints
-            | Widget::ExperienceTotals
-            | Widget::Combat => Group::Info,
-            Widget::Hydra | Widget::Hunt | Widget::GameState | Widget::Lag | Widget::Input => {
-                Group::Hydra
+            | Widget::EncumbranceDetail
+            | Widget::Society
+            | Widget::Resources => Group::Character,
+            Widget::Objectives | Widget::WorldEvents | Widget::EbonGateMerchants => {
+                Group::GamePanels
             }
-            Widget::Indicator(_) | Widget::Statuses => Group::Indicators,
+            Widget::Hotbar
+            | Widget::Quick
+            | Widget::Input
+            | Widget::Containers
+            | Widget::Inventory
+            | Widget::Spellbook
+            | Widget::Trainer
+            | Widget::Notes
+            | Widget::Bestiary => Group::Tools,
+            Widget::GameState | Widget::Lag => Group::Hydra,
             Widget::Card(_) | Widget::Field(_) => Group::Card,
         }
     }
@@ -518,22 +603,22 @@ impl Widget {
     /// Hydra's own messages, which are read; nothing else stacks.
     #[must_use]
     pub fn stacks(&self) -> bool {
-        self.tab_group() == Group::Streams
+        self.kin() == Kin::Text
     }
 
-    /// Which kinds are alike for a stack's sake: text with text, lists and
-    /// panels with each other, bars and clocks with each other, indicators
-    /// together. Only the streams stack ([`Self::stacks`]). Coarser than the
-    /// list's categories, and unchanged by their reorder.
+    /// Which kinds are alike for a stack's sake. Only the read ones stack
+    /// ([`Self::stacks`]). Coarser than the categories, and unchanged by
+    /// them.
     #[must_use]
-    pub fn tab_group(&self) -> Group {
+    pub fn kin(&self) -> Kin {
         match self {
-            Widget::Story | Widget::Stream(_) | Widget::Hydra | Widget::Hunt => Group::Streams,
-            Widget::Indicator(_) | Widget::Statuses => Group::Indicators,
+            Widget::Story | Widget::Stream(_) | Widget::Hydra | Widget::Hunt => Kin::Text,
+            Widget::Indicator(_) | Widget::Statuses | Widget::CustomIndicator => Kin::Indicators,
             Widget::Health
             | Widget::Mana
             | Widget::Stamina
             | Widget::Spirit
+            | Widget::Vitals
             | Widget::RightHand
             | Widget::LeftHand
             | Widget::Roundtime
@@ -554,8 +639,41 @@ impl Widget {
             | Widget::Combat
             | Widget::Reserve
             | Widget::Pulse
-            | Widget::Lag => Group::Character,
-            _ => Group::Info,
+            | Widget::Lag => Kin::Glance,
+            _ => Kin::Panels,
+        }
+    }
+
+    /// The name of its emblem in an emblem style, when it is a stat's bar:
+    /// `health`, `field_experience`; `second`, stamina's lungs and the
+    /// pulse's bell in place of the winged boot and the watch.
+    #[must_use]
+    pub fn emblem(&self, second: bool) -> Option<&'static str> {
+        Some(match self {
+            Widget::Health => "health",
+            Widget::Mana => "mana",
+            Widget::Stamina if second => "stamina_lungs",
+            Widget::Stamina => "stamina",
+            Widget::Spirit => "spirit",
+            Widget::Stance => "stance",
+            Widget::Encumbrance => "encumbrance",
+            Widget::Mind => "mind",
+            Widget::FieldExperience => "field_experience",
+            Widget::NextLevel => "next_level",
+            Widget::Pulse if second => "pulse_bell",
+            Widget::Pulse => "pulse",
+            Widget::BloodPoints => "blood_points",
+            _ => return None,
+        })
+    }
+
+    /// What its two emblems are called, when its stat has a second.
+    #[must_use]
+    pub fn emblems(&self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Widget::Stamina => Some(("Winged boot", "Lungs")),
+            Widget::Pulse => Some(("Pocket watch", "Bell")),
+            _ => None,
         }
     }
 
@@ -566,7 +684,7 @@ impl Widget {
             Widget::Health => Token::Health,
             Widget::Mana => Token::Mana,
             Widget::Stamina => Token::Stamina,
-            Widget::Spirit => Token::Spirit,
+            Widget::Spirit | Widget::Vitals => Token::Spirit,
             Widget::FieldExperience | Widget::Mind => Token::Mind,
             Widget::BloodPoints => Token::Blood,
             Widget::Stance => Token::Stance,
@@ -604,6 +722,7 @@ impl Widget {
             Widget::GameState => (380.0, 420.0),
             Widget::Minimap => (260.0, 220.0),
             Widget::Travel => (240.0, 160.0),
+            Widget::Notes => (460.0, 260.0),
             Widget::Quick => (480.0, 26.0),
             Widget::Hotbar => (320.0, 40.0),
             Widget::RoomDescription => (320.0, 80.0),
@@ -614,13 +733,18 @@ impl Widget {
             Widget::Trainer => (460.0, 380.0),
             Widget::Bestiary => (420.0, 320.0),
             Widget::WorldEvents => (300.0, 80.0),
+            Widget::EbonGateMerchants => (300.0, 200.0),
             Widget::Objectives | Widget::Effects(_) | Widget::Missing | Widget::Timers => {
                 (300.0, 100.0)
             }
-            Widget::Indicator(_) => (100.0, LINE),
+            Widget::Chip => (160.0, LINE + 8.0),
+            Widget::Indicator(_) | Widget::CustomIndicator | Widget::Card(CardPart::Connection) => {
+                (100.0, LINE)
+            }
             Widget::Statuses => (220.0, 60.0),
             Widget::Compass => (160.0, 120.0),
             Widget::Injuries => (180.0, 240.0),
+            Widget::Vitals => (240.0, 240.0),
             Widget::Combat | Widget::Dialog(_) => (260.0, 140.0),
             Widget::Roundtime | Widget::CastTime | Widget::Stun | Widget::Aim | Widget::Lag => {
                 (110.0, LINE)
@@ -648,6 +772,7 @@ impl Widget {
             | Widget::Input
             | Widget::Pulse => (260.0, LINE),
             Widget::Card(CardPart::Name) => (200.0, LINE),
+            Widget::Card(CardPart::Character) => (120.0, LINE),
             Widget::Card(CardPart::Whereabouts) => (312.0, LINE),
             Widget::Card(CardPart::Buttons) => (200.0, 24.0),
             Widget::Field(_) => (220.0, LINE),
@@ -664,9 +789,6 @@ pub const PANEL_STREAMS: [(&str, &str); 5] = [
     ("inv", "Worn items"),
     ("reserve", "Reserved items"),
 ];
-
-/// Game dialogs listed under Info, beside Hydra's own.
-pub const INFO_DIALOGS: [&str; 3] = ["combat", "BetrayerPanel", "befriend"];
 
 /// Game dialogs the list never offers: Hydra's own widgets show them better.
 pub const HIDDEN_DIALOGS: [&str; 8] = [
@@ -794,11 +916,14 @@ pub enum Indicator {
     Poisoned,
     /// Diseased.
     Diseased,
+    /// Leading a group with members: the model's own status, from the
+    /// group's lines.
+    Leader,
 }
 
 impl Indicator {
     /// Every indicator, in the order the model lists them.
-    pub const ALL: [Indicator; 19] = [
+    pub const ALL: [Indicator; 20] = [
         Indicator::Standing,
         Indicator::Kneeling,
         Indicator::Sitting,
@@ -818,6 +943,7 @@ impl Indicator {
         Indicator::Thorned,
         Indicator::Poisoned,
         Indicator::Diseased,
+        Indicator::Leader,
     ];
 
     /// The model's id for it (`StatusInfo`), which is its name there.
@@ -843,6 +969,7 @@ impl Indicator {
             Indicator::Thorned => "thorned",
             Indicator::Poisoned => "poisoned",
             Indicator::Diseased => "diseased",
+            Indicator::Leader => "leader",
         }
     }
 
@@ -869,6 +996,7 @@ impl Indicator {
             Indicator::Thorned => "Thorned",
             Indicator::Poisoned => "Poisoned",
             Indicator::Diseased => "Diseased",
+            Indicator::Leader => "Group leader",
         }
     }
 
@@ -888,7 +1016,8 @@ impl Indicator {
             | Indicator::Kneeling
             | Indicator::Sitting
             | Indicator::Prone
-            | Indicator::Joined => Token::Posture,
+            | Indicator::Joined
+            | Indicator::Leader => Token::Posture,
         }
     }
 }

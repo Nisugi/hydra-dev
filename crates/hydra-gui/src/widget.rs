@@ -14,6 +14,9 @@
 pub(crate) mod aim;
 mod bestiary;
 mod character;
+pub(crate) mod chip;
+pub(crate) mod containers;
+pub(crate) mod custom_indicator;
 mod described;
 mod dialog;
 pub(crate) mod doll;
@@ -28,16 +31,18 @@ pub(crate) mod infinite;
 mod inventory;
 mod kind;
 pub(crate) mod labels;
-mod lines;
+pub(crate) mod lines;
 mod listed;
 mod lists;
+mod merchants;
 pub(crate) mod minimap;
+pub(crate) mod notes;
 pub(crate) mod quick;
 mod room;
 pub(crate) mod roster;
 mod split;
 pub(crate) mod tab;
-mod trainer;
+pub(crate) mod trainer;
 pub(crate) use split::{Scroll, ask as ask_scroll};
 mod state;
 pub(crate) mod status;
@@ -50,11 +55,11 @@ use hydra_session::Snapshot;
 use hydra_ui::Story;
 
 pub(crate) use described::RoomParts;
-pub(crate) use hydra_ui::lines::{Lines, Stamps};
 pub(crate) use hydra_ui::widget::LINE;
 pub(crate) use kind::{BarLook, CardPart, Group, Widget};
+pub(crate) use lines::{Lines, Stamps};
 pub(crate) use listed::Listing;
-pub(crate) use status::{Category, Indicator};
+pub(crate) use status::{Category, EveryIndicator, Indicator, IndicatorLook, IndicatorShown};
 
 /// What a widget draws from: one character, as its play window has it.
 #[derive(Clone, Copy)]
@@ -81,6 +86,9 @@ pub(crate) struct Seen<'a> {
     /// Its saved places and the way travel shows, for a Travel widget;
     /// `None` on another character's window.
     pub(crate) travel: Option<&'a travel::TravelView>,
+    /// Every note, for a Notes widget; `None` on another character's
+    /// window.
+    pub(crate) notes: Option<&'a notes::NotesView>,
     /// Its skill trainer, for a Skill trainer widget; `None` on another
     /// character's window.
     pub(crate) trainer: Option<&'a crate::trainer::TrainerView>,
@@ -184,6 +192,14 @@ impl Drawn for Widget {
 pub(crate) enum Clicked {
     /// A line to send, as if typed: a compass's direction.
     Send(String),
+    /// A hotbar's button clicked: pressed as `.hotbar` presses it, its
+    /// chain run as its state chooses.
+    Press {
+        /// The bar.
+        bar: String,
+        /// The button's id.
+        id: String,
+    },
     /// A line the game gave, to send when clicked: a dialog's button, its
     /// own quick link. Checked before it goes ([`Asked::FromGame`]).
     ///
@@ -206,6 +222,12 @@ pub(crate) enum Clicked {
     /// A change to the character's tracked effects, from an effect row's
     /// menu (`crate::tracked`).
     Track(crate::tracked::Change),
+    /// A change to the character's containers' choices, or to a label kept
+    /// for every character, from the Containers widget.
+    Containers(containers::Contained),
+    /// The window of its own the widget is drawn in closes: nothing, for a
+    /// widget in a layout.
+    Close,
     /// A room of the map said in the story, from the minimap: its number
     /// and title alone when `brief`.
     Room {
@@ -270,11 +292,26 @@ pub(crate) struct Chosen {
     pub(crate) circles: Option<hydra_ui::effects::Circles>,
     /// The Timers panel's lists and how it merges them.
     pub(crate) timers: Option<effects::TimersLook>,
+    /// An effect list's or the Timers panel's rows as drawn: spells by
+    /// number or name, the bars' height and gap; its own over every effects
+    /// window's.
+    pub(crate) effects: Option<effects::EffectRows>,
+    /// A Chip widget's chip.
+    pub(crate) chip: Option<hydra_board::chips::Chip>,
     /// The minimap's zooms and how many maps out it draws.
     pub(crate) minimap: Option<minimap::MinimapLook>,
+    /// An indicator's look: a pill or an icon, hidden while off or not.
+    pub(crate) indicator: Option<status::IndicatorShown>,
+    /// A custom indicator's name, rule and look.
+    pub(crate) custom: Option<custom_indicator::CustomIndicator>,
+    /// A Compass widget's set, by its folder's path; none, in words.
+    pub(crate) compass: Option<String>,
     /// The character's goal profiles' names, for its own Skill trainer:
     /// none for another character's.
     pub(crate) profiles: Option<Vec<String>>,
+    /// The character's containers' choices, for its own Containers widget:
+    /// none for another character's.
+    pub(crate) containers: Option<containers::ContainersShown>,
 }
 
 #[cfg(test)]

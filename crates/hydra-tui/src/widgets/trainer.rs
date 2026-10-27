@@ -191,6 +191,7 @@ mod tests {
         let view = TrainerView {
             status: Status::Idle,
             goals: Some(goals),
+            saved: false,
         };
         let state = State {
             step: 10,

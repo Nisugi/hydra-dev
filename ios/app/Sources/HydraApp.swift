@@ -12,6 +12,8 @@ import UIKit
 /// that asks as it leaves, so a quick switch to another app costs nothing.
 @main
 struct HydraApp: App {
+    /// Apple's push token, and notifications shown and tapped (`Push`).
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var grace: UIBackgroundTaskIdentifier = .invalid
 

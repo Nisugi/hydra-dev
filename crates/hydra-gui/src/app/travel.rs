@@ -1,42 +1,33 @@
 //! What each character's Travel widget shows: the names `.go2 save` keeps,
-//! read from the travel file (`hydra_travel::file`) again every few seconds
-//! while a window has one, since `.go2 save` writes it from the command
-//! line; and the way travel shows (`hydra_map::shown_route`).
+//! read from the travel file (`hydra_travel::file`) off the window's thread
+//! (`crate::disk`) when the file has changed, since `.go2 save` writes it
+//! from the command line; and the way travel shows
+//! (`hydra_map::shown_route`).
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use hydra_travel::file::{self, Targets};
 
 use crate::seat::Seat;
 use crate::widget::travel::TravelView;
 
-/// How long a read of the travel file serves before it is read again.
-const READ_EVERY: Duration = Duration::from_secs(2);
-
-/// Each character's saved places as last read, by seat, and when.
-#[derive(Default)]
-pub(super) struct Saved {
-    read: HashMap<u32, (Instant, Arc<Targets>)>,
-}
+/// Each character's saved places, as the disk last read them.
+pub(super) struct Saved;
 
 impl Saved {
     /// What `seat`'s Travel widget shows at `now`; `None` for a character
     /// with no instance yet, whose file entry has no name.
-    pub(super) fn view(&mut self, data: &Path, seat: &Seat, now: Instant) -> Option<TravelView> {
+    pub(super) fn view(data: &Path, seat: &Seat, now: Instant) -> Option<TravelView> {
         let instance = seat.instance.as_deref()?;
-        let kept = self
-            .read
-            .get(&seat.id)
-            .filter(|(at, _)| now.duration_since(*at) < READ_EVERY)
-            .map(|(_, places)| Arc::clone(places));
-        let places = kept.unwrap_or_else(|| {
-            let places = Arc::new(file::places(data, instance, &seat.name));
-            self.read.insert(seat.id, (now, Arc::clone(&places)));
-            places
+        let path = file::travel_path(data);
+        let key = format!("travel:{}:{}:{}", seat.game, seat.name, path.display());
+        let (dir, instance, name) = (data.to_owned(), instance.to_owned(), seat.name.clone());
+        let read = crate::disk::Disk::hydras().kept_at(&key, &path, (now, None), move |_| {
+            Some(Arc::new(file::places(&dir, &instance, &name)))
         });
+        let places: Arc<Targets> = read.map_or_else(Arc::default, |(_, places)| places);
         Some(TravelView {
             places,
             route: hydra_map::shown_route(&format!("{}:{}", seat.game, seat.name)),

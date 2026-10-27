@@ -4,7 +4,8 @@
 //! whenever it does.
 
 use hydra_ui::condition::{
-    Cmp, Condition, DayPhase, EffectCategory, HandSlot, NameMatch, VitalKind, VitalUnit,
+    Cmp, Condition, DayPhase, EffectCategory, HandSlot, NameMatch, ResourceKind, TargetKindName,
+    VitalKind, VitalUnit,
 };
 use hydra_ui::hotbar::{ButtonState, Countdown, Style};
 
@@ -66,7 +67,6 @@ pub(crate) fn condition(when: &Condition) -> String {
         Condition::SpellPrepared {
             name: Some(name), ..
         } => format!("{name} is prepared"),
-        Condition::CrtrStatus { id, .. } => format!("a creature is {id}"),
         Condition::Flag { name, active: true } => format!("flag {name} is set"),
         Condition::Flag {
             name,
@@ -74,6 +74,54 @@ pub(crate) fn condition(when: &Condition) -> String {
         } => format!("flag {name} is not set"),
         Condition::Room { name, .. } => format!("in {}", named(name)),
         Condition::Stance { stance } => format!("stance {stance}"),
+        beyond => beyond_said(beyond),
+    }
+}
+
+/// A test of Hydra's own as a sentence: the encumbrance, a resource, the
+/// target, the room's creatures.
+fn beyond_said(when: &Condition) -> String {
+    match when {
+        Condition::CrtrStatus { id, active: true } => format!("the target is {id}"),
+        Condition::CrtrStatus { id, active: false } => format!("the target is not {id}"),
+        Condition::Encumbrance { cmp, percent } => {
+            format!("encumbrance {} {percent}%", compared(*cmp))
+        }
+        Condition::Resource {
+            resource,
+            cmp,
+            value,
+        } => format!("{} {} {value}", resource_name(*resource), compared(*cmp)),
+        Condition::TargetFlag { flag, active: true } => format!("the target is {flag}"),
+        Condition::TargetFlag {
+            flag,
+            active: false,
+        } => format!("the target is not {flag}"),
+        Condition::TargetKind { kind } => format!(
+            "the target is {}",
+            match kind {
+                TargetKindName::Undead => "undead",
+                TargetKindName::Living => "living",
+                TargetKindName::Noncorporeal => "noncorporeal",
+            }
+        ),
+        Condition::TargetHealth { cmp, percent } => {
+            format!("the target's health {} {percent}%", compared(*cmp))
+        }
+        Condition::Creatures {
+            cmp,
+            count,
+            hostile,
+        } => format!(
+            "{} {} {count}",
+            if *hostile {
+                "creatures to attack"
+            } else {
+                "creatures in the room"
+            },
+            compared(*cmp)
+        ),
+        _ => String::new(),
     }
 }
 
@@ -114,6 +162,15 @@ fn compared(cmp: Cmp) -> &'static str {
         Cmp::Le => "at most",
         Cmp::Gt => "above",
         Cmp::Ge => "at least",
+    }
+}
+
+const fn resource_name(resource: ResourceKind) -> &'static str {
+    match resource {
+        ResourceKind::ShadowEssence => "shadow essence",
+        ResourceKind::ResourceWeekly => "society resource this week",
+        ResourceKind::ResourceTotal => "society resource in all",
+        ResourceKind::CovertArts => "covert arts charges",
     }
 }
 

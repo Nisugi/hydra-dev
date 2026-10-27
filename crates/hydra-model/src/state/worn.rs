@@ -148,6 +148,9 @@ pub struct Worn {
     /// Listed after `Placed alongside you:`.
     at_feet: Vec<ItemRef>,
     staging: Staging,
+    /// Moved by every list that differs from the last: zero until the
+    /// first, so a reader tells "never listed" from "listed, nothing".
+    pub generation: u64,
 }
 
 impl Worn {
@@ -180,6 +183,9 @@ impl Worn {
         if let Some((lines, _)) = self.staging.close()
             && let Some((worn, at_feet)) = read_inv(&lines)
         {
+            if self.items.as_ref() != Some(&worn) {
+                self.generation += 1;
+            }
             self.items = Some(worn);
             self.at_feet = at_feet;
         }

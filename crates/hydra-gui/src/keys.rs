@@ -34,8 +34,8 @@ pub(crate) use hydra_board::binding;
 #[cfg(test)]
 pub(crate) use hydra_board::keys::FILE;
 pub(crate) use hydra_board::keys::{
-    ALT, CMD, CTRL, Chord, KeyFile, Keybinds, Keys, SETS, SHIFT, Whose, character_path, path,
-    repeats, types, wrayth, write,
+    ALT, CMD, CTRL, Chord, Imported, KeyFile, KeyRow, Keybinds, Keys, SETS, SHIFT, Whose,
+    character_path, path, repeats, types, vellum, wrayth, write,
 };
 use names::CAPTURED;
 pub(crate) use names::{

@@ -7,7 +7,7 @@
 // pressed.
 //
 // It draws from the page's state (`play`, kept by app.js) with the same
-// module renderers as the workspace; what the player taps goes back
+// module renderers as the wide layout; what the player taps goes back
 // through `actions`.
 
 import {
@@ -20,8 +20,10 @@ import {
   renderHands,
   renderHotbars,
   renderInjuries,
+  renderMerchants,
   renderSpells,
   renderRoom,
+  runEl,
   runsEl,
 } from "./modules.js";
 
@@ -122,8 +124,24 @@ export class Phone {
       el.addEventListener("click", () => this.actions.effects(title, lists));
       pills.append(el);
     };
-    pill("✦", GOOD_LISTS, "Spells and buffs", "good");
-    pill("⚠", BAD_LISTS, "Debuffs and cooldowns", "bad");
+    // The chips the window's layout places, each as its widget shows it;
+    // the two pills the page always had when Hydra sent none.
+    if (view.chips?.length) {
+      for (const chip of view.chips) {
+        if (!chip.shown) continue;
+        const el = document.createElement("button");
+        el.type = "button";
+        el.className = `pill custom ${chip.level}`;
+        if (chip.color) el.style.setProperty("--chip", chip.color);
+        el.textContent = chip.mark ? `${chip.mark} ${chip.words}` : chip.words;
+        el.title = chip.name;
+        el.addEventListener("click", () => this.actions.chip(chip));
+        pills.append(el);
+      }
+    } else {
+      pill("✦", GOOD_LISTS, "Spells and buffs", "good");
+      pill("⚠", BAD_LISTS, "Debuffs and cooldowns", "bad");
+    }
     const badges = $("badges");
     badges.replaceChildren();
     for (const id of view.conditions || []) {
@@ -395,7 +413,7 @@ export class Phone {
     const { tapped, go } = this.actions;
     this.hotbars();
     renderRoom($("drawer-room"), view?.room, { tapped, go });
-    who($("drawer-targets"), view?.room?.creatures, "No creature here", tapped);
+    renderTargets($("drawer-targets"), view?.targets, tapped);
     who($("drawer-players"), view?.room?.players, "Nobody else here", tapped);
     renderHands($("drawer-hands"), view, tapped);
     renderConditions($("drawer-conditions"), view);
@@ -408,6 +426,7 @@ export class Phone {
     renderEffects($("drawer-cooldowns"), view, ["Cooldowns"], "No cooldowns");
     renderInjuries($("drawer-injuries"), view, this.play?.doll);
     renderSpells($("drawer-known-spells"), view, tapped);
+    renderMerchants($("drawer-eg-merchants"), view, tapped);
     for (const grid of document.querySelectorAll(".group-grid")) {
       this.actions.renderGroup(grid, grid.dataset.group);
     }
@@ -520,6 +539,105 @@ export class Phone {
  * `who`, the creatures or players in the room, each a link, into `el`;
  * `none` said with nobody.
  */
+/**
+ * The Targets panel: each target on a line as the window's Targets widget
+ * shows it, with the look that widget was given. The name (whole, without
+ * its article, the noun, or the noun once the line is full), the statuses
+ * (each in its colour) and the health percent, in the order chosen; a bar
+ * under it as tall as chosen, coloured from each percent up.
+ */
+function renderTargets(el, targets, tapped) {
+  el.replaceChildren();
+  const look = targets?.look ?? {};
+  if (!targets?.known) {
+    el.append(mutedLine("Targets unknown"));
+    return;
+  }
+  if (!targets.targets.length) el.append(mutedLine("No targets"));
+  const order = look.order ?? ["name", "statuses", "health"];
+  for (const target of targets.targets) {
+    const row = document.createElement("div");
+    row.className = "who-row target-row";
+    // Cut at the edge unless the look says wrap, the statuses that matter
+    // first; the fitted name needs the one row too.
+    if (look.name === "fit" || !look.wrap) row.classList.add("nowrap");
+    for (const part of order) {
+      if (part === "name") {
+        // The targeted one is known by its colour alone: a mark before it
+        // would push its name over.
+        const name = runEl({ ...target.name, text: targetName(target, look.name) }, tapped);
+        name.className += " target-name";
+        if (target.hint) name.title = target.hint;
+        row.append(name);
+      } else if (part === "statuses" && target.statuses.length) {
+        const said = document.createElement("span");
+        said.className = "target-statuses";
+        target.statuses.forEach((status, at) => {
+          if (at > 0) said.append(", ");
+          said.append(runEl(status, tapped));
+        });
+        row.append(said);
+      } else if (part === "health" && look.percent !== false && target.health != null) {
+        const percent = document.createElement("span");
+        percent.className = "muted";
+        percent.textContent = `${target.health}%`;
+        row.append(percent);
+      }
+    }
+    el.append(row);
+    // The whole name while it has room: the noun once the line overflows.
+    if (look.name === "fit" && row.scrollWidth > row.clientWidth) {
+      row.querySelector(".target-name").textContent = target.noun;
+    }
+    if (look.bar !== false && target.health != null) {
+      const bar = document.createElement("div");
+      bar.className = "target-bar";
+      bar.style.height = `${look.height ?? 6}px`;
+      const fill = document.createElement("div");
+      fill.className = "target-fill";
+      fill.style.width = `${target.health}%`;
+      fill.style.background = healthColor(look, target.health);
+      bar.append(fill);
+      el.append(bar);
+    }
+  }
+  if (look.arms && targets.arms > 0) {
+    el.append(mutedLine(`${targets.arms} ${targets.arms === 1 ? "appendage" : "appendages"}`));
+  }
+}
+
+/** A target's name as the look says it: whole until the line is measured. */
+function targetName(target, how) {
+  if (how === "bare") return target.bare;
+  if (how === "noun") return target.noun;
+  return target.name.text;
+}
+
+/**
+ * The bar's colour at `percent` left: the look's thresholds from each
+ * percent up; with none, the theme's health colour above half, warning to
+ * a quarter, wound below.
+ */
+function healthColor(look, percent) {
+  const thresholds = look.thresholds ?? [];
+  const reached = [...thresholds].reverse().find((threshold) => threshold.from <= percent);
+  if (reached) {
+    const [r, g, b] = reached.color;
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+  if (thresholds.length || percent > 50) return "var(--t-health)";
+  if (percent > 25) return "var(--t-warning)";
+  return "var(--t-wrong)";
+}
+
+/** A faint line of words. */
+function mutedLine(words) {
+  const said = document.createElement("p");
+  said.className = "muted small";
+  said.textContent = words;
+  return said;
+}
+
 function who(el, who, none, tapped) {
   el.replaceChildren();
   if (!who?.length) {
@@ -532,7 +650,8 @@ function who(el, who, none, tapped) {
   for (const one of who) {
     const row = document.createElement("div");
     row.className = "who-row";
-    row.append(runsEl(one, tapped));
+    // Each one is a single run: its name, linked.
+    row.append(runEl(one, tapped));
     el.append(row);
   }
 }

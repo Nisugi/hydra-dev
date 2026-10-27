@@ -8,10 +8,17 @@
 //! with missing on that is not up is listed in an amber Missing box at the
 //! top. Right-click a row to track it, untrack it, or change what it
 //! carries; *Track all listed* tracks every row.
+//!
+//! How rows are drawn ([`EffectRows`]): a spell by its number or its name,
+//! each bar's height, and the gap between bars. Every effects window
+//! follows the character's choice ([`EveryEffects`]), and each list's page,
+//! and the Timers panel's, may set its own over it ([`OwnRows`]).
+
+use std::borrow::Cow;
 
 use egui::{Color32, RichText, Sense};
 use hydra_model::state::custom_timers::List;
-use hydra_model::{Effect, GameState};
+use hydra_model::{Effect, GameState, spells};
 use hydra_ui::effects::{Circles, Up, circle_color, own_timers, up};
 use serde::{Deserialize, Serialize};
 
@@ -21,12 +28,14 @@ use crate::bar::{Amount, Bar, Says};
 use crate::theme::{self, T};
 use crate::tracked::{self, Change, Tracked, TrackedEffects};
 
-/// One of the four lists: its Missing box, then its rows, a bar each.
+/// One of the four lists: its Missing box, then its rows, a bar each, as
+/// `look` draws them.
 pub(super) fn list(
     ui: &mut egui::Ui,
     category: Category,
     state: Option<&GameState>,
     (tracked, circles): (Option<&TrackedEffects>, Option<&Circles>),
+    look: &EffectRows,
 ) -> Option<Clicked> {
     let Some(state) = state else {
         ui.weak(format!("{} unknown", category.name()));
@@ -38,11 +47,13 @@ pub(super) fn list(
     }
     let rows = up(state, category);
     let names: Vec<String> = rows.iter().map(|row| row.effect.text.clone()).collect();
-    for row in &rows {
-        if let Some(asked) = bar(ui, row, state, (tracked, circles), &names, None) {
-            clicked = Some(asked);
+    look.spaced(ui, |ui| {
+        for row in &rows {
+            if let Some(asked) = bar(ui, row, state, (tracked, circles), &names, (None, look)) {
+                clicked = Some(asked);
+            }
         }
-    }
+    });
     if rows.is_empty() {
         ui.weak("None.");
     }
@@ -86,6 +97,9 @@ pub(crate) struct TimersLook {
     /// The player's own custom timers, after the lists.
     #[serde(default = "shown")]
     pub(crate) custom: bool,
+    /// How its rows are drawn, where it says, over every effects window's.
+    #[serde(default, skip_serializing_if = "OwnRows::is_plain")]
+    pub(crate) rows: OwnRows,
 }
 
 /// On, for a switch a page kept before it had it.
@@ -102,6 +116,7 @@ impl Default for TimersLook {
             only_tracked: false,
             missing: false,
             custom: true,
+            rows: OwnRows::default(),
         }
     }
 }
@@ -114,12 +129,13 @@ impl TimersLook {
 }
 
 /// The Timers panel: the lists it merges, each row marked with its list's
-/// glyph, and the Missing box when it is on.
+/// glyph, and the Missing box when it is on; its rows drawn as `drawn_as`
+/// says.
 pub(super) fn timers(
     ui: &mut egui::Ui,
     state: Option<&GameState>,
     (tracked, circles): (Option<&TrackedEffects>, Option<&Circles>),
-    look: &TimersLook,
+    (look, drawn_as): (&TimersLook, &EffectRows),
 ) -> Option<Clicked> {
     let Some(state) = state else {
         ui.weak("Timers unknown");
@@ -140,26 +156,30 @@ pub(super) fn timers(
         missing_box(ui, state, &gone, &mut clicked);
     }
     let mut any = false;
-    if look.custom {
-        for (effect, left) in own_timers(state, List::Custom, "") {
-            any = true;
-            own_bar(ui, &effect, left);
-        }
-    }
-    for category in shown {
-        let rows = up(state, category);
-        let names: Vec<String> = rows.iter().map(|row| row.effect.text.clone()).collect();
-        for row in rows.iter().filter(|row| {
-            !look.only_tracked
-                || tracked.is_some_and(|tracked| tracked.find(category, &row.effect.text).is_some())
-        }) {
-            any = true;
-            let mark = Some(glyph(category));
-            if let Some(asked) = bar(ui, row, state, (tracked, circles), &names, mark) {
-                clicked = Some(asked);
+    drawn_as.spaced(ui, |ui| {
+        if look.custom {
+            for (effect, left) in own_timers(state, List::Custom, "") {
+                any = true;
+                own_bar(ui, &effect, left, drawn_as.height);
             }
         }
-    }
+        for category in shown {
+            let rows = up(state, category);
+            let names: Vec<String> = rows.iter().map(|row| row.effect.text.clone()).collect();
+            for row in rows.iter().filter(|row| {
+                !look.only_tracked
+                    || tracked
+                        .is_some_and(|tracked| tracked.find(category, &row.effect.text).is_some())
+            }) {
+                any = true;
+                let mark = Some(glyph(category));
+                let drawn = (mark, drawn_as);
+                if let Some(asked) = bar(ui, row, state, (tracked, circles), &names, drawn) {
+                    clicked = Some(asked);
+                }
+            }
+        }
+    });
     if !any {
         ui.weak("None.");
     }
@@ -167,13 +187,15 @@ pub(super) fn timers(
 }
 
 /// One of the player's own custom timers in the Timers panel: its mark,
-/// its name and time left, and a bar of how much is left.
-fn own_bar(ui: &mut egui::Ui, effect: &Effect, left: u32) {
+/// its name, and its time left at the right end of a bar `height` tall of
+/// how much is left.
+fn own_bar(ui: &mut egui::Ui, effect: &Effect, left: u32, height: u8) {
+    let left = clock(left);
     ui.horizontal(|ui| {
         ui.label(RichText::new("◆").color(theme::color(ui.ctx(), T::Accent)));
         ui.add(
             Bar::new(
-                &format!("{} {}", effect.text, clock(left)),
+                &effect.text,
                 Some(Amount {
                     percent: effect.percent,
                     current: None,
@@ -181,13 +203,14 @@ fn own_bar(ui: &mut egui::Ui, effect: &Effect, left: u32) {
                 }),
             )
             .fill(theme::color(ui.ctx(), T::Accent))
-            .size([ui.available_width(), 16.0])
+            .size([ui.available_width(), f32::from(height)])
             .says(Says {
                 label: true,
                 numbers: false,
                 percent: false,
                 words: false,
-            }),
+            })
+            .end(&left),
         );
     });
 }
@@ -202,25 +225,25 @@ fn glyph(category: Category) -> (&'static str, T) {
     }
 }
 
-/// One effect that is up, as a bar: its label or name and time left, in its
-/// colour, its spell's circle's, or its list's; a click runs its command, a
-/// right-click its menu.
+/// One effect that is up, as a bar: its label, or its name or spell's
+/// number as `look` says, at the left, cut short before its time left at
+/// the right; in its colour, its spell's circle's, or its list's. A click
+/// runs its command, a right-click its menu.
 fn bar(
     ui: &mut egui::Ui,
     row: &Up<'_>,
     state: &GameState,
     (tracked, circles): (Option<&TrackedEffects>, Option<&Circles>),
     names: &[String],
-    mark: Option<(&str, T)>,
+    (mark, look): (Option<(&str, T)>, &EffectRows),
 ) -> Option<Clicked> {
     let entry = tracked.and_then(|tracked| tracked.find(row.category, &row.effect.text));
+    let called = look.called(&row.effect.text);
     let name = entry
         .and_then(|entry| entry.label.as_deref())
-        .unwrap_or(&row.effect.text);
-    let label = match row.left {
-        Some(seconds) => format!("{name} {}", clock(seconds)),
-        None => name.to_owned(),
-    };
+        .unwrap_or(&called);
+    // Its time left at the bar's right end, its name cut short before it.
+    let left = row.left.map(clock);
     let fill = entry
         .and_then(|entry| entry.color)
         .or_else(|| circles.and_then(|circles| circle_color(circles, &row.effect.text)))
@@ -239,15 +262,17 @@ fn bar(
             ui.label(RichText::new(glyph).color(theme::color(ui.ctx(), token)));
         }
         let drawn = ui.add(
-            Bar::new(&label, Some(amount))
+            Bar::new(name, Some(amount))
                 .fill(fill)
-                .size([ui.available_width(), 16.0])
+                .size([ui.available_width(), f32::from(look.height)])
                 .says(Says {
                     label: true,
                     numbers: false,
                     percent: false,
                     words: false,
-                }),
+                })
+                // At the left with no time to show too, as every row reads.
+                .end(left.as_deref().unwrap_or_default()),
         );
         if tracked.is_none() {
             return;
@@ -434,12 +459,329 @@ fn typed(
     done
 }
 
+/// How an effect list draws its rows: a spell by its number or its name,
+/// each bar's height, and the gap between bars. Each list's own, and the
+/// Timers panel's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct EffectRows {
+    /// A spell by its number in place of its name: `640`, not `Wall of
+    /// Thorns`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) numbers: bool,
+    /// Each bar's height, in points.
+    #[serde(default = "bar_height")]
+    pub(crate) height: u8,
+    /// The gap between bars, in points; none, the theme's spacing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gap: Option<u8>,
+}
+
+/// A bar's height unless its page says: what every list drew before.
+const BAR_HEIGHT: u8 = 16;
+/// The least and most a bar's height may be, in points.
+const HEIGHTS: (u8, u8) = (8, 40);
+/// The least and most the gap between bars may be, in points.
+const GAPS: (u8, u8) = (0, 20);
+
+/// [`BAR_HEIGHT`], for a page kept before it had a height.
+const fn bar_height() -> u8 {
+    BAR_HEIGHT
+}
+
+impl Default for EffectRows {
+    /// Names, bars of [`BAR_HEIGHT`], the theme's gap.
+    fn default() -> Self {
+        Self {
+            numbers: false,
+            height: BAR_HEIGHT,
+            gap: None,
+        }
+    }
+}
+
+impl EffectRows {
+    /// Whether it draws rows as every list did before it had a page of its
+    /// own.
+    pub(crate) fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// What a row says for the effect the game calls `text`: with numbers
+    /// on and `text` a spell's name, the spell's number, a percent or count
+    /// after it kept (`620 (50%)`); otherwise `text`.
+    fn called<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if !self.numbers {
+            return Cow::Borrowed(text);
+        }
+        let (name, after) = text
+            .find(" (")
+            .map_or((text, ""), |at| (&text[..at], &text[at..]));
+        match spells::spell_named(name.trim()) {
+            Some(spell) => Cow::Owned(format!("{}{after}", spell.number)),
+            None => Cow::Borrowed(text),
+        }
+    }
+
+    /// `draw` with the gap between bars it says.
+    fn spaced(&self, ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
+        ui.scope(|ui| {
+            if let Some(gap) = self.gap {
+                ui.spacing_mut().item_spacing.y = f32::from(gap);
+            }
+            draw(ui);
+        });
+    }
+}
+
+/// A window's own choices of how its rows are drawn, each over every
+/// effects window's: one it leaves unset follows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct OwnRows {
+    /// A spell by its number in place of its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) numbers: Option<bool>,
+    /// Each bar's height, in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) height: Option<u8>,
+    /// The gap between bars, in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) gap: Option<u8>,
+}
+
+impl OwnRows {
+    /// The rows as drawn: each choice its own where it made one, else
+    /// `every`'s.
+    pub(crate) fn over(&self, every: &EffectRows) -> EffectRows {
+        EffectRows {
+            numbers: self.numbers.unwrap_or(every.numbers),
+            height: self.height.unwrap_or(every.height),
+            gap: self.gap.or(every.gap),
+        }
+    }
+
+    /// Whether it makes no choice of its own.
+    pub(crate) fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// What every effects window follows where its own page leaves it unset:
+/// how its rows are drawn, and its text's font and size. The character's.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct EveryEffects {
+    /// How the rows are drawn.
+    #[serde(default, skip_serializing_if = "EffectRows::is_plain")]
+    pub(crate) rows: EffectRows,
+    /// The text's font and size; none, each kind's in the theme.
+    #[serde(default, skip_serializing_if = "hydra_ui::theme::Face::is_empty")]
+    pub(crate) face: hydra_ui::theme::Face,
+}
+
+impl EveryEffects {
+    /// Whether it is as Hydra starts it.
+    pub(crate) fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The rows' settings on a window's page, by key.
+const NUMBERS: &str = "spell_numbers";
+const HEIGHT: &str = "bar_height";
+const GAP: &str = "bar_gap";
+/// The same, every effects window's.
+const EVERY_NUMBERS: &str = "every_spell_numbers";
+const EVERY_HEIGHT: &str = "every_bar_height";
+const EVERY_GAP: &str = "every_bar_gap";
+
+/// Where a window's row's value comes from while it sets none.
+pub(crate) const FROM_EVERY: &str = "as every effects window";
+
+/// The three rows showing `now` under `keys`: each `here` when the page
+/// sets it, else said to come `from` where it does; `whose`, said at the
+/// end of each one's help.
+fn rows_showing(
+    now: &EffectRows,
+    keys: [&str; 3],
+    (here, from): ([bool; 3], [bool; 3]),
+    whose: &str,
+) -> Vec<hydra_ui::settings::Row> {
+    use hydra_ui::settings::{Row, RowKind, Value};
+    let from = from.map(|from| from.then(|| FROM_EVERY.to_owned()));
+    vec![
+        Row {
+            key: keys[0].to_owned(),
+            label: "Spell numbers".to_owned(),
+            help: format!(
+                "A spell by its number in place of its name: 640, not Wall of Thorns. An \
+                 effect that is no spell, and one you have labelled, keeps its name. {whose}"
+            ),
+            kind: RowKind::Toggle,
+            value: Value::On(now.numbers),
+            here: here[0],
+            from: from[0].clone(),
+            needs: None,
+        },
+        Row {
+            key: keys[1].to_owned(),
+            label: "Bar height".to_owned(),
+            help: format!(
+                "Each bar's height, in points, {} to {}. {whose}",
+                HEIGHTS.0, HEIGHTS.1
+            ),
+            kind: RowKind::Whole {
+                min: u32::from(HEIGHTS.0),
+                max: u32::from(HEIGHTS.1),
+            },
+            value: Value::Text(now.height.to_string()),
+            here: here[1],
+            from: from[1].clone(),
+            needs: None,
+        },
+        Row {
+            key: keys[2].to_owned(),
+            label: "Gap between bars".to_owned(),
+            help: format!(
+                "In points, {} to {}; unset everywhere, the theme's spacing. {whose}",
+                GAPS.0, GAPS.1
+            ),
+            kind: RowKind::Whole {
+                min: u32::from(GAPS.0),
+                max: u32::from(GAPS.1),
+            },
+            value: now
+                .gap
+                .map_or(Value::Unset, |gap| Value::Text(gap.to_string())),
+            here: here[2],
+            from: from[2].clone(),
+            needs: None,
+        },
+    ]
+}
+
+/// An effect list's page, and the Timers panel's: how its rows are drawn,
+/// under their heading, `own` its choices over `every`'s.
+pub(crate) fn rows_rows(own: Option<&OwnRows>, every: &EffectRows) -> Vec<hydra_ui::settings::Row> {
+    let own = own.cloned().unwrap_or_default();
+    let plain = EffectRows::default();
+    let here = [
+        own.numbers.is_some(),
+        own.height.is_some(),
+        own.gap.is_some(),
+    ];
+    let differs = [
+        every.numbers != plain.numbers,
+        every.height != plain.height,
+        every.gap.is_some(),
+    ];
+    let from = [0, 1, 2].map(|at| !here[at] && differs[at]);
+    let mut rows = vec![hydra_ui::settings::Row::heading("Bars")];
+    rows.extend(rows_showing(
+        &own.over(every),
+        [NUMBERS, HEIGHT, GAP],
+        (here, from),
+        "This window's own; unset, as every effects window.",
+    ));
+    rows
+}
+
+/// The *Every effects window* rows of how rows are drawn: `every`'s.
+pub(crate) fn every_rows(every: &EffectRows) -> Vec<hydra_ui::settings::Row> {
+    let plain = EffectRows::default();
+    let here = [
+        every.numbers != plain.numbers,
+        every.height != plain.height,
+        every.gap.is_some(),
+    ];
+    rows_showing(
+        every,
+        [EVERY_NUMBERS, EVERY_HEIGHT, EVERY_GAP],
+        (here, [false; 3]),
+        "Every effects window's, unless its own page says.",
+    )
+}
+
+/// `to` read as a whole number of points from `least` to `most`, `what`
+/// naming it when it is not.
+fn whole(to: &str, (least, most): (u8, u8), what: &str) -> Result<u8, String> {
+    to.trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|points| (least..=most).contains(points))
+        .ok_or_else(|| format!("{what} is a whole number of points, {least} to {most}."))
+}
+
+/// `to` read as on or off.
+fn on(to: &str) -> Result<bool, String> {
+    match to {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        other => Err(format!("{other:?} is neither on nor off")),
+    }
+}
+
+/// Set a window's own `key` to `to`, or with none back to following every
+/// effects window.
+///
+/// # Errors
+///
+/// A key the rows do not have, or a value out of its bounds.
+pub(crate) fn rows_set(own: &mut OwnRows, key: &str, to: Option<&str>) -> Result<(), String> {
+    match key {
+        NUMBERS => own.numbers = to.map(on).transpose()?,
+        HEIGHT => {
+            own.height = to
+                .map(|to| whole(to, HEIGHTS, "A bar's height"))
+                .transpose()?;
+        }
+        GAP => {
+            own.gap = to
+                .map(|to| whole(to, GAPS, "The gap between bars"))
+                .transpose()?;
+        }
+        _ => return Err(format!("an effect list has no {key}")),
+    }
+    Ok(())
+}
+
+/// Set every effects window's `key` to `to`, or with none back to Hydra's.
+///
+/// # Errors
+///
+/// A key the rows do not have, or a value out of its bounds.
+pub(crate) fn every_set(every: &mut EffectRows, key: &str, to: Option<&str>) -> Result<(), String> {
+    let plain = EffectRows::default();
+    match key {
+        EVERY_NUMBERS => every.numbers = to.map_or(Ok(plain.numbers), on)?,
+        EVERY_HEIGHT => {
+            every.height =
+                to.map_or(Ok(plain.height), |to| whole(to, HEIGHTS, "A bar's height"))?;
+        }
+        EVERY_GAP => {
+            every.gap = to
+                .map(|to| whole(to, GAPS, "The gap between bars"))
+                .transpose()?;
+        }
+        _ => return Err(format!("every effects window has no {key}")),
+    }
+    Ok(())
+}
+
+/// Whether `key` is one of a window's own rows' settings.
+fn is_rows(key: &str) -> bool {
+    [NUMBERS, HEIGHT, GAP].contains(&key)
+}
+
+/// Whether `key` is one of every effects window's rows' settings.
+pub(crate) fn is_every(key: &str) -> bool {
+    [EVERY_NUMBERS, EVERY_HEIGHT, EVERY_GAP].contains(&key)
+}
+
 /// The Timers panel's two switches, as its page names each: key, label, help.
 const SWITCHES: [(&str, &str, &str); 3] = [
     (
         "custom",
         "Your own timers",
-        "Show your custom timers, from .timer, a highlight or a script.",
+        "Show your custom timers, from .timer, a trigger or a script.",
     ),
     (
         "only_tracked",
@@ -466,14 +808,18 @@ fn is_on(look: &TimersLook, key: &str) -> Option<bool> {
     }
 }
 
-/// The Timers panel's page: a toggle for each list, then the switches.
-pub(crate) fn timers_rows(look: Option<&TimersLook>) -> Vec<hydra_ui::settings::Row> {
+/// The Timers panel's page: a toggle for each list, then the switches,
+/// then how its rows are drawn, its own over `every`'s.
+pub(crate) fn timers_rows(
+    look: Option<&TimersLook>,
+    every: &EffectRows,
+) -> Vec<hydra_ui::settings::Row> {
     use hydra_ui::settings::{Row, RowKind, Value};
     let default = TimersLook::default();
     let now = look.cloned().unwrap_or_default();
     let lists =
         Category::ALL.map(|category| (category.game_id(), category.name(), "Merge this list in."));
-    lists
+    let mut rows: Vec<Row> = lists
         .iter()
         .chain(SWITCHES.iter())
         .map(|(key, label, help)| {
@@ -486,9 +832,12 @@ pub(crate) fn timers_rows(look: Option<&TimersLook>) -> Vec<hydra_ui::settings::
                 value: Value::On(on),
                 here: is_on(&default, key) != Some(on),
                 from: None,
+                needs: None,
             }
         })
-        .collect()
+        .collect();
+    rows.extend(rows_rows(Some(&now.rows), every));
+    rows
 }
 
 /// Set the Timers panel's `key` to `to` (`on` or `off`), or its own.
@@ -497,6 +846,9 @@ pub(crate) fn timers_rows(look: Option<&TimersLook>) -> Vec<hydra_ui::settings::
 ///
 /// A key it does not have, or neither on nor off.
 pub(crate) fn timers_set(look: &mut TimersLook, key: &str, to: Option<&str>) -> Result<(), String> {
+    if is_rows(key) {
+        return rows_set(&mut look.rows, key, to);
+    }
     let on = match to {
         Some("on") => true,
         Some("off") => false,
@@ -640,7 +992,8 @@ mod tests {
             let harness = Harness::builder()
                 .with_size((300.0, 200.0))
                 .build_ui(move |ui| {
-                    let _ = timers(ui, Some(&state), (None, None), &look);
+                    let rows = EffectRows::default();
+                    let _ = timers(ui, Some(&state), (None, None), (&look, &rows));
                 });
             harness.query_by_label_contains("mine").is_some()
         };
@@ -672,7 +1025,15 @@ mod tests {
         ));
         let mut sent = None;
         let mut harness = Harness::builder().with_size((300.0, 200.0)).build_ui(|ui| {
-            if let Some(clicked) = list(ui, Category::Buffs, Some(&state), (Some(&tracked), None)) {
+            let look = EffectRows::default();
+            let drawn = list(
+                ui,
+                Category::Buffs,
+                Some(&state),
+                (Some(&tracked), None),
+                &look,
+            );
+            if let Some(clicked) = drawn {
                 sent = Some(clicked);
             }
         });
@@ -685,6 +1046,177 @@ mod tests {
         harness.run();
         drop(harness);
         assert!(matches!(sent, Some(Clicked::Send(command)) if command == "incant 515"));
+    }
+
+    /// With spell numbers on, a spell's row says its number, a percent after
+    /// its name kept; an effect that is no spell, and one labelled, keep
+    /// theirs. Off, every row says its name.
+    #[test]
+    fn a_spell_says_its_number_when_its_page_asks() {
+        let state = listing(&[(
+            Category::ActiveSpells,
+            &[
+                "Spirit Warding I",
+                "Spirit Defense",
+                "Vulnerable",
+                "Resist Nature (50%)",
+            ],
+        )]);
+        let mut tracked = tracking(&[(Category::ActiveSpells, "Spirit Defense")]);
+        tracked.apply(Change::Label(
+            Category::ActiveSpells,
+            "Spirit Defense".into(),
+            Some("SD".into()),
+        ));
+        let drawn = |numbers: bool| {
+            let (state, tracked) = (state.clone(), tracked.clone());
+            let look = EffectRows {
+                numbers,
+                ..EffectRows::default()
+            };
+            Harness::builder()
+                .with_size((300.0, 200.0))
+                .build_ui(move |ui| {
+                    let mine = (Some(&tracked), None);
+                    let _ = list(ui, Category::ActiveSpells, Some(&state), mine, &look);
+                })
+        };
+        let on = drawn(true);
+        assert!(on.query_by_label("101").is_some(), "its number");
+        assert!(on.query_by_label("Spirit Warding I").is_none());
+        assert!(on.query_by_label("620 (50%)").is_some(), "its percent kept");
+        assert!(on.query_by_label("SD").is_some(), "its label");
+        assert!(on.query_by_label("Vulnerable").is_some(), "no spell");
+        let off = drawn(false);
+        assert!(off.query_by_label("Spirit Warding I").is_some());
+        assert!(off.query_by_label("101").is_none());
+    }
+
+    /// A list's bars are as tall as its page says, the gap between them its
+    /// page's too.
+    #[test]
+    fn a_lists_bars_are_its_height_and_gap_apart() {
+        let state = listing(&[(Category::Buffs, &["Heroism", "Celerity"])]);
+        let look = EffectRows {
+            height: 24,
+            gap: Some(10),
+            ..EffectRows::default()
+        };
+        let harness = Harness::builder()
+            .with_size((300.0, 200.0))
+            .build_ui(move |ui| {
+                let _ = list(ui, Category::Buffs, Some(&state), (None, None), &look);
+            });
+        let first = harness.get_by_label("Celerity").rect();
+        let second = harness.get_by_label("Heroism").rect();
+        let (first, second) = if first.min.y < second.min.y {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        assert!((first.height() - 24.0).abs() < 0.5, "{first:?}");
+        assert!((second.height() - 24.0).abs() < 0.5, "{second:?}");
+        assert!(
+            (second.min.y - first.max.y - 10.0).abs() < 0.5,
+            "{first:?} {second:?}"
+        );
+    }
+
+    /// A window's own rows' settings are set within their bounds, shown on
+    /// the page as set, and put back to following every effects window's;
+    /// the Timers panel keeps them as its own, written only once set, and a
+    /// panel kept before them reads as before.
+    #[test]
+    fn the_rows_settings_are_set_shown_and_kept() {
+        let every = EffectRows::default();
+        let mut own = OwnRows::default();
+        rows_set(&mut own, NUMBERS, Some("on")).expect("on");
+        rows_set(&mut own, HEIGHT, Some("24")).expect("a height");
+        rows_set(&mut own, GAP, Some("0")).expect("a gap");
+        assert_eq!(
+            own.over(&every),
+            EffectRows {
+                numbers: true,
+                height: 24,
+                gap: Some(0),
+            }
+        );
+        assert!(rows_set(&mut own, HEIGHT, Some("41")).is_err(), "too tall");
+        assert!(rows_set(&mut own, GAP, Some("wide")).is_err());
+        assert!(rows_set(&mut own, "colour", Some("on")).is_err());
+        let rows = rows_rows(Some(&own), &every);
+        assert!(
+            rows.iter()
+                .filter(|row| !row.key.is_empty())
+                .all(|row| row.here)
+        );
+        rows_set(&mut own, GAP, None).expect("every window's");
+        let gap = rows_rows(Some(&own), &every)
+            .into_iter()
+            .find(|row| row.key == GAP)
+            .expect("its row");
+        assert_eq!(gap.value, hydra_ui::settings::Value::Unset);
+        assert!(!gap.here);
+
+        let mut timers = TimersLook::default();
+        timers_set(&mut timers, HEIGHT, Some("20")).expect("its own");
+        assert_eq!(timers.rows.height, Some(20));
+        assert!(
+            timers_rows(Some(&timers), &every)
+                .iter()
+                .any(|row| row.key == HEIGHT && row.here)
+        );
+        let plain = serde_json::to_string(&TimersLook::default()).expect("written");
+        assert!(!plain.contains("rows"), "{plain}");
+        let written = serde_json::to_string(&timers).expect("written");
+        let read: TimersLook = serde_json::from_str(&written).expect("read");
+        assert_eq!(read, timers);
+        let before: TimersLook =
+            serde_json::from_str(r#"{"lists":[],"only_tracked":false,"missing":false}"#)
+                .expect("read");
+        assert!(before.rows.is_plain());
+    }
+
+    /// A window follows every effects window's choice until its own page
+    /// makes one, and says so; its own wins until put back.
+    #[test]
+    fn a_window_follows_every_effects_window_until_it_says() {
+        let mut every = EffectRows::default();
+        every_set(&mut every, EVERY_NUMBERS, Some("on")).expect("on");
+        every_set(&mut every, EVERY_HEIGHT, Some("12")).expect("a height");
+        every_set(&mut every, EVERY_GAP, Some("2")).expect("a gap");
+        assert!(every_rows(&every).iter().all(|row| row.here));
+        let mut own = OwnRows::default();
+        assert_eq!(own.over(&every), every, "follows");
+        let height = |own: &OwnRows| {
+            rows_rows(Some(own), &every)
+                .into_iter()
+                .find(|row| row.key == HEIGHT)
+                .expect("its row")
+        };
+        assert_eq!(height(&own).from.as_deref(), Some(FROM_EVERY));
+        assert!(!height(&own).here);
+        rows_set(&mut own, HEIGHT, Some("30")).expect("its own");
+        assert_eq!(own.over(&every).height, 30);
+        assert!(own.over(&every).numbers, "the rest still follows");
+        assert!(height(&own).here);
+        assert_eq!(height(&own).from, None);
+        rows_set(&mut own, HEIGHT, None).expect("back");
+        assert_eq!(own.over(&every).height, 12);
+        every_set(&mut every, EVERY_HEIGHT, None).expect("Hydra's");
+        assert_eq!(every.height, BAR_HEIGHT);
+        assert!(
+            every_set(&mut every, HEIGHT, Some("20")).is_err(),
+            "a window's key"
+        );
+        // A window's own kept before it followed reads as its own.
+        let kept: OwnRows =
+            serde_json::from_str(r#"{"numbers":true,"height":16,"gap":0}"#).expect("read");
+        assert_eq!(kept.height, Some(16));
+        assert_eq!(
+            serde_json::to_string(&OwnRows::default()).expect("written"),
+            "{}"
+        );
     }
 
     /// The Missing widget lists every list's missing; nothing missing says so.
@@ -728,7 +1260,9 @@ mod tests {
             Harness::builder()
                 .with_size((300.0, 200.0))
                 .build_ui(move |ui| {
-                    let _ = timers(ui, Some(&state), (Some(&tracked), None), &look);
+                    let rows = EffectRows::default();
+                    let mine = (Some(&tracked), None);
+                    let _ = timers(ui, Some(&state), mine, (&look, &rows));
                 })
         };
         let all = drawn(TimersLook::default());

@@ -23,7 +23,7 @@ use hydra_model::GameState;
 use hydra_model::state::dialogs::{Dialog, Part as DialogPart};
 use serde::{Deserialize, Serialize};
 
-use crate::settings::{Row, RowKind, Value};
+use crate::settings::{Column, Row, RowKind, Value};
 
 /// The game's quick bars, in the menu's order: dialog id, and its name when
 /// the game gives it no title.
@@ -205,7 +205,7 @@ pub fn parts(dialog: &Dialog) -> Vec<BarPart> {
     let mut parts = Vec::new();
     for (_, part) in &dialog.parts {
         let (kind, attrs) = match part {
-            DialogPart::Label(words) => {
+            DialogPart::Label { text: words, .. } => {
                 parts.push(BarPart::Label(words.trim().to_owned()));
                 continue;
             }
@@ -259,14 +259,11 @@ pub fn rows(look: Option<&QuickLook>) -> Vec<Row> {
                every link that names it; it is offered in the bar's menu \
                after the game's own."
             .to_owned(),
-        kind: RowKind::Table(vec![
-            "Page".to_owned(),
-            "Name".to_owned(),
-            "Command".to_owned(),
-        ]),
+        kind: RowKind::Table(Column::all_words(&["Page", "Name", "Command"])),
         value: Value::Table(links.iter().map(|cells| cells.to_vec()).collect()),
         here: false,
         from: None,
+        needs: None,
     }]
 }
 

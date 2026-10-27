@@ -1,0 +1,34 @@
+# Vellum's "cyberpunk-neon" theme, as Hydra wears it.
+name = "Cyberpunk Neon"
+
+[recipe]
+seed = "#ff006e"
+background = "#0a0a0a"
+scheme = "tetradic"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#0a0a0a"
+surface = "#0f0f0f"
+raised = "#0a0a0a"
+inset = "#0f0f0f"
+line = "#00ffff"
+line_strong = "#00ffff"
+text = "#00ff9f"
+muted = "#ff00ff"
+selection = "#280028"
+tab = "#00ff9f"
+tab_shown = "#00ff9f"
+accent = "#ff006e"
+link = "#00f5ff"
+hydra = "#00ffff"
+warning = "#ffff00"
+wrong = "#ff073a"
+speech = "#ff00ff"
+whisper = "#00ffff"
+thought = "#ff006e"
+command = "#00ff9f"
+unhurt = "#000000"

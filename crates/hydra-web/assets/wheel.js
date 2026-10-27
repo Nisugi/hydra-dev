@@ -49,11 +49,15 @@ export class TouchWheel {
 
   #view() {
     const { path } = this.open.ui;
+    // Each ring its own turn: the wheel's at the top, a folder's inside it.
+    const start = path.length
+      ? this.#level(path.slice(0, -1))[path[path.length - 1]]?.start || 0
+      : this.wheel.start || 0;
     return this.#core().buildWheelView(
       this.#level(path),
       path.length > 0,
       this.wheel.back || "down",
-      this.wheel.start || 0,
+      start,
     );
   }
 

@@ -62,21 +62,34 @@ pub const fn level_token(level: usize) -> Token {
 /// fractions of its height.
 #[derive(Clone, Copy)]
 pub enum Shape {
+    /// A circle.
     Circle {
+        /// The centre.
         c: (f32, f32),
+        /// The radius.
         r: f32,
     },
+    /// A block.
     Block {
+        /// The top left corner.
         min: (f32, f32),
+        /// The bottom right corner.
         max: (f32, f32),
     },
+    /// A thick line.
     Line {
+        /// One end.
         a: (f32, f32),
+        /// The other end.
         b: (f32, f32),
+        /// The width.
         w: f32,
     },
+    /// A letter.
     Letter {
+        /// The centre.
         c: (f32, f32),
+        /// The letter.
         letter: &'static str,
     },
 }
@@ -92,6 +105,7 @@ pub struct Part {
     pub name: &'static str,
     /// Where its dot sits, as fractions of the picture.
     pub anchor: (f32, f32),
+    /// Its shape on the body.
     pub shape: Shape,
 }
 

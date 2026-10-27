@@ -72,7 +72,7 @@ impl Ocean {
     #[must_use]
     pub fn course_holding(&self, from: i64, held: Option<Heading>, to: i64) -> Option<Course> {
         let rooms = self.rooms();
-        let at = |uid: i64| rooms.iter().position(|room| room.uid == uid);
+        let at = |uid: i64| self.index_of(uid);
         let (start, goal) = (at(from)?, at(to)?);
         // The least cost found to each place, and the place it came from.
         let mut least = vec![[u32::MAX; 9]; rooms.len()];

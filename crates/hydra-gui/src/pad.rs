@@ -63,7 +63,7 @@ mod write;
 pub(crate) use drive::{Window, focus_of};
 pub(crate) use file::Menu;
 pub(crate) use legend::legend;
-pub(crate) use page::{ControllerPage, ControllerView, PAGE, PageAsked};
+pub(crate) use page::{ControllerPage, ControllerView, PageAsked};
 pub(crate) use wheel::Slice;
 pub(crate) use write::ControllerChange;
 
@@ -305,7 +305,13 @@ impl Pad {
             Some(None) => seed.to_owned(),
             None => return Err("Nothing was changed: the file is still being read.".to_owned()),
         };
-        let (text, done) = write::changed(&old, change)?;
+        // A character's file is changed over everyone's: a table it has
+        // not got yet is taken from there first (`write::changed_over`).
+        let beneath = (path != every).then(|| match self.texts.get(&every) {
+            Some(Some(text)) => text.clone(),
+            _ => file::HYDRAS.to_owned(),
+        });
+        let (text, done) = write::changed_over(&old, beneath.as_deref(), change)?;
         let (read, _) = ControllerFile::read(&text);
         if path == every {
             self.every = read;
@@ -322,7 +328,7 @@ impl Pad {
             &path,
             Box::new(move |now: &str| {
                 let now = if now.is_empty() { seed } else { now };
-                write::changed(now, &change).map(|(text, _)| text)
+                write::changed_over(now, beneath.as_deref(), &change).map(|(text, _)| text)
             }),
         );
         let name = path

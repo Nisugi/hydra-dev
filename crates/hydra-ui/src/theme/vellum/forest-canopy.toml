@@ -1,0 +1,34 @@
+# Vellum's "forest-canopy" theme, as Hydra wears it.
+name = "Forest Canopy"
+
+[recipe]
+seed = "#66bb6a"
+background = "#1a2617"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#1a2617"
+surface = "#1b2e1a"
+raised = "#1a2617"
+inset = "#1b2e1a"
+line = "#2e7d32"
+line_strong = "#2e7d32"
+text = "#e8f5e9"
+muted = "#c8e6c9"
+selection = "#2e7d32"
+tab = "#c5e1a5"
+tab_shown = "#e8f5e9"
+accent = "#66bb6a"
+link = "#81c784"
+hydra = "#66bb6a"
+warning = "#ffb74d"
+wrong = "#f44336"
+speech = "#aed581"
+whisper = "#c8e6c9"
+thought = "#c5e1a5"
+command = "#e8f5e9"
+unhurt = "#000000"

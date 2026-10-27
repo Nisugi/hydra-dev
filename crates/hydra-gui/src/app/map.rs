@@ -201,6 +201,22 @@ impl Mapped {
             .map(|path| format!("Written to {}.", path.display()))
     }
 
+    /// Whether the map is still being loaded or laid out: a view waiting on
+    /// it may be drawn soon with no event to say so.
+    pub(super) fn busy(&self) -> bool {
+        let Some(laid) = &self.held else {
+            return false;
+        };
+        match laid.ready() {
+            None => true,
+            Some(Ok((_, atlas))) => {
+                let (done, all) = atlas.progress();
+                done < all
+            }
+            Some(Err(_)) => false,
+        }
+    }
+
     /// The map and its atlas, once loaded.
     pub(super) fn loaded(&self) -> Option<&(Arc<Map>, Arc<Atlas>)> {
         self.held.as_deref().and_then(Laid::loaded)

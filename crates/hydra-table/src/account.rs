@@ -14,8 +14,12 @@ pub fn data_dir() -> PathBuf {
 /// One character's login details. Holds no secret.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Login {
+    /// The character's name.
     pub character: String,
+    /// The account the character is on.
     pub account: String,
+    /// The game's code at login: `GS3` for Prime, `GST` for Test, `GSF`
+    /// for Shattered.
     pub game_code: String,
 }
 

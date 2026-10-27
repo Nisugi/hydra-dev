@@ -1,0 +1,20 @@
+[package]
+name = "hydra-ledger"
+description = "The ledger: one database file shared by every character, written by one task and read by the reports"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
+# The file itself: SQLite compiled in, so no platform needs a library of its own.
+rusqlite = { version = "0.37", features = ["bundled"] }
+# The writer's channel, and the flush a recorder can wait on.
+tokio = { version = "1", features = ["rt", "sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
+
+[lints]
+workspace = true

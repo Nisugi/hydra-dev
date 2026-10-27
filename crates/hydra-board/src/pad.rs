@@ -31,10 +31,15 @@ pub fn character_path(layouts: &Path, instance: Option<&str>, name: &str) -> Pat
 /// over them key by key, and the legend's entries.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Binds {
+    /// What each bind does, by its key as written: `l2+south`.
     pub by_key: std::collections::BTreeMap<String, Bound>,
+    /// The legend's lines, as the file gives them.
     pub overlay: Vec<String>,
+    /// How the controller feels.
     pub tuning: tuning::Tuning,
+    /// The wheels, by name.
     pub wheels: wheel::Wheels,
+    /// When and how the controller rumbles.
     pub rumble: rumble::Rumble,
 }
 

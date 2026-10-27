@@ -286,6 +286,14 @@ impl CreatureInstance {
         }
     }
 
+    /// Hold a status, with no timer: the `<crtrStatus>` tag says it is on,
+    /// and says when it is not, by leaving it out. A timer it had from a
+    /// message is dropped: the tag is the truth for every status it
+    /// carries.
+    pub fn hold_status(&mut self, status: StatusName) {
+        self.statuses.insert(status, None);
+    }
+
     /// Remove a status. A stun removal retires the crit-table estimate with
     /// it, however much time that estimate had left.
     pub fn remove_status(&mut self, status: StatusName) {
@@ -337,19 +345,19 @@ impl CreatureInstance {
     }
 
     /// [`Self::sync_crtr_status`], the creature `seen` at one time -- the
-    /// game's, as the last prompt gave it, which a replay agrees on -- and
-    /// a status it comes into `started` at another: the game's time now,
-    /// so a status's own few seconds are not spent before it is seen.
+    /// game's, as the last prompt gave it, which a replay agrees on. The
+    /// statuses the tag carries are held with no timer, so when they came
+    /// into being does not matter to them.
     pub fn sync_crtr_status_at(
         &mut self,
         status: &CreatureStatus,
-        (seen, started): (Option<u32>, Option<u32>),
+        (seen, _): (Option<u32>, Option<u32>),
     ) {
         self.touch_seen(seen);
         for s in Status::ALL {
             let canonical = StatusName::from_crtr(s);
             if status.is(s) {
-                self.add_status(canonical, started, None);
+                self.hold_status(canonical);
             } else if self.statuses.contains_key(&canonical) {
                 self.remove_status(canonical);
             }

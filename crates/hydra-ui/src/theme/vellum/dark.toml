@@ -1,0 +1,34 @@
+# Vellum's "dark" theme, as Hydra wears it.
+name = "Vellum Dark"
+
+[recipe]
+seed = "#ffff00"
+background = "#000000"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#000000"
+surface = "#141414"
+raised = "#000000"
+inset = "#1e1e1e"
+line = "#00ffff"
+line_strong = "#00ffff"
+text = "#ffffff"
+muted = "#808080"
+selection = "#4a4a4a"
+tab = "#ffffff"
+tab_shown = "#ffffff"
+accent = "#ffff00"
+link = "#477ab3"
+hydra = "#00ffff"
+warning = "#ffff00"
+wrong = "#ff0000"
+speech = "#53a684"
+whisper = "#60b4bf"
+thought = "#ff8080"
+command = "#ffffff"
+unhurt = "#000000"

@@ -35,11 +35,15 @@ on:
 jobs:
   macos:
     name: Build (macOS arm64)
-    runs-on: ${{ inputs.runner }}
+    # self-hosted alone would match any of the author's machines: the Mac
+    # is asked for by name.
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "macOS"]') || inputs.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # The author's machine keeps its target folder between runs.
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
 
       - name: Build release
         run: cargo build --release -p hydra
@@ -92,8 +96,9 @@ jobs:
           mkdir -p dist work
           [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){2}$ ]] || VERSION="0.0.0"
           APP=work/Hydra.app
-          mkdir -p "$APP/Contents/MacOS"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp target/release/hydra "$APP/Contents/MacOS/hydra"
+          cp crates/hydra/assets/hydra.icns "$APP/Contents/Resources/Hydra.icns"
           cat > "$APP/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -101,6 +106,7 @@ jobs:
           <dict>
             <key>CFBundleDevelopmentRegion</key><string>en</string>
             <key>CFBundleExecutable</key><string>hydra</string>
+            <key>CFBundleIconFile</key><string>Hydra</string>
             <key>CFBundleIdentifier</key><string>dev.hydrafe.desktop</string>
             <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
             <key>CFBundleName</key><string>Hydra</string>

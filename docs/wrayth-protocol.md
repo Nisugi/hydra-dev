@@ -20,15 +20,19 @@ captures. A count is true for the captures it was taken from.
 ### 1.1 The banner decides how much protocol you receive
 
 ```
-/FE:WRAYTH /VERSION:1.0.1.28 /P:WIN_UNKNOWN /XML
+/FE:WRAYTH /VERSION:saga-0.10.4 /P:SAGA /XML
 ```
 
-This string unlocks the extended feed. There is no other negotiation: no capability exchange and
-no option command. The server keys on the banner alone and serves a reduced feed to anything that
-identifies as an older frontend (for example `/FE:STORMFRONT /VERSION:1.0.1.26`).
+This string decides the feed. There is no other negotiation: no capability exchange and no option
+command. The server keys on the banner alone and serves a reduced feed to anything that identifies
+as an older frontend (for example `/FE:STORMFRONT /VERSION:1.0.1.26`). `/FE:WRAYTH` with a current
+version unlocks the extended feed; `/VERSION:saga-0.10.4 /P:SAGA` names the newest client the game
+knows, so a feed the game adds for that client (the Ebon Gate merchants' `<egMerchant>`) is not
+withheld.
 
 The extended feed carries at least `<pulse>`, `<exposeContainer>`, and `<inventoryManager>` in
-reply to `_inventory manager`. The server echoes the version back during setup:
+reply to `_inventory manager`. The server echoes the version back during setup, here from a
+capture taken under `/VERSION:1.0.1.28 /P:WIN_UNKNOWN`:
 
 ```xml
 <settingsInfo  client='1.0.1.28' major='19325' crc='3328816843' instance='GS4'/>

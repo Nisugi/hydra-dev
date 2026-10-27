@@ -376,6 +376,13 @@ impl Ship {
                 from,
                 as_of: self.moves,
             });
+            // A ship stepped onto from land may be another than the one
+            // whose fittings were last read: nothing of those is known of
+            // this one but the gangplank just walked.
+            self.gear = gear::Gear {
+                gangplank_out: Some(true),
+                ..gear::Gear::default()
+            };
         }
     }
 

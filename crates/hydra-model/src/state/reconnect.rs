@@ -36,6 +36,7 @@ impl GameState {
             known_spells,
             worn,
             reserve,
+            society_said,
             bounty,
             kits,
             order_menu,
@@ -70,6 +71,10 @@ impl GameState {
             creatures,
             pending,
             chunk,
+            gemstones_published,
+            worn_published,
+            effects_published,
+            bark_up,
             character,
             inventory,
             inventory_snapshot,
@@ -90,11 +95,13 @@ impl GameState {
         overwatch.clear();
         known_spells.clear();
         bounty.clear();
+        // The game says the society again at the next login.
+        society_said.clear();
         // Kits are known by item id, and every item id changes at a login.
         kits.clear();
         targeting.clear();
         maneuvers.clear();
-        (*cast_time_ends, *stun_ends) = (None, None);
+        *stun_ends = None;
         (*prepared, *prepared_id) = (None, None);
         // Effects keep what they had LEFT, dated again by the next prompt.
         if let Some(then) = ended_at {
@@ -103,6 +110,8 @@ impl GameState {
         for id in super::afflictions::Affliction::ALL {
             status.forget(id.id());
         }
+        // Who leads goes with the group: unknown until a line says again.
+        status.forget("leader");
         inventory_snapshot.lapse();
         worn.drop_partial();
         // Known by item id, which a login changes, and not listed again by
@@ -124,6 +133,10 @@ impl GameState {
 
         // --- Kept: facts the drop did not change, or the burst restates -----
         let _ = (
+            gemstones_published,
+            worn_published,
+            effects_published,
+            bark_up,
             arrivals,
             messages,
             bank,
@@ -133,6 +146,9 @@ impl GameState {
             left_hand,
             right_hand,
             roundtime_ends,
+            // An absolute server time, as roundtime is: cleared,
+            // `in_casttime` would say no during a live one.
+            cast_time_ends,
             vitals,
             objectives,
             learned_commands,

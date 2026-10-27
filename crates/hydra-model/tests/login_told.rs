@@ -142,6 +142,23 @@ fn no_spell_prepared_is_no_object() {
     assert_eq!(state.prepared_id, None);
 }
 
+/// The login's `<roommeta>` comes before its first `<nav>`, and is the
+/// room's: a session knows its room's meta from the login, not from its
+/// first move.
+#[test]
+fn the_login_burst_alone_tells_the_rooms_meta() {
+    let mut state = GameState::default();
+    read(
+        concat!(
+            include_str!("../../hydra-protocol/tests/fixtures/login_setup.xml"),
+            include_str!("../../hydra-protocol/tests/fixtures/login_burst_full.xml"),
+        ),
+        &mut state,
+    );
+    assert!(state.room.id.is_some(), "arrived");
+    assert!(state.room.meta.is_some(), "and told the room's meta");
+}
+
 #[test]
 fn the_room() {
     let (original, told, login) = original_and_told();
@@ -201,4 +218,109 @@ fn what_it_wears_and_its_prompt() {
 #[test]
 fn nothing_before_the_character_is_named() {
     assert_eq!(GameState::default().login(), "");
+}
+
+/// The bounty stream as the login burst gives it, its words and framing as
+/// the game sent them at login on 2026-10-22: told again, so a Lich that
+/// starts late reads the task as one there from the start does.
+#[test]
+fn the_bounty_as_the_game_said_it() {
+    let mut original = GameState::default();
+    read(
+        concat!(
+            include_str!("../../hydra-protocol/tests/fixtures/login_setup.xml"),
+            "<clearStream id='bounty'/><pushStream id='bounty'/>\n",
+            "You succeeded in your task and should report back to the tavernkeeper at Rawknuckle's Common House.\n",
+            "<popStream id='bounty'/>\n",
+            "<prompt time=\"1790000000\">&gt;</prompt>\n",
+        ),
+        &mut original,
+    );
+    assert!(
+        original.bounty.task().is_some(),
+        "the original read the task"
+    );
+    let login = original.login();
+    assert!(
+        login.contains(
+            "<pushStream id=\"bounty\"/>\nYou succeeded in your task and should report back to \
+             the tavernkeeper at Rawknuckle&apos;s Common House.\n<popStream id=\"bounty\"/>"
+        ),
+        "framed as the game frames it, its words on their own lines: {login}"
+    );
+    let mut told = GameState::default();
+    read(&login, &mut told);
+    assert_eq!(told.bounty.task(), original.bounty.task());
+    // Cleared and said again, only the new words are kept.
+    read(
+        "<clearStream id='bounty'/><pushStream id='bounty'/>\nYou are not currently assigned a task.\n<popStream id='bounty'/>\n",
+        &mut original,
+    );
+    let again = original.login();
+    assert!(again.contains("You are not currently assigned a task."));
+    assert!(!again.contains("You succeeded in your task"), "{again}");
+}
+
+/// The society, the reserve, the stow container and the target list, from
+/// the login burst of 2026-10-22 (the target list with a creature in it, as
+/// a hunt states it): told again, a Lich started late knows them as one
+/// there from the start does.
+#[test]
+fn the_society_reserve_containers_and_targets() {
+    let mut original = GameState::default();
+    read(
+        concat!(
+            include_str!("../../hydra-protocol/tests/fixtures/login_setup.xml"),
+            "<clearStream id='reserve' ifClosed=''/><pushStream id='reserve'/>You have the following items reserved for combat:\n",
+            "  Slot 1: a <a exist=\"1012201906\" noun=\"wand\">lapis lazuli wand</a>\n",
+            "  Slot 2: a <a exist=\"1012201905\" noun=\"wand\">twisted wand</a>\n",
+            "<popStream/>\n",
+            "<container id='stow' title=\"My Cloak\" target='#1012201944' location='right' save='' resident='true'/>",
+            "<clearContainer id=\"stow\"/><inv id='stow'>In the <a exist=\"1012201944\" noun=\"cloak\">cloak</a>:</inv>",
+            "<inv id='stow'> a <a exist=\"1012201961\" noun=\"crystal\">bound black crystal</a></inv>",
+            "<inv id='stow'> <a exist=\"1012201958\" noun=\"greaves\">some ora leg greaves</a></inv>\n",
+            "<clearStream id='society'/><pushStream id='society'/>\n",
+            "You currently possess 2,883,401 prestige points.\n",
+            "\n",
+            "It is your duty to oppose the Grimswarm and their allies at every opportunity.\n",
+            "<popStream id='society'/>\n",
+            "<component id='room objs'>You also see <pushBold/>a <a exist=\"2406373\" noun=\"vor'taz\">wart-covered vor'taz</a><popBold/>.</component>\n",
+            "<dialogData id='combat'><dropDownBox id='dDBTarget' value=\"wart-covered vor'taz\" cmd=\"target %dDBTarget%\" tooltip='Select Target' content_text=\"wart-covered vor'taz\" content_value=\"#2406373\"/></dialogData>\n",
+            "<prompt time=\"1790000000\">&gt;</prompt>\n",
+        ),
+        &mut original,
+    );
+    assert_eq!(original.reserve.items().map(<[_]>::len), Some(2), "read");
+    assert!(original.inventory.container("stow").is_some(), "read");
+    assert!(!original.society_said.is_empty(), "read");
+    assert_eq!(original.targeting.ids(), [2_406_373], "read");
+    let login = original.login();
+    let mut told = GameState::default();
+    read(&login, &mut told);
+    assert_eq!(told.reserve.items(), original.reserve.items(), "{login}");
+    let items = |state: &GameState| {
+        state.inventory.container("stow").map(|container| {
+            container
+                .items
+                .iter()
+                .map(|item| item.id.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(items(&told), items(&original), "{login}");
+    assert_eq!(
+        told.inventory
+            .container("stow")
+            .and_then(|c| c.target.clone()),
+        Some("1012201944".to_owned()),
+        "the stow container's own id, which a Lich files its contents under"
+    );
+    assert!(
+        told.society_said
+            .iter()
+            .any(|line| line.contains("oppose the Grimswarm")),
+        "{login}"
+    );
+    assert_eq!(told.targeting.ids(), original.targeting.ids(), "{login}");
+    assert_eq!(told.targeting.current(), original.targeting.current());
 }

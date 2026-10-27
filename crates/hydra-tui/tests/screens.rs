@@ -71,13 +71,14 @@ fn ashryn() -> std::sync::Arc<Seat> {
     seat
 }
 
-/// Hydra's own layout at 100 by 30, the fixture drawn in it.
+/// The default layout, Vellum's sidebar, at the size it was arranged for
+/// with the command line's row below: the fixture drawn in it.
 #[test]
 fn ashryn_mid_hunt_in_the_default_layout() {
     let seat = ashryn();
     let data = std::env::temp_dir().join(format!("hydra-tui-screens-{}", std::process::id()));
     let mut screen = SeatScreen::new(1);
-    let area = Rect::new(0, 0, 100, 30);
+    let area = Rect::new(0, 0, 122, 70);
     screen.use_layout(Layout::default_for((area.width, area.height - 1)));
     let mut buf = Buffer::empty(area);
     let mut hits = Hits::default();

@@ -21,7 +21,12 @@
 //! day in the game (`time_of_day`), a hand empty or holding a kind or name
 //! of thing (`hand_empty`, `hand_holds`), a spell prepared
 //! (`spell_prepared`), and Hydra's own: a flag a trigger set (`flag`), the
-//! room by its title (`room`) and the stance (`stance`).
+//! room by its title (`room`) and the stance (`stance`); the encumbrance
+//! (`encumbrance`) and a counted resource (`resource`); and the target --
+//! the first creature in the room the character may attack -- its status
+//! (`crtr_status`), its classification (`target_flag`), its kind from the
+//! bestiary (`target_kind`) and its health (`target_health`); and how many
+//! creatures the room holds (`creatures`).
 //!
 //! **What is not known is false.** A vital not yet told, an effect list the
 //! game never filled, an indicator never reported: each test reads false,
@@ -41,117 +46,236 @@ use serde::{Deserialize, Serialize};
 pub enum Condition {
     /// Every one holds; none, true.
     All {
+        /// The conditions.
         conditions: Vec<Condition>,
     },
     /// One holds; none, false.
     Any {
+        /// The conditions.
         conditions: Vec<Condition>,
     },
     /// It does not hold.
     Not {
+        /// The condition turned over.
         condition: Box<Condition>,
     },
+    /// An effect is up.
     EffectActive {
+        /// The list it is on.
         category: EffectCategory,
+        /// Its name.
         name: String,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
+    /// An effect is not up.
     EffectInactive {
+        /// The list it would be on.
         category: EffectCategory,
+        /// Its name.
         name: String,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
     /// The seconds an effect has left, compared; false when it is not up
     /// or has no end.
     EffectTime {
+        /// The list it is on.
         category: EffectCategory,
+        /// Its name.
         name: String,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
+        /// How its seconds left are compared to `seconds`.
         cmp: Cmp,
+        /// The seconds compared to.
         seconds: i64,
     },
+    /// Roundtime is running.
     RtActive,
+    /// Casttime is running.
     CtActive,
     /// A status indicator by id, as the game names it, `Icon` and case
     /// aside: `standing`, `kneeling`, `stunned`, `hidden`, `webbed`...
     Indicator {
+        /// The indicator's id.
         id: String,
+        /// Whether it is lit; unwritten, lit.
         #[serde(default = "yes")]
         active: bool,
     },
+    /// A vital compared to a value.
     Vital {
+        /// Which vital.
         vital: VitalKind,
+        /// How it is compared to `value`.
         cmp: Cmp,
+        /// The value compared to, in `unit`.
         value: u32,
+        /// Percent or amount; unwritten, percent.
         #[serde(default)]
         unit: VitalUnit,
     },
     /// A body part's injury compared to a level: 1-3 a wound, 4-6 a scar,
     /// 0 none.
     Injury {
+        /// The body part, by the injury window's id for it.
         area: String,
+        /// How its level is compared to `level`.
         cmp: Cmp,
+        /// The level compared to.
         level: u8,
     },
     /// The spell table states the spell's costs, and the vitals now pay
     /// them; false for a spell it does not know or a vital not told.
     SpellAffordable {
+        /// The spell's number.
         number: u16,
     },
     /// The part of the day in the game, which keeps US Eastern time.
     TimeOfDay {
+        /// The part of the day.
         phase: DayPhase,
     },
+    /// A hand holds nothing.
     HandEmpty {
+        /// Which hand; unwritten, the right.
         #[serde(default)]
         hand: HandSlot,
     },
     /// The hand holds a thing of `item_type` (a kind the object table
     /// names: `weapon`, `gem`...) and of `name`, each when given.
     HandHolds {
+        /// Which hand; unwritten, the right.
         #[serde(default)]
         hand: HandSlot,
+        /// The kind of thing, when it matters.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item_type: Option<String>,
+        /// The thing's name, when it matters.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
     /// A spell is prepared, of `name` when given.
     SpellPrepared {
+        /// The spell's name, when it matters.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
     /// A creature's status, where a creature is in question; a character's
     /// conditions have none, and read it false.
     CrtrStatus {
+        /// The status's id.
         id: String,
+        /// Whether it is on; unwritten, on.
         #[serde(default = "yes")]
         active: bool,
     },
     /// A flag a trigger set is up.
     Flag {
+        /// The flag's name.
         name: String,
+        /// Whether it is up; unwritten, up.
         #[serde(default = "yes")]
         active: bool,
     },
     /// The room's title.
     Room {
+        /// The title.
         name: String,
+        /// How the title is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
     /// The stance: `offensive`, `advance`, `forward`, `neutral`, `guarded`,
     /// `defensive`.
     Stance {
+        /// The stance's name.
         stance: String,
     },
+    /// The encumbrance, by percent.
+    Encumbrance {
+        /// How it is compared to `percent`.
+        cmp: Cmp,
+        /// The percent compared to.
+        percent: u32,
+    },
+    /// A counted resource the character has.
+    Resource {
+        /// Which.
+        resource: ResourceKind,
+        /// How it is compared to `value`.
+        cmp: Cmp,
+        /// The amount compared to.
+        value: u32,
+    },
+    /// The target's classification, as the game states it: `hostile`,
+    /// `disengaged`, `dead`, `sympathetic`, `ascended`, `inferior`,
+    /// `AscensionBoss`, `MiniBoss`, `challenging`, `rider`, `mount`.
+    TargetFlag {
+        /// The flag's name, as the wire writes it.
+        flag: String,
+        /// Whether it is set; unwritten, set.
+        #[serde(default = "yes")]
+        active: bool,
+    },
+    /// The target's kind, from the bestiary by its name.
+    TargetKind {
+        /// Which kind.
+        kind: TargetKindName,
+    },
+    /// The target's health, by percent of what it has at most.
+    TargetHealth {
+        /// How it is compared to `percent`.
+        cmp: Cmp,
+        /// The percent compared to.
+        percent: u32,
+    },
+    /// How many creatures are in the room.
+    Creatures {
+        /// How the count is compared to `count`.
+        cmp: Cmp,
+        /// The count compared to.
+        count: u32,
+        /// Those the character may attack alone; unwritten, every one.
+        #[serde(default)]
+        hostile: bool,
+    },
+}
+
+/// A counted resource.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceKind {
+    /// A sorcerer's shadow essence, 0 to 5.
+    ShadowEssence,
+    /// The society's resource earned this week.
+    ResourceWeekly,
+    /// The society's resource earned in all.
+    ResourceTotal,
+    /// Covert arts charges.
+    CovertArts,
+}
+
+/// What the bestiary says a creature is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetKindName {
+    /// Undead.
+    Undead,
+    /// Living: not undead.
+    Living,
+    /// Noncorporeal: without flesh and blood.
+    Noncorporeal,
 }
 
 const fn yes() -> bool {
@@ -161,9 +285,13 @@ const fn yes() -> bool {
 /// An effect list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EffectCategory {
+    /// The game's Buffs list.
     Buffs,
+    /// The game's Debuffs list.
     Debuffs,
+    /// The game's Cooldowns list.
     Cooldowns,
+    /// The game's Active Spells list.
     ActiveSpells,
 }
 
@@ -184,8 +312,10 @@ impl EffectCategory {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NameMatch {
+    /// The whole name.
     #[default]
     Exact,
+    /// Anywhere in the name.
     Contains,
 }
 
@@ -202,17 +332,22 @@ impl NameMatch {
 /// A comparison, written as its sign.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Cmp {
+    /// Less than.
     #[serde(rename = "<")]
     Lt,
+    /// Less than or equal.
     #[serde(rename = "<=")]
     Le,
+    /// Greater than.
     #[serde(rename = ">")]
     Gt,
+    /// Greater than or equal.
     #[serde(rename = ">=")]
     Ge,
 }
 
 impl Cmp {
+    /// Whether `left` compares so to `right`.
     #[must_use]
     pub const fn holds(self, left: i64, right: i64) -> bool {
         match self {
@@ -224,12 +359,17 @@ impl Cmp {
     }
 }
 
+/// One of the four vitals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VitalKind {
+    /// Health.
     Health,
+    /// Mana.
     Mana,
+    /// Stamina.
     Stamina,
+    /// Spirit.
     Spirit,
 }
 
@@ -248,8 +388,10 @@ impl VitalKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VitalUnit {
+    /// A percent of its most.
     #[default]
     Percent,
+    /// Its amount.
     Absolute,
 }
 
@@ -257,9 +399,13 @@ pub enum VitalUnit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DayPhase {
+    /// From 6 in the morning.
     Dawn,
+    /// From 8 in the morning.
     Day,
+    /// From 6 in the evening.
     Dusk,
+    /// From 8 in the evening.
     Night,
 }
 
@@ -290,8 +436,10 @@ impl DayPhase {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HandSlot {
+    /// The right hand.
     #[default]
     Right,
+    /// The left hand.
     Left,
     /// Left or right.
     Either,
@@ -368,6 +516,15 @@ impl Edge {
     ) -> bool {
         let was = self.last.replace(holds);
         if holds {
+            // Seen only as events come: not held for its rearm, however long
+            // ago it was last seen so, counts, as it would had it been seen.
+            if self.spent
+                && self
+                    .false_since
+                    .is_some_and(|since| now.saturating_duration_since(since) >= rearm)
+            {
+                self.spent = false;
+            }
             self.false_since = None;
             if was == Some(false) && !self.spent {
                 self.spent = true;
@@ -387,7 +544,9 @@ impl Edge {
 /// up, and the time.
 #[derive(Clone, Copy, Debug)]
 pub struct World<'a> {
+    /// The character's state.
     pub state: &'a GameState,
+    /// The flags triggers set.
     pub flags: &'a Flags,
     /// The custom statuses lit, which `indicator` reads as the game's.
     pub statuses: &'a Flags,
@@ -479,11 +638,103 @@ impl Condition {
                 name.as_deref()
                     .is_none_or(|needle| name_match.matches(spell, needle))
             }),
-            Self::CrtrStatus { .. } => false,
+            Self::CrtrStatus { id, active } => target(state).is_some_and(|creature| {
+                hydra_model::state::combat::status::StatusName::parse(id)
+                    .is_some_and(|status| creature.has_status(status, now) == *active)
+            }),
             Self::Flag { name, active } => world.flags.is_up(name, now) == *active,
             Self::Room { name, name_match } => in_room(state, name, *name_match),
             Self::Stance { stance } => in_stance(state, stance),
+            Self::Encumbrance { .. }
+            | Self::Resource { .. }
+            | Self::TargetFlag { .. }
+            | Self::TargetKind { .. }
+            | Self::TargetHealth { .. }
+            | Self::Creatures { .. } => self.holds_beyond(state),
         }
+    }
+
+    /// Whether a test of Hydra's own holds: the encumbrance, a resource,
+    /// the target and the room's creatures.
+    fn holds_beyond(&self, state: &GameState) -> bool {
+        match self {
+            Self::Encumbrance { cmp, percent } => state
+                .character
+                .encumbrance
+                .percent
+                .is_some_and(|now| cmp.holds(i64::from(now), i64::from(*percent))),
+            Self::Resource {
+                resource,
+                cmp,
+                value,
+            } => resource_amount(state, *resource)
+                .is_some_and(|amount| cmp.holds(amount, i64::from(*value))),
+            Self::TargetFlag { flag, active } => target(state).is_some_and(|creature| {
+                hydra_model::state::creature::status::Classification::parse(flag)
+                    .is_some_and(|class| creature.flag(class) == *active)
+            }),
+            Self::TargetKind { kind } => {
+                target(state).is_some_and(|creature| is_kind(&creature.name, *kind))
+            }
+            Self::TargetHealth { cmp, percent } => target(state).is_some_and(|creature| {
+                // Whole percents, in whole numbers.
+                let now =
+                    u64::from(creature.current_hp()) * 100 / u64::from(creature.max_hp().max(1));
+                cmp.holds(i64::try_from(now).unwrap_or(i64::MAX), i64::from(*percent))
+            }),
+            Self::Creatures {
+                cmp,
+                count,
+                hostile,
+            } => {
+                let creatures = state.creatures();
+                let now = if *hostile {
+                    creatures.targets().count()
+                } else {
+                    creatures.in_room().count()
+                };
+                cmp.holds(i64::try_from(now).unwrap_or(i64::MAX), i64::from(*count))
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The target: the first creature in the room the character may attack.
+fn target(state: &GameState) -> Option<&hydra_model::state::creatures::CreatureInstance> {
+    state.creatures().targets().next()
+}
+
+/// A counted resource's amount; none while it is not known.
+fn resource_amount(state: &GameState, resource: ResourceKind) -> Option<i64> {
+    let standing = &state.character.standing;
+    match resource {
+        ResourceKind::ShadowEssence => standing.shadow_essence.map(i64::from),
+        ResourceKind::ResourceWeekly => standing
+            .resources
+            .as_ref()
+            .map(|amounts| i64::from(amounts.weekly)),
+        ResourceKind::ResourceTotal => standing
+            .resources
+            .as_ref()
+            .map(|amounts| i64::from(amounts.total)),
+        ResourceKind::CovertArts => standing.covert_arts_charges.map(i64::from),
+    }
+}
+
+/// Whether the bestiary says the creature called `name` is of `kind`: an
+/// unknown creature is of none.
+fn is_kind(name: &str, kind: TargetKindName) -> bool {
+    let Some(creature) = hydra_model::state::creature::by_name(name)
+        .into_iter()
+        .next()
+    else {
+        return false;
+    };
+    match kind {
+        TargetKindName::Undead => creature.undead == Some(true),
+        TargetKindName::Living => creature.undead == Some(false),
+        TargetKindName::Noncorporeal => creature.blood == Some(false),
     }
 }
 
@@ -494,7 +745,7 @@ fn injury_level(state: &GameState, area: &str) -> u8 {
         if injury.wound > 0 {
             injury.wound
         } else if injury.scar > 0 {
-            injury.scar + 3
+            injury.scar.saturating_add(3)
         } else {
             0
         }

@@ -107,6 +107,9 @@ pub(super) fn inventory(seen: &Seen<'_>, state: &State, width: u16) -> Vec<Row> 
         head.push(word(" ", colors.canvas()));
     }
     head.push(word(summary(snapshot), colors.muted()));
+    if let Some(taken) = hydra_ui::inventory::taken(snapshot, game.game_time_now()) {
+        head.push(word(format!(", {taken}"), colors.muted()));
+    }
     let mut rows = vec![head];
     if !snapshot.is_known() {
         return rows;

@@ -1,7 +1,7 @@
 //! The live connector: log in and open the game connection, once per
 //! connection the session asks for.
 
-use hydra_net::{Credentials, EaccessError, LiveSource, Prefer, Provider};
+use hydra_net::{Credentials, EaccessError, GameSource, Prefer, Provider};
 use hydra_session::{ConnectError, Connector, Retryability};
 
 use crate::account::Login;
@@ -42,9 +42,9 @@ impl std::fmt::Debug for LiveConnector {
 }
 
 impl Connector for LiveConnector {
-    type Source = LiveSource;
+    type Source = GameSource;
 
-    async fn connect(&mut self) -> Result<LiveSource, ConnectError> {
+    async fn connect(&mut self) -> Result<GameSource, ConnectError> {
         self.attempts += 1;
         let who = format!("[{}]", self.login.character);
         eprintln!("{who} [connect] attempt {}: logging in", self.attempts);

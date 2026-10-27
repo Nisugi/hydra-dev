@@ -9,7 +9,7 @@
 //! Lines typed in the window go to the session in order, each written at
 //! once (`SessionHandle::send_typed`), as the terminal client sends them.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -41,7 +41,7 @@ pub trait Windows: Send + Sync {
 /// while they are open, nothing while Hydra rests. They open and close
 /// again and again in one run, each time drawn anew.
 ///
-/// The terminals attached (`hydra tui`) are woken too, each its own screen,
+/// The terminals attached (`hydra-tui`) are woken too, each its own screen,
 /// as many as are attached; raising and the windows' being open are the
 /// windows' alone.
 #[derive(Clone, Default)]
@@ -240,23 +240,43 @@ pub struct Seat {
     keeps_window: AtomicBool,
     /// Its session; `None` for a seat over none, in a test.
     handle: Option<SessionHandle>,
+    /// The runtime the session runs on, where a chain is run: a window
+    /// thread has none of its own.
+    runtime: Option<tokio::runtime::Handle>,
     /// Its skill trainer (`trainer.rs`).
     trainer: Mutex<crate::trainer::Trainer>,
     /// The controller rumbles its highlights called for, by their patterns'
     /// names, until the window takes them.
     rumbles: Mutex<Vec<String>>,
+    /// How many hunts the combat recorder has closed this run: a window
+    /// showing a report runs it again when the count moves.
+    hunts_closed: AtomicU64,
     /// The `.hotbar` lines its command line claimed, typed or put by a
     /// script, until the window presses them.
     hotbar_presses: Mutex<Vec<String>>,
+}
+
+/// The most presses or rumbles kept for the window: a script that puts more
+/// before a frame takes them loses the oldest, rather than banking them.
+const KEPT: usize = 32;
+
+/// Keep `item` among `kept`, the oldest let go past [`KEPT`].
+fn keep(kept: &Mutex<Vec<String>>, item: String) {
+    let mut kept = lock(kept);
+    kept.push(item);
+    if kept.len() > KEPT {
+        let over = kept.len() - KEPT;
+        kept.drain(..over);
+    }
 }
 
 /// Whether `line`, claimed by the command line, is `.hotbar`'s, whatever
 /// the command symbol before it.
 fn is_hotbar_press(line: &str) -> bool {
     let line = line.trim_start_matches(|c: char| !c.is_alphanumeric());
-    line.split_whitespace()
-        .next()
-        .is_some_and(|word| word.eq_ignore_ascii_case("hotbar"))
+    line.split_whitespace().next().is_some_and(|word| {
+        word.eq_ignore_ascii_case("hotbar") || word.eq_ignore_ascii_case("macro")
+    })
 }
 
 impl Seat {
@@ -287,8 +307,10 @@ impl Seat {
             team: std::sync::OnceLock::new(),
             keeps_window: AtomicBool::new(true),
             handle: Some(handle.clone()),
+            runtime: Some(runtime.clone()),
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
+            hunts_closed: AtomicU64::new(0),
             hotbar_presses: Mutex::default(),
         });
         runtime.spawn(hydra_mem::task(
@@ -326,8 +348,10 @@ impl Seat {
             team: std::sync::OnceLock::new(),
             keeps_window: AtomicBool::new(true),
             handle: None,
+            runtime: None,
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
+            hunts_closed: AtomicU64::new(0),
             hotbar_presses: Mutex::default(),
         });
         (seat, lines)
@@ -439,11 +463,46 @@ impl Seat {
         self.log.get()
     }
 
+    /// How many hunts the combat recorder has closed this run.
+    #[must_use]
+    pub fn hunts_closed(&self) -> u64 {
+        self.hunts_closed.load(Ordering::Relaxed)
+    }
+
     /// Send `line` on the character, after whatever was typed before it:
     /// timed from now to its writing (`hydra_ui::perf`).
     pub fn send(&self, line: &str) {
         self.story().typing(std::time::Instant::now());
         let _ = self.typed.send(line.to_owned());
+    }
+
+    /// A chain run on the session, each command through the aliases as a
+    /// typed line is; an idle seat, with no session, sends each command.
+    pub fn run_steps(&self, steps: Vec<hydra_session::steps::Step>) {
+        use hydra_session::steps::Step;
+        self.story().typing(std::time::Instant::now());
+        if let (Some(handle), Some(runtime)) = (&self.handle, &self.runtime) {
+            let handle = handle.clone();
+            runtime.spawn(async move {
+                let _ = handle.run_steps(steps, true).await;
+            });
+            return;
+        }
+        for step in steps {
+            let line = match step {
+                Step::Line(line) => line,
+                Step::Behaviour { word, rest } if rest.is_empty() => word,
+                Step::Behaviour { word, rest } => format!("{word} {rest}"),
+                Step::Wait(_) | Step::Roundtime | Step::Casttime => continue,
+            };
+            let _ = self.typed.send(line);
+        }
+    }
+
+    /// The session's handle, while the seat has one: an idle seat has none.
+    #[must_use]
+    pub fn handle(&self) -> Option<&SessionHandle> {
+        self.handle.as_ref()
     }
 
     /// The story, held while the window draws it.
@@ -461,6 +520,22 @@ impl Seat {
         *lock(&self.lifecycle)
     }
 
+    /// A rumble its highlights called for, kept for the window to take
+    /// while the windows are open; with none, let go, as nothing would take
+    /// it.
+    fn rumble(&self, rumble: &str, wake: &Wake) {
+        if wake.is_open() {
+            keep(&self.rumbles, rumble.to_owned());
+        }
+    }
+
+    /// A `.hotbar` line claimed, kept to be pressed: by the window while
+    /// the windows are open, else by the board's upkeep.
+    fn press_hotbar(&self, line: &str, wake: &Wake) {
+        self.claim_hotbar(line.to_owned());
+        wake.wake(self.id);
+    }
+
     /// The rumbles its highlights called for since last taken.
     pub fn rumbles(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.rumbles))
@@ -468,7 +543,7 @@ impl Seat {
 
     /// `line`, a `.hotbar` line its command line claimed, to be pressed.
     pub fn claim_hotbar(&self, line: String) {
-        lock(&self.hotbar_presses).push(line);
+        keep(&self.hotbar_presses, line);
     }
 
     /// The `.hotbar` lines claimed since last taken, each with its command
@@ -488,6 +563,26 @@ impl Seat {
         lock(&self.trainer).ask(asked);
     }
 
+    /// A line typed for the game, sent: `goals` asks for the trainer, and
+    /// `goals web` for the browser -- on a web page (`page`), the page's.
+    pub fn typed(&self, line: &str, page: bool) {
+        use crate::trainer::Asked;
+        let (line, asked) = crate::trainer::typed(line);
+        if let Some(asked) = asked {
+            self.ask_goals(match asked {
+                Asked::Web if page => Asked::Page,
+                asked => asked,
+            });
+        }
+        self.send(&line);
+    }
+
+    /// The link a page's `goals web` brought, for the page showing this
+    /// character to offer; none once taken.
+    pub fn page_link(&self) -> Option<String> {
+        lock(&self.trainer).page_link()
+    }
+
     /// A change to its trainer's goals: `id` stepped up or down `times`
     /// ranks, every goal put back, or a profile's aimed at.
     pub fn change_goals(&self, change: crate::trainer::Change) {
@@ -505,6 +600,7 @@ impl Seat {
                 return;
             };
             trainer.view.status = crate::trainer::Status::Applying;
+            trainer.view.saved = false;
             (session, goals)
         };
         let seat = Arc::clone(self);
@@ -521,6 +617,7 @@ impl Seat {
         let link = lock(&self.trainer).launched(url);
         match link {
             crate::trainer::Link::Open(url) => wake.open(&url),
+            crate::trainer::Link::Page(url) => lock(&self.trainer).offer(url),
             crate::trainer::Link::Refused => {}
             crate::trainer::Link::Read(url) => {
                 let seat = Arc::clone(self);
@@ -550,12 +647,30 @@ async fn triggered(handle: &SessionHandle, commands: Vec<String>) {
     }
 }
 
+/// A highlight's push to phone: `body`, sent to each phone paired in
+/// `data`, from a task of its own, never waited on.
+fn pushed(seat: &Seat, body: &str, data: &std::path::Path) {
+    let alert = crate::push::Alert {
+        title: seat.name.clone(),
+        body: body.to_owned(),
+        character: seat.name.clone(),
+        game: seat.game.clone(),
+        desktop: String::new(),
+    };
+    let data = data.to_owned();
+    tokio::spawn(async move {
+        for why in crate::push::send(&data, alert).await {
+            eprintln!("[hydra] push: {why}");
+        }
+    });
+}
+
 /// What `seat`'s story has called for since last asked, handed on: its
 /// commands to the game, its sounds and notices to the highlights' desk, its
 /// rumbles to the pad, and its timers to the character. While the
 /// highlights are hushed (`Highlights::hush_for`), the commands, sounds and
 /// rumbles are let go of.
-async fn delivered(seat: &Seat, handle: &SessionHandle, highlights: &Highlights) {
+async fn delivered(seat: &Seat, handle: &SessionHandle, highlights: &Highlights, wake: &Wake) {
     let (calls, timers, sends) = {
         let mut story = seat.story();
         (story.calls(), story.timers(), story.sends())
@@ -566,7 +681,10 @@ async fn delivered(seat: &Seat, handle: &SessionHandle, highlights: &Highlights)
     }
     for call in calls.into_iter().filter(|_| !hushed) {
         if let Some(rumble) = &call.rumble {
-            lock(&seat.rumbles).push(rumble.clone());
+            seat.rumble(rumble, wake);
+        }
+        if let (Some(body), Some(data)) = (&call.push, highlights.data()) {
+            pushed(seat, body, data);
         }
         highlights.call(&seat.name, call);
     }
@@ -615,18 +733,28 @@ async fn feed(
                         if let Event::Claimed(line) = &event
                             && is_hotbar_press(line)
                         {
-                            seat.claim_hotbar(line.clone());
-                            wake.wake(seat.id);
+                            seat.press_hotbar(line, &wake);
                         }
                         if highlights.generation() != built {
                             let (generation, matcher) = highlights.for_character(&character);
                             built = generation;
                             seat.story().highlight_with(Some(matcher));
                         }
-                        if let Event::Frame(frame) = &event
-                            && let hydra_protocol::Frame::LaunchUrl { url } = frame.as_ref()
+                        if let Event::Notice(notice) = &event
+                            && notice.closes_a_hunt()
                         {
-                            seat.launched(url, &wake);
+                            seat.hunts_closed.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if let Event::Frame(frame) = &event {
+                            match frame.as_ref() {
+                                hydra_protocol::Frame::LaunchUrl { url } => {
+                                    seat.launched(url, &wake);
+                                }
+                                hydra_protocol::Frame::EbonGateMerchant(said) => {
+                                    crate::merchants::heard(&seat, said, &highlights);
+                                }
+                                _ => {}
+                            }
                         }
                         hydra_mem::part(hydra_mem::Part::Story, || seat.story().hear(&event));
                         let heard = seat.story().take_merging();
@@ -639,7 +767,7 @@ async fn feed(
                         {
                             wake.hub();
                         }
-                        delivered(&seat, &handle, &highlights).await;
+                        delivered(&seat, &handle, &highlights, &wake).await;
                     }
                     Err(RecvError::Lagged(_)) => seat.story().missed(),
                     Err(RecvError::Closed) => ended = true,
@@ -663,7 +791,7 @@ async fn feed(
                     *lock(&seat.snapshot) = Some(snapshot);
                     // A trigger on a condition alone fires as the story
                     // sees the character, and is handed on as one on a line.
-                    delivered(&seat, &handle, &highlights).await;
+                    delivered(&seat, &handle, &highlights, &wake).await;
                 } else {
                     // The session has ended; its last snapshot stays.
                     *lock(&seat.lifecycle) = State::Closed;
@@ -705,10 +833,8 @@ mod tests {
                 Shown::Prompt(prompt) => prompt.clone(),
                 Shown::Gap => "[gap]".to_owned(),
                 Shown::Hydra(text) => format!("[hydra] {text}"),
-                Shown::Said(notice) => notice.lines().join(
-                    "
-",
-                ),
+                Shown::Picture(picture) => format!("[picture] {}", picture.src),
+                Shown::Said(notice) => notice.lines().join("\n"),
             })
             .collect()
     }
@@ -794,6 +920,35 @@ mod tests {
         assert!(wake.raise_seat(3));
         wake.closed();
         assert!(wake.raised_seats().is_empty(), "closed, the ask goes");
+    }
+
+    /// A `.hotbar` line is kept to be pressed, by the window or else the
+    /// board's upkeep, and the oldest let go past what a frame could take.
+    /// A rumble is kept the same way while the windows are open, and let go
+    /// with none.
+    #[test]
+    fn a_press_is_kept_and_a_rumble_only_for_an_open_window_neither_banked() {
+        let (seat, _lines) = Seat::idle(1, "Ashryn");
+        let wake = Wake::default();
+        seat.press_hotbar(".hotbar combat hide", &wake);
+        seat.rumble("knock", &wake);
+        assert_eq!(
+            seat.hotbar_presses(),
+            [".hotbar combat hide"],
+            "for the upkeep"
+        );
+        assert!(seat.rumbles().is_empty(), "no window to rumble");
+
+        wake.opened(Arc::new(Drawn));
+        for n in 0..KEPT + 5 {
+            seat.press_hotbar(&format!(".hotbar combat {n}"), &wake);
+            seat.rumble(&format!("rumble {n}"), &wake);
+        }
+        let presses = seat.hotbar_presses();
+        assert_eq!(presses.len(), KEPT, "the oldest let go");
+        assert_eq!(presses[0], ".hotbar combat 5");
+        assert_eq!(seat.rumbles().len(), KEPT);
+        assert!(seat.hotbar_presses().is_empty(), "taken once");
     }
 
     #[tokio::test(start_paused = true)]

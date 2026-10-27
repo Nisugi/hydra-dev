@@ -1,0 +1,34 @@
+# Vellum's "arctic-night" theme, as Hydra wears it.
+name = "Arctic Night"
+
+[recipe]
+seed = "#64b5f6"
+background = "#0d1821"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#0d1821"
+surface = "#1a252f"
+raised = "#0d1821"
+inset = "#1a252f"
+line = "#344955"
+line_strong = "#344955"
+text = "#f0f4f8"
+muted = "#cfd8dc"
+selection = "#344955"
+tab = "#b0bec5"
+tab_shown = "#f0f4f8"
+accent = "#64b5f6"
+link = "#4fc3f7"
+hydra = "#64b5f6"
+warning = "#ffab40"
+wrong = "#ff5252"
+speech = "#90a4ae"
+whisper = "#cfd8dc"
+thought = "#b0bec5"
+command = "#f0f4f8"
+unhurt = "#000000"

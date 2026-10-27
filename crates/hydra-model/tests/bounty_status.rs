@@ -179,3 +179,23 @@ fn the_bounty_stream_states_the_task() {
     ));
     assert_eq!(state.bounty.kind(), Some(TaskKind::None), "none, said");
 }
+
+/// The clerk taking a task as done counts it, from a running state, so
+/// a reader can tell the reward from an ordinary pulse. Praise and
+/// clerk vary; a refusal does not count.
+#[test]
+fn a_task_turned_in_is_counted() {
+    let state = fed(
+        "The Adventurer's Guild clerk says, \"All done with that assignment?  Good job, Nisugi!\"\n\
+         <prompt time=\"1\">&gt;</prompt>\n\
+         You have already been assigned a task, Nisugi.\n\
+         <prompt time=\"2\">&gt;</prompt>\n\
+         A grizzled clerk says, \"All done with that assignment?  Not bad.\"\n\
+         <prompt time=\"3\">&gt;</prompt>\n",
+    );
+    assert_eq!(state.bounty.finished, 2);
+    assert_eq!(state.bounty.refusal, Some(Refusal::AlreadyAssigned));
+    let mut fresh = BountyStatus::default();
+    assert!(!fresh.read_line("Good job, Nisugi!"));
+    assert_eq!(fresh.finished, 0);
+}

@@ -20,6 +20,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[cfg(test)]
 use hydra_ui::condition::World;
@@ -54,9 +55,17 @@ pub(crate) struct Hotbars {
     pub(crate) sheets: hydra_ui::hotbar::Sheets,
     /// Each file's text as Hydra has it -- as last read, with the player's
     /// changes made -- by [`Text`]; none before the first read.
-    texts: [Option<Result<String, String>>; 3],
+    texts: [Option<Arc<Result<String, String>>>; 5],
     /// The disk's reads last taken, by their generations.
-    seen: [Option<u64>; 3],
+    seen: [Option<u64>; 5],
+    /// Everyone's macros file and the character's own.
+    macro_paths: Option<(PathBuf, PathBuf)>,
+    /// The macros, everyone's with the character's own over them.
+    pub(crate) macros: hydra_ui::macros::MacroFile,
+    /// The character's own macros alone, as its file has them.
+    pub(crate) macros_own: hydra_ui::macros::MacroFile,
+    /// When each macro last ran, and where.
+    pub(crate) runs: hydra_ui::macros::Runs,
     /// Each button's hotkey, in the bars' order.
     hotkeys: Vec<Hotkey>,
     /// The buttons' keys a keybind holds, which are the keybind's.
@@ -72,16 +81,42 @@ enum Text {
     Own = 1,
     /// The icons folder's sheets.
     Sheets = 2,
+    /// Every character's macros.
+    MacrosEvery = 3,
+    /// The character's own macros.
+    MacrosOwn = 4,
 }
+
+/// The files read, in order.
+const TEXTS: [Text; 5] = [
+    Text::Every,
+    Text::Own,
+    Text::Sheets,
+    Text::MacrosEvery,
+    Text::MacrosOwn,
+];
 
 /// A button's hotkey: the button, the key as written, and the key or why it
 /// is none.
 #[derive(Clone, Debug)]
 struct Hotkey {
-    bar: String,
-    id: String,
+    target: Pressed,
     written: String,
     chord: Result<Chord, String>,
+}
+
+/// What a hotkey presses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Pressed {
+    /// A bar's button, by the bar's name and the button's id.
+    Button {
+        /// The bar.
+        bar: String,
+        /// The button.
+        id: String,
+    },
+    /// A macro, by its name.
+    Macro(String),
 }
 
 impl Hotbars {
@@ -91,8 +126,14 @@ impl Hotbars {
     pub(crate) fn load(layouts: &Path, instance: Option<&str>, name: &str) -> Self {
         let every = layouts.parent().unwrap_or(layouts).join(FILE);
         let own = character_path(layouts, instance, name);
+        let macros_every = layouts
+            .parent()
+            .unwrap_or(layouts)
+            .join(hydra_ui::macros::FILE);
+        let macros_own = hydra_board::macros::character_path(layouts, instance, name);
         let mut hotbars = Self {
             paths: Some((every, own)),
+            macro_paths: Some((macros_every, macros_own)),
             ..Self::default()
         };
         // A window opening reads them afresh, not as another left them.
@@ -107,6 +148,8 @@ impl Hotbars {
             Text::Every => every.clone(),
             Text::Own => own.clone(),
             Text::Sheets => self.icons_dir().join(SHEETS),
+            Text::MacrosEvery => self.macro_paths.as_ref()?.0.clone(),
+            Text::MacrosOwn => self.macro_paths.as_ref()?.1.clone(),
         })
     }
 
@@ -118,12 +161,14 @@ impl Hotbars {
         let disk = crate::disk::Disk::hydras();
         let repaint = repaint.map(crate::repaint);
         let mut changed = false;
-        for text in [Text::Every, Text::Own, Text::Sheets] {
+        for text in TEXTS {
             let Some(path) = self.path(text) else {
                 return;
             };
+            // Shared, not copied: three files' texts would otherwise be
+            // copied out for every open window every frame.
             let read = disk.kept(&key(&path), &path, repaint.as_ref(), |path| {
-                Some(read_or_empty(path))
+                Some(Arc::new(read_or_empty(path)))
             });
             let Some((generation, read)) = read else {
                 continue;
@@ -158,7 +203,7 @@ impl Hotbars {
                 })
                 .unwrap_or_default()
         };
-        let text = |at: Text| match &self.texts[at as usize] {
+        let text = |at: Text| match self.texts[at as usize].as_deref() {
             Some(Ok(text)) => Ok(text.as_str()),
             Some(Err(why)) => Err(why.clone()),
             None => Ok(""),
@@ -172,10 +217,19 @@ impl Hotbars {
         let sheets = text(Text::Sheets).and_then(|text| {
             hydra_ui::hotbar::Sheets::parse(text).map_err(|why| format!("{SHEETS}: {why}"))
         });
+        let macros = |at: Text| {
+            text(at).and_then(|text| {
+                hydra_ui::macros::MacroFile::parse(text)
+                    .map_err(|why| format!("{}: {why}", named(at)))
+            })
+        };
+        let (macros_every, macros_own) = (macros(Text::MacrosEvery), macros(Text::MacrosOwn));
         self.problem = [
             every.as_ref().err(),
             own.as_ref().err(),
             sheets.as_ref().err(),
+            macros_every.as_ref().err(),
+            macros_own.as_ref().err(),
         ]
         .into_iter()
         .flatten()
@@ -184,28 +238,40 @@ impl Hotbars {
         self.sheets = sheets.unwrap_or_default();
         self.own = own.unwrap_or_default();
         self.file = every.unwrap_or_default().merged(self.own.clone());
-        self.hotkeys = self
-            .file
-            .bars
-            .iter()
-            .flat_map(|bar| {
-                bar.buttons.iter().filter_map(|button| {
-                    let written = button.hotkey.as_deref()?.trim();
-                    (!written.is_empty()).then(|| Hotkey {
+        self.macros_own = macros_own.unwrap_or_default();
+        self.macros = macros_every
+            .unwrap_or_default()
+            .merged(self.macros_own.clone());
+        let buttons = self.file.bars.iter().flat_map(|bar| {
+            bar.buttons.iter().filter_map(|button| {
+                let written = button.hotkey.as_deref()?.trim();
+                (!written.is_empty()).then(|| Hotkey {
+                    target: Pressed::Button {
                         bar: bar.name.clone(),
                         id: button.id.clone(),
-                        written: written.to_owned(),
-                        chord: hotkey(written),
-                    })
+                    },
+                    written: written.to_owned(),
+                    chord: hotkey(written),
                 })
             })
-            .collect();
+        });
+        // A macro's key is its own: in every set, or the set it names
+        // (`set`), which the window keeps apart (`keys`).
+        let macros = self.macros.macros.iter().filter_map(|made| {
+            let written = made.key.as_deref()?.trim();
+            (!written.is_empty()).then(|| Hotkey {
+                target: Pressed::Macro(made.name.clone()),
+                written: written.to_owned(),
+                chord: hotkey(written),
+            })
+        });
+        self.hotkeys = buttons.chain(macros).collect();
     }
 
     /// Why a file does not read, or a change to one was not written, when
     /// that is so.
     pub(crate) fn problem(&self) -> Option<String> {
-        let unwritten = [Text::Every, Text::Own, Text::Sheets]
+        let unwritten = TEXTS
             .into_iter()
             .filter_map(|text| self.path(text))
             .filter_map(|path| crate::store::failed(&path))
@@ -230,13 +296,13 @@ impl Hotbars {
         edit: impl Fn(&str) -> Result<String, String> + Clone + Send + 'static,
     ) -> Result<(), String> {
         let path = self.path(text).ok_or("Nothing is saved here.")?;
-        let now = match &self.texts[text as usize] {
+        let now = match self.texts[text as usize].as_deref() {
             Some(Ok(now)) => now.clone(),
             Some(Err(why)) => return Err(why.clone()),
             None => return Err("the hotbars are not read yet".to_owned()),
         };
         let changed = edit(&now)?;
-        self.texts[text as usize] = Some(Ok(changed));
+        self.texts[text as usize] = Some(Arc::new(Ok(changed)));
         self.parse();
         let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
         crate::store::edit(&dir, &path, Box::new(move |now: &str| edit(now)));
@@ -256,23 +322,24 @@ impl Hotbars {
 
     /// The button `chord` presses, by its bar and id: the first with that
     /// key, when no keybind holds it.
-    pub(crate) fn pressed_by(&self, chord: &Chord) -> Option<(&str, &str)> {
+    pub(crate) fn pressed_by(&self, chord: &Chord) -> Option<&Pressed> {
         if self.taken.contains(chord) {
             return None;
         }
         self.hotkeys
             .iter()
             .find(|hotkey| hotkey.chord.as_ref() == Ok(chord))
-            .map(|hotkey| (hotkey.bar.as_str(), hotkey.id.as_str()))
+            .map(|hotkey| &hotkey.target)
     }
 
     /// The bar `bar`'s button `id`'s hotkey, as the keybinds file writes a
     /// key; or why it presses nothing. None when it has none.
     pub(crate) fn hotkey_of(&self, bar: &str, id: &str) -> Option<Result<String, String>> {
-        let hotkey = self
-            .hotkeys
-            .iter()
-            .find(|hotkey| hotkey.bar == bar && hotkey.id == id)?;
+        let target = Pressed::Button {
+            bar: bar.to_owned(),
+            id: id.to_owned(),
+        };
+        let hotkey = self.hotkeys.iter().find(|hotkey| hotkey.target == target)?;
         let written = &hotkey.written;
         Some(match &hotkey.chord {
             Err(why) => Err(format!("its key {written} presses nothing: {why}")),
@@ -281,8 +348,15 @@ impl Hotbars {
                 chord.written()
             )),
             Ok(chord) => match self.pressed_by(chord) {
-                Some((first_bar, first)) if (first_bar, first) != (bar, id) => Err(format!(
+                Some(Pressed::Button {
+                    bar: first_bar,
+                    id: first,
+                }) if (first_bar.as_str(), first.as_str()) != (bar, id) => Err(format!(
                     "its key {} presses nothing: {first_bar}'s {first} has it first",
+                    chord.written()
+                )),
+                Some(Pressed::Macro(first)) => Err(format!(
+                    "its key {} presses nothing: the macro {first} has it first",
                     chord.written()
                 )),
                 _ => Ok(chord.written()),
@@ -319,13 +393,16 @@ impl Hotbars {
             if bound(&chord) {
                 return true;
             }
-            let Some((bar, button)) = self.pressed_by(&chord) else {
+            let Some(target) = self.pressed_by(&chord) else {
                 return true;
             };
             if !*repeat {
-                pressed.push(Macro::Hotbar {
-                    bar: bar.to_owned(),
-                    button: button.to_owned(),
+                pressed.push(match target {
+                    Pressed::Button { bar, id } => Macro::Hotbar {
+                        bar: bar.clone(),
+                        button: id.clone(),
+                    },
+                    Pressed::Macro(name) => Macro::Run(name.clone()),
                 });
             }
             false
@@ -366,7 +443,7 @@ impl Hotbars {
     /// The files read again now, off the window's thread.
     pub(crate) fn reload(&mut self) {
         let disk = crate::disk::Disk::hydras();
-        for text in [Text::Every, Text::Own, Text::Sheets] {
+        for text in TEXTS {
             if let Some(path) = self.path(text) {
                 disk.look_again(&key(&path));
             }
@@ -440,12 +517,10 @@ impl Hotbars {
             .map(|name| name.to_string_lossy().into_owned())
             .filter(|name| name.to_ascii_lowercase().ends_with(".png"))
             .ok_or("an icon is a PNG file")?;
-        let dir = self.icons_dir();
-        let into = dir.join(&name);
-        if file != into {
-            crate::store::copy(&dir, &into, file.to_owned());
-        }
-        Ok(match sheet {
+        // The manifest's change made, or refused, before the image is
+        // copied: a refusal copies nothing, so an icon of that name is
+        // never replaced by an import said not to be done.
+        let said = match sheet {
             Some((sheet, cell)) => {
                 let (named, path) = (sheet.to_owned(), name.clone());
                 self.change(Text::Sheets, move |now| {
@@ -454,7 +529,13 @@ impl Hotbars {
                 format!("{name} is the sheet {sheet}, in cells of {cell} px.")
             }
             None => format!("{name} is in the icons folder."),
-        })
+        };
+        let dir = self.icons_dir();
+        let into = dir.join(&name);
+        if file != into {
+            crate::store::copy(&dir, &into, file.to_owned());
+        }
+        Ok(said)
     }
 }
 
@@ -529,7 +610,9 @@ pub(crate) fn with_bar(old: &str, bar: &Bar, replacing: Option<&str>) -> Result<
         bars.iter()
             .position(|one| one.get("name").and_then(Item::as_str) == Some(name))
     };
-    let at = named(replacing.unwrap_or(&bar.name));
+    // Only the bar it was takes its place: a new one (`replacing` none)
+    // never takes the place of a bar that has its name.
+    let at = replacing.and_then(named);
     if let Some(other) = named(&bar.name)
         && Some(other) != at
     {

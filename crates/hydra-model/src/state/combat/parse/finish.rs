@@ -3,23 +3,44 @@
 
 use std::collections::BTreeMap;
 
+use crate::state::combat::defs::defs;
 use crate::state::combat::event::{AttackEvent, ChunkFacts, EventTarget, Fact};
+use crate::state::combat::outcome::OutcomeKind;
 
 use super::cursor::Cursor;
 
 impl Cursor<'_> {
     /// Close the chunk and produce its facts.
     pub fn finish(mut self) -> ChunkFacts {
+        // A shake of the ground that did not fell us: the game prints
+        // nothing for a warding made, so the shake stands as it.
+        for id in 0..self.pool.len() {
+            let e = &self.pool[id];
+            if e.name == "tremors" && e.inbound && e.outcomes.is_empty() && e.attack_born {
+                self.pool[id].outcomes.push(OutcomeKind::Resisted);
+            }
+        }
         // The last event -- unless it is a bare gesture whose spell result
         // has not arrived: "You gesture at X." ends a chunk, and the lash
         // opens the next. Held for ONE chunk.
         if let Some(cur) = self.current {
             let e = self.ev(cur);
-            if self.bare_cast(cur) && !e.held && e.attacker.is_none() {
+            // A creature's attack rolled but not yet resolved is held the
+            // same way: its "Warded off!" or its fear's result can come
+            // after the prompt.
+            let rolled_inbound = e.inbound
+                && !e.held
+                && e.outcomes.is_empty()
+                && e.hits.is_empty()
+                && !e.resolutions.is_empty();
+            if (self.bare_cast(cur) && !e.held && e.attacker.is_none()) || rolled_inbound {
                 let mut held = e.clone();
                 held.root = None;
                 held.parent = None;
                 self.tracker.held_cast = Some(held);
+                // Queued already by an earlier line: it leaves with the
+                // next chunk, not this one.
+                self.events.retain(|&id| id != cur);
             } else if self.savable(cur) {
                 self.save_event(cur);
             }
@@ -60,6 +81,41 @@ impl Cursor<'_> {
         // known target are HELD for one chunk (dispel-on-nock); one already
         // held once is wrapped as its own event so the damage is not dropped.
         let pending = std::mem::take(&mut self.pending_flares);
+        // A reactive flare no attack line preceded: the bark absorbed a blow
+        // the reader has no line for. The blow was real and was stopped, so
+        // it is an inbound attack of its own, intercepted.
+        // Only a barrier's: a sidestep or a warding's flare says nothing
+        // was stopped.
+        let (reactive, pending): (Vec<_>, Vec<_>) = pending
+            .into_iter()
+            .partition(|f| f.reactive && defs().barrier(&f.name).is_some());
+        // The game prints an absorb before the maneuver it absorbed: a
+        // reactive flare with no attack line before it goes to the first
+        // inbound attack of the chunk that has no barrier of its own yet.
+        let mut reactive = reactive;
+        let mut kept = Vec::new();
+        for f in reactive.drain(..) {
+            let later = self.events.iter().copied().find(|id| {
+                let e = self.ev(*id);
+                // A flare after the attack's line is claimed as it is read,
+                // so what is still pending here came before any attack.
+                e.inbound && !e.flares.iter().any(|g| g.reactive)
+            });
+            match later {
+                Some(id) => self.ev_mut(id).flares.push(f),
+                None => kept.push(f),
+            }
+        }
+        let reactive = kept;
+        for f in reactive {
+            let mut ev = self.blank("unknown", EventTarget::None);
+            ev.inbound = true;
+            ev.attacker.clone_from(&f.attacker);
+            ev.outcomes.push(OutcomeKind::Intercept);
+            ev.flares.push(f);
+            let id = self.open(ev);
+            self.events.push(id);
+        }
         let (hold, wrap): (Vec<_>, Vec<_>) = pending
             .into_iter()
             .partition(|f| f.target.is_some() && !f.hits.is_empty() && !f.held);
@@ -110,7 +166,7 @@ impl Cursor<'_> {
                 e
             })
             .collect();
-        let facts = self
+        let facts: Vec<Fact> = self
             .facts
             .into_iter()
             .map(|f| match f {
@@ -132,10 +188,26 @@ impl Cursor<'_> {
                 other => other,
             })
             .collect();
+        let marks =
+            crate::state::combat::marks::line_marks(&events, &facts, &self.announced, self.lines);
+        let round = self.tracker.volley_round.filter(|r| *r > 0);
+        let mut events = events;
+        for ev in &mut events {
+            if ev.name == "volley" && !ev.inbound {
+                ev.round = round;
+            }
+        }
         ChunkFacts {
             events,
             facts,
             at: self.at,
+            marks,
+            // Stamped by the state as the chunk closes, from the room and
+            // the character.
+            room_targets: 0,
+            gemstones: None,
+            worn: None,
+            effects: None,
         }
     }
 }

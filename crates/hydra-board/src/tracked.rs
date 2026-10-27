@@ -262,7 +262,7 @@ const HEADINGS: [&str; 6] = ["List", "Name", "Label", "Colour", "Command", "Miss
 /// The tracked effects as a settings row: a table, a row each.
 #[must_use]
 pub fn table(tracked: &TrackedEffects) -> hydra_ui::settings::Row {
-    use hydra_ui::settings::{Row, RowKind, Value};
+    use hydra_ui::settings::{Column, Row, RowKind, Value};
     let rows = tracked
         .effects
         .iter()
@@ -280,14 +280,26 @@ pub fn table(tracked: &TrackedEffects) -> hydra_ui::settings::Row {
     Row {
         key: TABLE.to_owned(),
         label: "Tracked effects".to_owned(),
-        help: "The character's, shared by every effect list. List is Active \
-               spells, Buffs, Debuffs or Cooldowns; Colour #rrggbb or empty; \
+        help: "The character's, shared by every effects window. List is Active \
+               spells, Buffs, Debuffs or Cooldowns; a Colour of its own or none; \
                Missing yes or no. Right-click a row in a list to track it."
             .to_owned(),
-        kind: RowKind::Table(HEADINGS.map(str::to_owned).to_vec()),
+        kind: RowKind::Table(
+            HEADINGS
+                .iter()
+                .map(|heading| {
+                    if *heading == "Colour" {
+                        Column::colour_or_none(heading)
+                    } else {
+                        Column::words(heading)
+                    }
+                })
+                .collect(),
+        ),
         value: Value::Table(rows),
         here: false,
         from: None,
+        needs: None,
     }
 }
 

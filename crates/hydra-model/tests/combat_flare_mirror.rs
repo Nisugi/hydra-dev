@@ -151,11 +151,11 @@ fn a_reused_name_keeps_the_shipped_flags() {
             None => assert!(!d.flag("aoe") && !d.flag("spawns"), "{}", d.name),
         }
     }
-    assert_eq!(reused, 75);
+    assert_eq!(reused, 77);
     // the two that matter most to the state machine
     let named = |key: &str| mirror().iter().find(|d| d.extra("key") == Some(key));
     assert!(named("Blink").is_some_and(|d| d.name == "blink" && d.flag("spawns")));
-    assert!(named("MirrorImage_GS").is_some_and(|d| d.name == "mirror_image"));
+    assert!(named("MirrorImage_GS").is_some_and(|d| d.name == "mirror_image_atk"));
 }
 
 /// **Every message the table knows is read as its flare** -- all 458, less
@@ -264,7 +264,8 @@ fn a_weapon_flare_is_read_in_either_verb_number() {
 
 /// **One ensorcell proc is one flare.** The benefit line after the shipped
 /// `ensorcell` line is the same proc (`attack.txt`, and three more replay
-/// fixtures), so the table's `Ensorcell_*` rows are left out.
+/// fixtures), so the table's `Ensorcell_*` rows are left out: the benefit
+/// is the flare's kind instead.
 #[test]
 fn an_ensorcell_proc_is_one_flare() {
     let orc = bolded(4242, "orc", "a greater orc");
@@ -277,10 +278,47 @@ fn an_ensorcell_proc_is_one_flare() {
     ]);
     assert_eq!(f.events.len(), 1);
     assert_eq!(flares(&f.events[0]), ["ensorcell"]);
+    assert_eq!(f.events[0].flares[0].kind.as_deref(), Some("acuity"));
     for benefit in ["healed", "empowered", "rejuvenated", "reinvigorated"] {
         let line = line_of(&format!("You feel {benefit}!"));
         assert_eq!(FlareLine::classify(&line), None, "{benefit}");
     }
+}
+
+/// **Each ensorcell benefit is its flare's kind**: the line right after
+/// our flare says which of the five it gave. A benefit line after no
+/// ensorcell flare is no flare's, and stays unread.
+#[test]
+fn each_ensorcell_benefit_is_its_flares_kind() {
+    let orc = bolded(4242, "orc", "a greater orc");
+    for (said, kind) in [
+        ("healed", "health"),
+        ("empowered", "mana"),
+        ("reinvigorated", "stamina"),
+        ("rejuvenated", "spirit"),
+        ("energized", "acuity"),
+    ] {
+        let f = parse(&[
+            &format!("You swing a mithril war-hammer at {orc}!"),
+            "  AS: +400 vs DS: +200 with AvD: +30 + d100 roll: +50 = +280",
+            "   ... and hits for 30 points of damage!",
+            " ** Necrotic energy from your mithril war-hammer overflows into you! **",
+            &format!("   You feel {said}!"),
+        ]);
+        assert_eq!(f.events.len(), 1, "{said}");
+        assert_eq!(flares(&f.events[0]), ["ensorcell"], "{said}");
+        assert_eq!(f.events[0].flares[0].kind.as_deref(), Some(kind), "{said}");
+    }
+    let f = parse(&[
+        &format!("You swing a mithril war-hammer at {orc}!"),
+        "  AS: +400 vs DS: +200 with AvD: +30 + d100 roll: +50 = +280",
+        "   ... and hits for 30 points of damage!",
+        "   You feel healed!",
+    ]);
+    assert!(
+        f.events.iter().all(|e| e.flares.is_empty()),
+        "no ensorcell flare, no benefit"
+    );
 }
 
 /// **A custom flare text owns its damage.** Without this table the second

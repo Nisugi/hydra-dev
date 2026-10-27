@@ -37,11 +37,16 @@ impl Say {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Mark {
+    /// By its name alone: set until cleared.
     Named(String),
+    /// With how long, or that it is cleared.
     Full {
+        /// Its name.
         name: String,
+        /// Set for this long; none, until cleared.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         seconds: Option<u32>,
+        /// Cleared rather than set.
         #[serde(default, skip_serializing_if = "is_false")]
         clear: bool,
     },
@@ -83,7 +88,9 @@ pub struct Rule {
     /// The group it is listed in, and switched off with.
     #[serde(default = "general", skip_serializing_if = "is_general")]
     pub category: String,
-    /// The words it looks for.
+    /// The words it looks for: several with `|` between them, each
+    /// trimmed (`Nisugi | Ashryn`); one alone, as written. A `|` to look
+    /// for takes a pattern, `\|`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     /// A pattern it looks for instead (Rust's `regex`: no look-around).
@@ -111,10 +118,13 @@ pub struct Rule {
     /// groups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub substitute: Option<String>,
-    /// The line sent to this stream's windows, out of the story.
+    /// The line sent to this stream's windows: made a stream rule when Hydra
+    /// reads the file ([`HighlightFile::redirects`]), and taken off. It does
+    /// nothing here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redirect: Option<String>,
-    /// The line redirected is kept where it was as well.
+    /// The line sent is kept where it was as well: made a stream rule's
+    /// with [`Self::redirect`].
     #[serde(default, skip_serializing_if = "is_false")]
     pub copy: bool,
     /// A flag set or cleared: what a condition's `flag` reads.
@@ -146,6 +156,9 @@ pub struct Rule {
     /// A notification from the computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<Say>,
+    /// A banner on each phone paired for push (HydraFE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<Say>,
     /// Words spoken aloud by the computer's voice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speak: Option<Say>,
@@ -153,6 +166,11 @@ pub struct Rule {
     /// `long`, `double`, or one of the controller file's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rumble: Option<String>,
+    /// A picture placed in the story after the line it found: an `https://`
+    /// address, a data URI, or a file in the pictures folder, as a script's
+    /// is (`crate::picture`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     /// Seconds before its sound, banner or notification comes again; 3
     /// unless said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -192,6 +210,12 @@ pub struct Rule {
     /// Whose it is, by name or `GAME:Name`; none, everyone's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub characters: Vec<String>,
+    /// Only the lines in this stream, as they reach it: those the game
+    /// sends there, those a stream rule puts there, and the lookout's
+    /// (`lookout`); never the main window's. With no words to look for, it
+    /// takes every line there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     /// Where it came from, when an import brought it: importing that file
     /// again replaces what it brought.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -224,8 +248,10 @@ impl Default for Rule {
             volume: None,
             alert: None,
             notify: None,
+            push: None,
             speak: None,
             rumble: None,
+            picture: None,
             when: None,
             rearm: None,
             cooldown: None,
@@ -236,6 +262,7 @@ impl Default for Rule {
             down: None,
             list: None,
             characters: Vec::new(),
+            stream: None,
             origin: None,
             off: false,
         }
@@ -318,11 +345,153 @@ impl HighlightFile {
     pub fn category_on(&self, category: &str) -> bool {
         self.categories.get(category).copied().unwrap_or(true)
     }
+
+    /// The stream rules its highlights that send their line to another
+    /// stream ([`Rule::redirect`]) are, in their names' order: each finds
+    /// what its highlight finds, capitals counting as it says, in every
+    /// stream, for every character; off while the highlight or its category
+    /// is.
+    #[must_use]
+    pub fn redirects(&self) -> Vec<hydra_session::stream_rules::Rule> {
+        self.rules
+            .iter()
+            .filter_map(|(name, rule)| {
+                let to = rule
+                    .redirect
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|to| !to.is_empty())?;
+                Some(hydra_session::stream_rules::Rule {
+                    name: name.clone(),
+                    text: None,
+                    regex: Some(super::matcher::pattern_of(rule)?),
+                    from: None,
+                    fighting: false,
+                    marked: false,
+                    creature: Vec::new(),
+                    to: to.to_owned(),
+                    copy: rule.copy,
+                    off: rule.off || !self.category_on(&rule.category),
+                })
+            })
+            .collect()
+    }
+
+    /// Every highlight's [`Rule::redirect`] taken off, once
+    /// [`Self::redirects`] has made the stream rules of them: a highlight
+    /// that did nothing else goes. Whether any was taken.
+    pub fn take_redirects(&mut self) -> bool {
+        let mut taken = false;
+        self.rules.retain(|_, rule| {
+            if rule.redirect.is_none() && !rule.copy {
+                return true;
+            }
+            taken = true;
+            rule.redirect = None;
+            rule.copy = false;
+            does_more(rule)
+        });
+        taken
+    }
+}
+
+/// Whether `rule` does anything to its line or for the player but send it
+/// to another stream.
+fn does_more(rule: &Rule) -> bool {
+    rule.color.is_some()
+        || rule.background.is_some()
+        || rule.squelch
+        || rule.substitute.is_some()
+        || rule.flag.is_some()
+        || rule.status.is_some()
+        || rule.send.is_some()
+        || rule.sound.is_some()
+        || rule.alert.is_some()
+        || rule.notify.is_some()
+        || rule.push.is_some()
+        || rule.speak.is_some()
+        || rule.rumble.is_some()
+        || rule.picture.is_some()
+        || rule.timer.is_some()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A highlight that sends its line to another stream is a stream rule:
+    /// its words found as it finds them, capitals and whole words as it
+    /// says, off with its category; taken off, a highlight that did nothing
+    /// else goes, and one that colours stays, coloured.
+    #[test]
+    fn a_redirect_is_a_stream_rule() {
+        let mut file = HighlightFile::default();
+        file.rules.insert(
+            "lnet".to_owned(),
+            Rule {
+                category: "Chat".to_owned(),
+                text: Some("[LNet] | [Merchant]".to_owned()),
+                whole_word: true,
+                redirect: Some(" lnet ".to_owned()),
+                copy: true,
+                ..Rule::default()
+            },
+        );
+        file.rules.insert(
+            "loot".to_owned(),
+            Rule {
+                regex: Some(r"\d+ silvers?".to_owned()),
+                case_sensitive: true,
+                color: Some("#ecc013".to_owned()),
+                redirect: Some("loot".to_owned()),
+                ..Rule::default()
+            },
+        );
+        file.rules.insert(
+            "plain".to_owned(),
+            Rule {
+                text: Some("Bob".to_owned()),
+                color: Some("#ffffff".to_owned()),
+                ..Rule::default()
+            },
+        );
+        file.categories.insert("Chat".to_owned(), false);
+        let made = file.redirects();
+        let regexes: Vec<(&str, Option<&str>, &str, bool, bool)> = made
+            .iter()
+            .map(|rule| {
+                (
+                    rule.name.as_str(),
+                    rule.regex.as_deref(),
+                    rule.to.as_str(),
+                    rule.copy,
+                    rule.off,
+                )
+            })
+            .collect();
+        assert_eq!(
+            regexes,
+            [
+                (
+                    "lnet",
+                    Some(r"(?i)\[LNet\]|\[Merchant\]"),
+                    "lnet",
+                    true,
+                    true
+                ),
+                ("loot", Some(r"\d+ silvers?"), "loot", false, false),
+            ]
+        );
+        assert!(made.iter().all(|rule| rule.check().is_ok()));
+        assert!(file.take_redirects());
+        assert!(!file.rules.contains_key("lnet"), "it did nothing else");
+        let loot = &file.rules["loot"];
+        assert_eq!((loot.redirect.as_deref(), loot.copy), (None, false));
+        assert_eq!(loot.color.as_deref(), Some("#ecc013"));
+        assert!(file.rules.contains_key("plain"));
+        assert!(!file.take_redirects(), "none left");
+        assert!(file.redirects().is_empty());
+    }
 
     #[test]
     fn a_file_reads_and_writes_back_what_it_says() {

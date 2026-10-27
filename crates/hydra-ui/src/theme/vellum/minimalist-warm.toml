@@ -1,0 +1,34 @@
+# Vellum's "minimalist-warm" theme, as Hydra wears it.
+name = "Minimalist Warm"
+
+[recipe]
+seed = "#de8d58"
+background = "#f8f3e9"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#f8f3e9"
+surface = "#efe5d8"
+raised = "#f8f3e9"
+inset = "#efe5d8"
+line = "#885f40"
+line_strong = "#885f40"
+text = "#3d2a1f"
+muted = "#755c46"
+selection = "#e5d3c1"
+tab = "#3d2a1f"
+tab_shown = "#3d2a1f"
+accent = "#de8d58"
+link = "#4f73a0"
+hydra = "#885f40"
+warning = "#de8d58"
+wrong = "#c53e3e"
+speech = "#81ba74"
+whisper = "#755c46"
+thought = "#de8d58"
+command = "#3d2a1f"
+unhurt = "#000000"

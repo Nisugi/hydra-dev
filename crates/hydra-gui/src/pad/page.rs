@@ -12,8 +12,6 @@
 //! *Test*. **Tuning** is `[controller_tuning]`'s every field, written as it
 //! is let go.
 
-use egui::RichText;
-
 use super::ControllerFile;
 use super::file::Bound;
 use super::names::{BUTTONS, BindKey};
@@ -22,9 +20,6 @@ use super::tuning::Tuning;
 use super::wheel::FireMode;
 use super::write::{BindTo, ControllerChange, Tuned};
 use crate::keys::{Action, Macro};
-
-/// The *Controller* page's id.
-pub(crate) const PAGE: &str = "controller";
 
 /// What the page draws from.
 #[derive(Clone, Copy, Debug)]
@@ -200,12 +195,15 @@ impl ControllerPage {
         ui: &mut egui::Ui,
         view: &ControllerView<'_>,
     ) -> Option<PageAsked> {
-        ui.weak(view.from);
-        ui.weak(if view.connected {
-            "A controller is connected."
-        } else {
-            "No controller is connected."
-        });
+        crate::form::head(ui, "Controller", Some(view.from));
+        crate::form::hint(
+            ui,
+            if view.connected {
+                "A controller is connected."
+            } else {
+                "No controller is connected."
+            },
+        );
         ui.horizontal(|ui| {
             for (tab, name) in [
                 (Tab::Bindings, "Bindings"),
@@ -253,7 +251,14 @@ impl ControllerPage {
                 None => {}
             }
             ui.separator();
-        } else if ui.button("Add a bind").clicked() {
+        } else if ui
+            .button("Add a bind")
+            .on_hover_text(
+                "A controller button, alone or held with a modifier, and what it does: \
+                 commands, an action, a wheel, or being a modifier itself",
+            )
+            .clicked()
+        {
             self.form = Some(Form::default());
         }
         let legend = legend_of(view);
@@ -271,12 +276,28 @@ impl ControllerPage {
             )
             .collect();
         rows.sort_by_key(|(key, ..)| order(key));
+        if let Some(now) = self.binds_grid(ui, view, rows, &legend) {
+            asked = Some(now);
+        }
+        asked
+    }
+
+    /// The binds, a row each: whose, the bind, what it does, whether the
+    /// legend lists it, and Edit and Remove. What a row asked.
+    fn binds_grid(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: &ControllerView<'_>,
+        rows: Vec<(String, &Bound, bool)>,
+        legend: &[String],
+    ) -> Option<PageAsked> {
+        let mut asked = None;
         egui::Grid::new("controller-binds")
             .num_columns(5)
             .striped(true)
             .show(ui, |ui| {
                 for heading in ["Whose", "Bind", "Does", "Legend", ""] {
-                    ui.label(RichText::new(heading).weak());
+                    crate::form::column(ui, heading);
                 }
                 ui.end_row();
                 for (key, bound, here) in rows {
@@ -293,7 +314,11 @@ impl ControllerPage {
                         other => other.said(),
                     });
                     let mut listed = legend.contains(&key);
-                    if ui.checkbox(&mut listed, "").changed() {
+                    if ui
+                        .checkbox(&mut listed, "")
+                        .on_hover_text("Listed in the legend the screen shows")
+                        .changed()
+                    {
                         let mut keys: Vec<String> = legend
                             .iter()
                             .filter(|listed| **listed != key)
@@ -305,10 +330,19 @@ impl ControllerPage {
                         asked = Some(PageAsked::Change(ControllerChange::Legend(keys)));
                     }
                     ui.horizontal(|ui| {
-                        if ui.small_button("Edit").clicked() {
+                        if ui
+                            .small_button("Edit")
+                            .on_hover_text("Change this bind")
+                            .clicked()
+                        {
                             self.form = Some(Form::of(Some(&key), Some(bound)));
                         }
-                        if here && ui.small_button("Remove").clicked() {
+                        if here
+                            && ui
+                                .small_button("Remove")
+                                .on_hover_text("Take this bind out of the file")
+                                .clicked()
+                        {
                             asked = Some(PageAsked::Change(ControllerChange::Bind {
                                 key: key.clone(),
                                 to: None,
@@ -336,7 +370,11 @@ impl ControllerPage {
         }
         let mut asked = None;
         let mut on = rumble.enabled;
-        if ui.checkbox(&mut on, "Rumble").changed() {
+        if ui
+            .checkbox(&mut on, "Rumble")
+            .on_hover_text("The controller shakes at the moments below")
+            .changed()
+        {
             asked = Some(PageAsked::Change(ControllerChange::RumbleOn(on)));
         }
         let names: Vec<String> = ["off", "short", "long", "double"]
@@ -352,20 +390,29 @@ impl ControllerPage {
             ] {
                 ui.label(label);
                 let mut picked = now.clone();
-                egui::ComboBox::from_id_salt(("controller-moment", moment))
-                    .selected_text(picked.clone())
-                    .show_ui(ui, |ui| {
-                        for name in &names {
-                            ui.selectable_value(&mut picked, name.clone(), name);
-                        }
-                    });
+                // Nothing is felt with rumble off: the pattern waits for it.
+                ui.add_enabled_ui(rumble.enabled, |ui| {
+                    egui::ComboBox::from_id_salt(("controller-moment", moment))
+                        .selected_text(picked.clone())
+                        .show_ui(ui, |ui| {
+                            for name in &names {
+                                ui.selectable_value(&mut picked, name.clone(), name);
+                            }
+                        })
+                        .response
+                        .on_hover_text("The pattern felt at this moment; off, nothing")
+                        .on_disabled_hover_text("Turn on Rumble first.");
+                });
                 if picked != *now {
                     asked = Some(PageAsked::Change(ControllerChange::Moment {
                         moment: moment.to_owned(),
                         pattern: picked,
                     }));
                 }
-                if ui.small_button("Test").clicked()
+                if ui
+                    .small_button("Test")
+                    .on_hover_text("Feel it now")
+                    .clicked()
                     && let Some(buzz) = rumble.pattern(now)
                 {
                     asked = Some(PageAsked::Test(buzz));
@@ -373,12 +420,17 @@ impl ControllerPage {
                 ui.end_row();
             }
         });
-        ui.separator();
-        ui.label("Patterns of your own");
+        crate::form::section(ui, "Patterns of your own");
         if let Some(now) = self.patterns(ui, &rumble) {
             asked = Some(now);
         }
-        if ui.button("Add a pattern").clicked() {
+        if ui
+            .button("Add a pattern")
+            .on_hover_text(
+                "A pattern of your own: how hard, how long a pulse, how many, and the gap between",
+            )
+            .clicked()
+        {
             let name = (1..=rumble.patterns.len() + 1)
                 .map(|at| format!("pattern {at}"))
                 .find(|name| rumble.patterns.iter().all(|pattern| pattern.name != *name))
@@ -402,23 +454,28 @@ impl ControllerPage {
         let mut asked = None;
         egui::Grid::new("controller-patterns").show(ui, |ui| {
             for heading in ["Name", "Strength", "Pulse", "Pulses", "Gap", ""] {
-                ui.label(RichText::new(heading).weak());
+                crate::form::column(ui, heading);
             }
             ui.end_row();
             for (at, draft) in self.drafts.iter_mut().enumerate() {
-                ui.add(egui::TextEdit::singleline(&mut draft.name).desired_width(100.0));
-                ui.add(egui::Slider::new(&mut draft.strength, 0.05..=1.0).fixed_decimals(2));
+                ui.add(egui::TextEdit::singleline(&mut draft.name).desired_width(100.0))
+                    .on_hover_text("Its name, to choose at a moment above");
+                ui.add(egui::Slider::new(&mut draft.strength, 0.05..=1.0).fixed_decimals(2))
+                    .on_hover_text("How hard it shakes, 0.05 to 1");
                 ui.add(
                     egui::DragValue::new(&mut draft.pulse_ms)
                         .range(20..=2000)
                         .suffix(" ms"),
-                );
-                ui.add(egui::DragValue::new(&mut draft.pulses).range(1..=8));
+                )
+                .on_hover_text("How long each pulse lasts");
+                ui.add(egui::DragValue::new(&mut draft.pulses).range(1..=8))
+                    .on_hover_text("How many pulses");
                 ui.add(
                     egui::DragValue::new(&mut draft.gap_ms)
                         .range(0..=2000)
                         .suffix(" ms"),
-                );
+                )
+                .on_hover_text("The quiet between pulses");
                 ui.horizontal(|ui| {
                     let changed = rumble.patterns.get(at) != Some(&*draft);
                     if ui
@@ -426,6 +483,7 @@ impl ControllerPage {
                             changed && !draft.name.trim().is_empty(),
                             egui::Button::new("Save"),
                         )
+                        .on_hover_text("Keep the pattern as changed")
                         .clicked()
                     {
                         asked = Some(PageAsked::Change(ControllerChange::Pattern {
@@ -433,7 +491,11 @@ impl ControllerPage {
                             to: Some(draft.clone()),
                         }));
                     }
-                    if ui.small_button("Test").clicked() {
+                    if ui
+                        .small_button("Test")
+                        .on_hover_text("Feel it as it is in the row")
+                        .clicked()
+                    {
                         let tried = Rumble {
                             patterns: vec![draft.clone()],
                             ..Rumble::default()
@@ -442,7 +504,11 @@ impl ControllerPage {
                             asked = Some(PageAsked::Test(buzz));
                         }
                     }
-                    if ui.small_button("Remove").clicked() {
+                    if ui
+                        .small_button("Remove")
+                        .on_hover_text("Take the pattern out")
+                        .clicked()
+                    {
                         asked = Some(PageAsked::Change(ControllerChange::Pattern {
                             at: Some(at),
                             to: None,
@@ -508,7 +574,13 @@ fn form_ui(
         .show(ui, |ui| {
             ui.label("Button");
             ui.horizontal(|ui| {
-                pick(ui, "controller-button", &mut form.button, &BUTTONS, false);
+                pick(
+                    ui,
+                    ("controller-button", "The controller button the bind is on"),
+                    &mut form.button,
+                    &BUTTONS,
+                    false,
+                );
                 let label = if *capturing {
                     "Press a button…"
                 } else {
@@ -526,35 +598,25 @@ fn form_ui(
                 }
             });
             ui.end_row();
-            ui.label("Held with");
-            ui.horizontal(|ui| {
-                let first: Vec<&str> = modifiers
-                    .iter()
-                    .copied()
-                    .filter(|held| *held != form.button && *held != form.second)
-                    .collect();
-                pick(ui, "controller-first", &mut form.first, &first, true);
-                if form.first.is_empty() {
-                    form.second.clear();
-                } else {
-                    let second: Vec<&str> = modifiers
-                        .iter()
-                        .copied()
-                        .filter(|held| *held != form.button && *held != form.first)
-                        .collect();
-                    pick(ui, "controller-second", &mut form.second, &second, true);
-                }
-            });
-            ui.end_row();
+            held_with(ui, form, &modifiers);
             ui.label("Does");
             ui.horizontal(|ui| {
-                for (kind, name) in [
-                    (Kind::Commands, "Commands"),
-                    (Kind::Action, "An action"),
-                    (Kind::Wheel, "A wheel"),
-                    (Kind::Modifier, "Is a modifier"),
+                for (kind, name, hover) in [
+                    (
+                        Kind::Commands,
+                        "Commands",
+                        "Sends commands to the game, as typed",
+                    ),
+                    (Kind::Action, "An action", "Runs one of Hydra's own actions"),
+                    (Kind::Wheel, "A wheel", "Opens a wheel of slices to aim at"),
+                    (
+                        Kind::Modifier,
+                        "Is a modifier",
+                        "Held, it changes what other buttons do; it does nothing alone",
+                    ),
                 ] {
-                    ui.radio_value(&mut form.kind, kind, name);
+                    ui.radio_value(&mut form.kind, kind, name)
+                        .on_hover_text(hover);
                 }
             });
             ui.end_row();
@@ -564,14 +626,58 @@ fn form_ui(
         ui.colored_label(ui.visuals().error_fg_color, said);
     }
     ui.horizontal(|ui| {
-        if ui.button("Save").clicked() {
+        if ui.button("Save").on_hover_text("Keep this bind").clicked() {
             asked = Some(form.change());
         }
-        if ui.button("Cancel").clicked() {
+        if ui
+            .button("Cancel")
+            .on_hover_text("Forget it: the binds stay as they were")
+            .clicked()
+        {
             asked = Some(Err(String::new()));
         }
     });
     asked
+}
+
+/// The form's Held-with row: a modifier held with the button, and a
+/// second with that.
+fn held_with(ui: &mut egui::Ui, form: &mut Form, modifiers: &[&str]) {
+    ui.label("Held with");
+    ui.horizontal(|ui| {
+        let first: Vec<&str> = modifiers
+            .iter()
+            .copied()
+            .filter(|held| *held != form.button && *held != form.second)
+            .collect();
+        pick(
+            ui,
+            (
+                "controller-first",
+                "A modifier button held with it; none, the button alone",
+            ),
+            &mut form.first,
+            &first,
+            true,
+        );
+        if form.first.is_empty() {
+            form.second.clear();
+        } else {
+            let second: Vec<&str> = modifiers
+                .iter()
+                .copied()
+                .filter(|held| *held != form.button && *held != form.first)
+                .collect();
+            pick(
+                ui,
+                ("controller-second", "A second modifier held with it too"),
+                &mut form.second,
+                &second,
+                true,
+            );
+        }
+    });
+    ui.end_row();
 }
 
 /// The form's rows for what the bind does: its commands, its action, or
@@ -584,12 +690,19 @@ fn does(ui: &mut egui::Ui, form: &mut Form) {
                 egui::TextEdit::singleline(&mut form.commands)
                     .hint_text("commands; \\r between two")
                     .desired_width(280.0),
-            );
+            )
+            .on_hover_text("The commands sent, as typed; \\r between two");
             ui.end_row();
         }
         Kind::Action => {
             ui.label("Action");
-            pick(ui, "controller-action", &mut form.action, &actions(), false);
+            pick(
+                ui,
+                ("controller-action", "Which of Hydra's own actions it runs"),
+                &mut form.action,
+                &actions(),
+                false,
+            );
             ui.end_row();
         }
         Kind::Wheel => {
@@ -598,15 +711,23 @@ fn does(ui: &mut egui::Ui, form: &mut Form) {
                 egui::TextEdit::singleline(&mut form.wheel)
                     .hint_text("a wheel's name; none, the default")
                     .desired_width(200.0),
-            );
+            )
+            .on_hover_text("The wheel it opens, by name; none, the default wheel");
             ui.end_row();
         }
         Kind::Modifier => {}
     }
 }
 
-/// A drop-down of `choices` into `picked`; `none` offers an empty choice.
-fn pick(ui: &mut egui::Ui, id: &str, picked: &mut String, choices: &[&str], none: bool) {
+/// A drop-down of `choices` into `picked`, `hover` what it is for; `none`
+/// offers an empty choice.
+fn pick(
+    ui: &mut egui::Ui,
+    (id, hover): (&str, &str),
+    picked: &mut String,
+    choices: &[&str],
+    none: bool,
+) {
     let shown = if picked.is_empty() {
         "(none)"
     } else {
@@ -621,7 +742,9 @@ fn pick(ui: &mut egui::Ui, id: &str, picked: &mut String, choices: &[&str], none
             for choice in choices {
                 ui.selectable_value(picked, (*choice).to_owned(), *choice);
             }
-        });
+        })
+        .response
+        .on_hover_text(hover);
 }
 
 /// `[controller_tuning]`'s fields, each written as it is let go.
@@ -662,32 +785,42 @@ fn words(ui: &mut egui::Ui, tuning: &Tuning) -> Option<PageAsked> {
     } else {
         "none"
     };
-    let fields: [(&str, &str, &str, &[&str]); 4] = [
-        ("movement_stick", "Walking stick", walk, &["left", "right"]),
+    let fields: [(&str, &str, &str, &[&str], &str); 4] = [
+        (
+            "movement_stick",
+            "Walking stick",
+            walk,
+            &["left", "right"],
+            "The stick that walks the character",
+        ),
         (
             "opposing_stick",
             "The other stick",
             other,
             &["scroll", "none"],
+            "What the other stick does: scroll the story, or nothing",
         ),
         (
             "back_slice",
             "Back in a folder",
             tuning.back_slice.as_str(),
             &SIDES,
+            "Where a folder's Back slice sits",
         ),
         (
             "fire_mode",
             "A slice fires",
             fire_mode_name(tuning.fire_mode),
             &["release", "edge", "retract"],
+            "When a slice fires, unless it says otherwise: as the stick is let go, as it \
+             reaches the edge, or as it comes back",
         ),
     ];
     let mut asked = None;
-    for (key, label, now, choices) in fields {
+    for (key, label, now, choices, hover) in fields {
         ui.label(label);
         let mut picked = now.to_owned();
-        pick(ui, key, &mut picked, choices, false);
+        pick(ui, (key, hover), &mut picked, choices, false);
         if picked != now {
             asked = Some(PageAsked::Change(ControllerChange::Tune {
                 key: key.to_owned(),

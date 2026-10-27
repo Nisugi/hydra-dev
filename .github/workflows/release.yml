@@ -1,12 +1,11 @@
 # A release: a tag v0.1.0 or v0.1.0-beta.1 pushed builds every platform and
-# publishes a GitHub release of whatever built, with checksums and notes
-# from the commits since the previous tag. A beta tag makes a prerelease.
+# publishes a GitHub release of whatever built, with signed checksums and
+# notes from the commits since the previous tag. A beta tag makes a prerelease.
 # The iOS build goes to TestFlight, not to the release's files.
 #
-# The macOS and iOS jobs run on GitHub's Mac runners, which the private
-# repository's free minutes pay for at ten times the rate. Point them at a
-# runner of your own by dispatching with the runner inputs, or by changing
-# the defaults below.
+# Every platform builds on the author's own machines by default. iOS needs
+# Xcode 26 or newer there (the iOS 26 SDK App Store Connect requires); point
+# any job at GitHub's own runner instead by dispatching with its input.
 name: release
 
 on:
@@ -19,18 +18,28 @@ on:
         description: "The tag to release, such as v0.1.0-beta.1"
         required: true
         type: string
+      windows_runner:
+        description: "Runner for Windows: self-hosted, or windows-latest"
+        type: string
+        default: self-hosted
+      linux_runner:
+        description: "Runner for Linux: self-hosted, or ubuntu-latest"
+        type: string
+        default: self-hosted
       mac_runner:
-        description: "Runner for macOS: macos-latest, or self-hosted"
+        description: "Runner for macOS: self-hosted, or macos-latest"
         type: string
-        default: macos-latest
+        default: self-hosted
       ios_runner:
-        description: "Runner for iOS: macos-26, or self-hosted"
+        description: "Runner for iOS: self-hosted, or macos-26"
         type: string
-        default: macos-26
+        default: self-hosted
 
 jobs:
   # The binary reports the version in Cargo.toml, so a tag that disagrees
-  # with it would ship a release that lies about itself.
+  # with it would ship a release that lies about itself. The whole of it
+  # must match, a -beta.N included: Hydra tells one beta from the next by
+  # it when it looks for a newer release.
   version:
     name: Tag matches Cargo.toml
     runs-on: ubuntu-latest
@@ -47,14 +56,16 @@ jobs:
           TAG="${{ inputs.tag || github.ref_name }}"
           [[ "$TAG" =~ ^v[0-9] ]] || { echo "::error::'$TAG' is not a version tag"; exit 1; }
           VERSION="${TAG#v}"
+          # x.y.z with any -beta.N dropped, for the Apple bundles, which
+          # take nothing else.
+          PLAIN="${VERSION%%-*}"
           CARGO=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [ "$VERSION" != "$CARGO" ]; then
             echo "::error::Tag $TAG does not match the workspace version $CARGO; bump Cargo.toml before tagging."
             exit 1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          # x.y.z with any -beta.N dropped, for the Apple bundles.
-          echo "plain=${VERSION%%-*}" >> "$GITHUB_OUTPUT"
+          echo "plain=$PLAIN" >> "$GITHUB_OUTPUT"
           if [[ "$VERSION" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
@@ -65,13 +76,22 @@ jobs:
     needs: version
     uses: ./.github/workflows/build-windows.yml
     secrets: inherit
+    with:
+      runner: ${{ inputs.windows_runner || 'self-hosted' }}
+
+  linux:
+    needs: version
+    uses: ./.github/workflows/build-linux.yml
+    secrets: inherit
+    with:
+      runner: ${{ inputs.linux_runner || 'self-hosted' }}
 
   macos:
     needs: version
     uses: ./.github/workflows/build-macos.yml
     secrets: inherit
     with:
-      runner: ${{ inputs.mac_runner || 'macos-latest' }}
+      runner: ${{ inputs.mac_runner || 'self-hosted' }}
       version: ${{ needs.version.outputs.plain }}
 
   ios:
@@ -79,13 +99,13 @@ jobs:
     uses: ./.github/workflows/build-ios.yml
     secrets: inherit
     with:
-      runner: ${{ inputs.ios_runner || 'macos-26' }}
+      runner: ${{ inputs.ios_runner || 'self-hosted' }}
       version: ${{ needs.version.outputs.plain }}
 
   release:
     name: Publish the release
     runs-on: ubuntu-latest
-    needs: [version, windows, macos, ios]
+    needs: [version, windows, linux, macos, ios]
     # Publish what built rather than lose every file to one platform's
     # failure; the notes name what is missing, and a re-run of the failed
     # jobs adds their files to this same release.
@@ -108,18 +128,46 @@ jobs:
         run: |
           cd dist
           shopt -s nullglob
-          files=(*.zip *.dmg)
+          files=(*.zip *.dmg *.tar.gz)
           if [ ${#files[@]} -gt 0 ]; then
             sha256sum "${files[@]}" | tee SHA256SUMS.txt
           else
             : > SHA256SUMS.txt
           fi
 
+      # The checksums signed with the release key: Hydra updating itself
+      # takes a file only when this signature holds under the public key
+      # built into it, and the signed comment names this release, so an
+      # older release's signed checksums cannot stand in for it. Without
+      # the secrets the release ships unsigned, with a warning, and Hydra
+      # will not update itself to it.
+      - name: Sign the checksums
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          KEY: ${{ secrets.HYDRA_UPDATE_KEY }}
+          KEY_PASSWORD: ${{ secrets.HYDRA_UPDATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEY" ]; then
+            echo "::warning::HYDRA_UPDATE_KEY not set - shipping unsigned checksums; Hydra will not update itself to this release"
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/hydra.key"
+          # minisign reads the password from stdin when it is not a terminal.
+          printf '%s\n' "$KEY_PASSWORD" | minisign -S -s "$RUNNER_TEMP/hydra.key" \
+            -m dist/SHA256SUMS.txt -t "Hydra $TAG"
+          rm -f "$RUNNER_TEMP/hydra.key"
+
       - name: Notes from the commits
         shell: bash
         env:
           TAG: ${{ needs.version.outputs.tag }}
           WINDOWS: ${{ needs.windows.result }}
+          LINUX: ${{ needs.linux.result }}
           MACOS: ${{ needs.macos.result }}
           IOS: ${{ needs.ios.result }}
         run: |
@@ -129,6 +177,7 @@ jobs:
           {
             missing=()
             [ "$WINDOWS" = success ] || missing+=("Windows")
+            [ "$LINUX" = success ] || missing+=("Linux")
             [ "$MACOS" = success ] || missing+=("macOS")
             [ "$IOS" = success ] || missing+=("iOS (TestFlight)")
             if [ ${#missing[@]} -gt 0 ]; then
@@ -140,6 +189,9 @@ jobs:
             fi
             echo "HydraFE for the phone ships through TestFlight, not as a file here."
             echo
+            echo "The Linux build needs glibc 2.39 or newer (Ubuntu 24.04 and later,"
+            echo "or a comparably recent distro)."
+            echo
             if [ -n "$PREV" ]; then
               echo "### Changes since $PREV"
             else
@@ -149,8 +201,13 @@ jobs:
           } > notes.md
           cat notes.md
 
+      # Published on the public hydra repository, where players can reach
+      # it: this one is private, and its releases would be too. The token
+      # is a fine-grained one with contents write on that repository alone.
       - uses: softprops/action-gh-release@v2
         with:
+          repository: Nisugi/hydra
+          token: ${{ secrets.HYDRA_RELEASES_TOKEN }}
           tag_name: ${{ needs.version.outputs.tag }}
           name: Hydra ${{ needs.version.outputs.tag }}
           body_path: notes.md
@@ -158,5 +215,7 @@ jobs:
           files: |
             dist/*.zip
             dist/*.dmg
+            dist/*.tar.gz
             dist/SHA256SUMS.txt
+            dist/SHA256SUMS.txt.minisig
           fail_on_unmatched_files: false

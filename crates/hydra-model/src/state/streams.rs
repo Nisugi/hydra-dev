@@ -218,7 +218,12 @@ impl GameState {
             // The game says the task here as it changes, unasked: the words
             // BOUNTY would print.
             if text.stream == super::bounty::STREAM {
-                self.bounty.read_line(&line.plain());
+                let plain = line.plain();
+                self.bounty.stream_said(&plain);
+                self.bounty.read_line(&plain);
+            }
+            if text.stream == super::login::SOCIETY {
+                self.society_said.push(line.plain());
             }
             if !past {
                 self.list_line(&text.stream, &line);
@@ -281,6 +286,7 @@ impl GameState {
         if let Some(event) = super::group::classify_text(&chunk_line, &rendered) {
             let me = self.character.exist_id();
             self.group.apply(&event, me.as_deref());
+            self.note_leader();
         }
         // A kill with no corpse, a portal, a boss's phase: here for
         // order, so a later `room objs` still outranks it (`prose.rs`).
@@ -321,6 +327,21 @@ impl GameState {
     /// has content instead of every id ever cleared.
     pub(super) fn clear_stream(&mut self, id: &str) {
         self.streams.remove(id);
+    }
+
+    /// The game cleared stream `id`: what is kept of it begins again.
+    pub(super) fn stream_cleared(&mut self, id: &str) {
+        self.clear_stream(id);
+        self.pending.clear_stream(id);
+        if id == super::known_spells::STREAM {
+            self.known_spells.begin();
+        }
+        if id == super::bounty::STREAM {
+            self.bounty.stream_cleared();
+        }
+        if id == super::login::SOCIETY {
+            self.society_said.clear();
+        }
     }
 }
 

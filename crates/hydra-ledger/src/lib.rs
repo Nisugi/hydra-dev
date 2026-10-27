@@ -1,0 +1,517 @@
+//! The ledger: what Hydra records of play, kept across sessions.
+//!
+//! One `SQLite` file, `hydra.db` at the top of the data folder, holds every
+//! character's rows; each row names its instance and character. Hydra is one
+//! process, so one [`Writer`] serves every session: recorders hand it rows
+//! over a channel and a thread of its own writes them, in short transactions,
+//! so no game thread waits on the disk. Reports open a [`Reader`], read-only.
+//!
+//! - [`row`]: the rows, as the tables hold them.
+//! - [`writer`]: the writing thread and the handle recorders hold.
+//! - [`reader`]: the read-only side the reports use.
+//!
+//! The schema is versioned in `SQLite`'s `user_version`; [`Ledger::open`] applies
+//! every migration not yet applied, in order. Names are kept once, in
+//! `names`, and looked up with [`name_id`].
+
+pub mod reader;
+pub mod row;
+pub mod writer;
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+
+pub use reader::Reader;
+pub use row::{Pulse, Reward, Row, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Who};
+pub use writer::Writer;
+
+/// Why the ledger could not be opened, written or read: `SQLite`'s word for it.
+pub type Error = rusqlite::Error;
+
+/// The ledger file's name inside the data folder.
+pub const FILE_NAME: &str = "hydra.db";
+
+/// The schema, one statement block per version, applied in order. Until
+/// the first release the one block is rewritten in place and the file is
+/// made afresh by the import; after it, a version appends here and nothing
+/// earlier changes.
+///
+/// Names are kept once: `names` holds every flare, spell, gemstone property,
+/// effect and piece of gear by its kind and name, and the rows that would
+/// repeat the text carry its id. `flares` and `hunt_gemstones` are views
+/// over those rows with the names joined back, so a report reads them as
+/// tables; the recorder writes `flare_rows` and `gemstone_rows`.
+const MIGRATIONS: &[&str] = &[
+    // 1: experience pulses and the passive snapshots beside them; combat
+    // recorded as hunts, each holding the creatures met, the attacks swung
+    // and taken, their rolls, flares and hits, and the statuses that landed
+    // (`ours` is decided as a row is written, `kill_credit` says how a
+    // creature's killer was chosen); recordings imported, so none is read
+    // twice; the gemstones equipped over a hunt, one set per hunt since a
+    // set cannot change in combat; what a swing was made with, the hands by
+    // the item's id and its name's id; the effects up and the gear worn
+    // over a hunt, as intervals from the second each was seen up to the
+    // second it was seen gone, so an attack's active set and worn list are
+    // the rows around its time. A piece of gear is one name across logins,
+    // where its `exist` id is one session's.
+    "CREATE TABLE pulses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        game_time INTEGER,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        exp INTEGER NOT NULL,
+        axp INTEGER NOT NULL,
+        exp_gained INTEGER NOT NULL DEFAULT 0,
+        axp_gained INTEGER NOT NULL DEFAULT 0,
+        fxp INTEGER,
+        fxp_max INTEGER,
+        until_next INTEGER,
+        lumnis INTEGER,
+        rpa TEXT,
+        fashlonae INTEGER,
+        mind_percent INTEGER,
+        mind_text TEXT,
+        source TEXT NOT NULL DEFAULT 'normal',
+        instant INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX pulses_who_at ON pulses(instance, character, at);
+    CREATE TABLE snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        game_time INTEGER,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT,
+        value INTEGER,
+        weekly INTEGER,
+        total INTEGER
+    );
+    CREATE INDEX snapshots_who_kind_at ON snapshots(instance, character, kind, at);
+    CREATE TABLE names (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        number INTEGER,
+        mnemonic TEXT
+    );
+    CREATE UNIQUE INDEX names_kind_name ON names(kind, name);
+    CREATE INDEX names_mnemonic ON names(kind, mnemonic);
+    CREATE TABLE hunts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER
+    );
+    CREATE INDEX hunts_who ON hunts(instance, character, id);
+    CREATE TABLE creatures (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+        exist_id INTEGER,
+        noun TEXT,
+        name TEXT,
+        first_seen INTEGER,
+        last_seen INTEGER,
+        killed_at INTEGER,
+        killed_by_attack_id INTEGER,
+        kill_credit TEXT
+    );
+    CREATE INDEX creatures_hunt ON creatures(hunt_id);
+    CREATE INDEX creatures_exist ON creatures(exist_id);
+    CREATE TABLE attacks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+        seq INTEGER NOT NULL,
+        occurred_at INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        parent TEXT,
+        parent_weapon TEXT,
+        root_attack_id INTEGER,
+        parent_attack_id INTEGER,
+        parent_confidence TEXT,
+        via TEXT,
+        creature_id INTEGER REFERENCES creatures(id),
+        target_kind TEXT NOT NULL,
+        attacker TEXT,
+        attacker_exist_id INTEGER,
+        weapon TEXT,
+        outcome TEXT,
+        outcomes_all TEXT,
+        aimed INTEGER NOT NULL DEFAULT 0,
+        ambush INTEGER NOT NULL DEFAULT 0,
+        attack_kind TEXT,
+        inbound INTEGER NOT NULL DEFAULT 0,
+        orphan INTEGER NOT NULL DEFAULT 0,
+        foreign_caster INTEGER NOT NULL DEFAULT 0,
+        unowned INTEGER NOT NULL DEFAULT 0,
+        ours INTEGER NOT NULL DEFAULT 0,
+        chunk_seq INTEGER,
+        redirected_from TEXT,
+        round INTEGER,
+        right_item INTEGER,
+        right_gear INTEGER REFERENCES names(id),
+        left_item INTEGER,
+        left_gear INTEGER REFERENCES names(id)
+    );
+    CREATE INDEX attacks_hunt ON attacks(hunt_id, seq);
+    CREATE INDEX attacks_creature ON attacks(creature_id);
+    CREATE INDEX attacks_name ON attacks(hunt_id, name);
+    CREATE INDEX attacks_root ON attacks(root_attack_id);
+    CREATE TABLE resolutions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        attack_id INTEGER NOT NULL REFERENCES attacks(id),
+        flare_id INTEGER,
+        seq INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        attacker_stat INTEGER,
+        defender_stat INTEGER,
+        modifier INTEGER,
+        roll INTEGER,
+        bonus INTEGER,
+        penalty INTEGER,
+        result INTEGER,
+        total REAL
+    );
+    CREATE INDEX resolutions_attack ON resolutions(attack_id);
+    CREATE TABLE flare_rows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        attack_id INTEGER NOT NULL REFERENCES attacks(id),
+        seq INTEGER NOT NULL,
+        name_id INTEGER NOT NULL REFERENCES names(id),
+        damaging INTEGER NOT NULL DEFAULT 0,
+        creature_id INTEGER REFERENCES creatures(id),
+        weapon TEXT,
+        outcome TEXT,
+        ours INTEGER NOT NULL DEFAULT 0,
+        eligible INTEGER,
+        source TEXT
+    );
+    CREATE INDEX flare_rows_attack ON flare_rows(attack_id);
+    CREATE INDEX flare_rows_name ON flare_rows(name_id);
+    CREATE VIEW flares AS
+        SELECT f.id, f.attack_id, f.seq, n.name, f.damaging, f.creature_id, f.weapon,
+               f.outcome, f.ours, f.eligible, f.source, f.name_id
+        FROM flare_rows f JOIN names n ON n.id = f.name_id;
+    CREATE TABLE hits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        attack_id INTEGER NOT NULL REFERENCES attacks(id),
+        flare_id INTEGER,
+        hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+        creature_id INTEGER REFERENCES creatures(id),
+        seq INTEGER NOT NULL,
+        damage INTEGER NOT NULL,
+        location TEXT,
+        body_part TEXT,
+        crit_type TEXT,
+        crit_rank INTEGER,
+        wound_rank INTEGER,
+        fatal INTEGER NOT NULL DEFAULT 0,
+        amputated INTEGER NOT NULL DEFAULT 0,
+        secondary_location TEXT,
+        secondary_rank INTEGER,
+        line_seq INTEGER
+    );
+    CREATE INDEX hits_attack ON hits(attack_id);
+    CREATE INDEX hits_creature ON hits(hunt_id, creature_id);
+    CREATE INDEX hits_creature_only ON hits(creature_id);
+    CREATE INDEX hits_flare ON hits(flare_id);
+    CREATE TABLE statuses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+        creature_id INTEGER REFERENCES creatures(id),
+        subject TEXT,
+        attack_id INTEGER,
+        flare_id INTEGER,
+        occurred_at INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        status TEXT,
+        action TEXT,
+        value INTEGER,
+        spell INTEGER,
+        spell_name TEXT,
+        cause TEXT,
+        source TEXT
+    );
+    CREATE INDEX statuses_creature ON statuses(hunt_id, creature_id);
+    CREATE INDEX statuses_attack ON statuses(attack_id);
+    CREATE TABLE imports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        stamp TEXT NOT NULL,
+        path TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        imported_at INTEGER NOT NULL,
+        first_at INTEGER,
+        last_at INTEGER,
+        hunts INTEGER NOT NULL DEFAULT 0,
+        pulses INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX imports_session ON imports(instance, character, stamp);
+    CREATE TABLE gemstone_rows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+        number INTEGER NOT NULL,
+        description TEXT NOT NULL,
+        binding TEXT,
+        property_id INTEGER NOT NULL REFERENCES names(id),
+        rank INTEGER,
+        ranks INTEGER
+    );
+    CREATE INDEX gemstone_rows_hunt ON gemstone_rows(hunt_id);
+    CREATE INDEX gemstone_rows_property ON gemstone_rows(property_id);
+    CREATE VIEW hunt_gemstones AS
+        SELECT g.id, g.hunt_id, g.number, g.description, g.binding, n.mnemonic, n.name,
+               g.rank, g.ranks, g.property_id
+        FROM gemstone_rows g JOIN names n ON n.id = g.property_id;
+    CREATE TABLE hunt_effects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+        name_id INTEGER NOT NULL REFERENCES names(id),
+        began_at INTEGER NOT NULL,
+        ended_at INTEGER
+    );
+    CREATE INDEX hunt_effects_hunt ON hunt_effects(hunt_id, name_id);
+    CREATE TABLE hunt_gear (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+        gear_id INTEGER NOT NULL REFERENCES names(id),
+        exist_id INTEGER,
+        slot TEXT NOT NULL,
+        began_at INTEGER NOT NULL,
+        ended_at INTEGER
+    );
+    CREATE INDEX hunt_gear_hunt ON hunt_gear(hunt_id, gear_id);",
+    // 2: the login reward, once a character a day (the game's day, Eastern),
+    // kept with the streak the game counted and both lines it said.
+    "CREATE TABLE login_rewards (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        game_time INTEGER,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        day TEXT NOT NULL,
+        streak INTEGER,
+        bridges INTEGER,
+        reward TEXT NOT NULL,
+        thanks TEXT NOT NULL,
+        line TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX login_rewards_day ON login_rewards(instance, character, day);",
+    // 3: the store's monthly SimuCoins, an account's, one row a visit that
+    // claimed or that learned something new of when the next is.
+    "CREATE TABLE store_visits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        account TEXT NOT NULL,
+        game TEXT NOT NULL,
+        claimed INTEGER NOT NULL,
+        message TEXT NOT NULL,
+        balance TEXT NOT NULL,
+        next_at INTEGER
+    );
+    CREATE INDEX store_visits_account ON store_visits(account, game, at);",
+];
+
+/// A name's id in `names`, made on first sight: `kind` and `name` are the
+/// key; `number` and `mnemonic` are kept as first given.
+///
+/// # Errors
+///
+/// The file cannot be written or read.
+pub fn name_id(
+    conn: &Connection,
+    kind: &str,
+    name: &str,
+    number: Option<i64>,
+    mnemonic: Option<&str>,
+) -> Result<i64, Error> {
+    conn.execute(
+        "INSERT OR IGNORE INTO names (kind, name, number, mnemonic) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![kind, name, number, mnemonic],
+    )?;
+    conn.query_row(
+        "SELECT id FROM names WHERE kind = ?1 AND name = ?2",
+        rusqlite::params![kind, name],
+        |r| r.get(0),
+    )
+}
+
+/// The ledger file, opened and brought to the current schema.
+#[derive(Debug, Clone)]
+pub struct Ledger {
+    path: PathBuf,
+}
+
+impl Ledger {
+    /// Where the ledger lives under a data folder.
+    #[must_use]
+    pub fn path_in(data_dir: &Path) -> PathBuf {
+        data_dir.join(FILE_NAME)
+    }
+
+    /// Open the file at `path`, creating it and its folder when missing, and
+    /// apply every migration not yet applied.
+    ///
+    /// # Errors
+    ///
+    /// The folder or the file cannot be made or opened, or a migration fails.
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self, Error> {
+        let path = path.into();
+        if let Some(folder) = path.parent()
+            && !folder.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(folder).map_err(|e| {
+                Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                    Some(format!("{}: {e}", folder.display())),
+                )
+            })?;
+        }
+        let ledger = Self { path };
+        let mut conn = ledger.connect(false)?;
+        migrate(&mut conn)?;
+        Ok(ledger)
+    }
+
+    /// The file's path.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Note a recording imported: `who`'s session `stamp`, from `path` of
+    /// `size` bytes, spanning `first_at..=last_at`, and what it added.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be written, or the session was noted already.
+    #[allow(clippy::too_many_arguments)]
+    pub fn note_import(
+        &self,
+        who: &Who,
+        stamp: &str,
+        path: &str,
+        size: u64,
+        span: (Option<i64>, Option<i64>),
+        (hunts, pulses): (i64, i64),
+    ) -> Result<(), Error> {
+        let conn = self.connect(false)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        conn.execute(
+            "INSERT INTO imports (instance, character, stamp, path, size, imported_at, first_at,
+                last_at, hunts, pulses)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            rusqlite::params![
+                who.instance,
+                who.character,
+                stamp,
+                path,
+                i64::try_from(size).unwrap_or(i64::MAX),
+                now,
+                span.0,
+                span.1,
+                hunts,
+                pulses
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// A connection for writing, for a recorder that must know each row's
+    /// id as it writes the next (a hunt's creatures, attacks, flares and
+    /// hits refer to one another). One such recorder per character runs on
+    /// a thread of its own; write-ahead logging and the busy timeout let
+    /// them share the file.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be opened for writing.
+    pub fn writing(&self) -> Result<Connection, Error> {
+        self.connect(false)
+    }
+
+    /// Drop `who`'s pulses: the ones with no gain, or with `all`, every one.
+    /// How many went. Written on a connection of its own, so the answer is
+    /// known at once.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be opened or written.
+    pub fn prune_pulses(&self, who: &Who, all: bool) -> Result<usize, Error> {
+        let conn = self.connect(false)?;
+        let sql = if all {
+            "DELETE FROM pulses WHERE instance = ?1 AND character = ?2"
+        } else {
+            "DELETE FROM pulses WHERE instance = ?1 AND character = ?2
+             AND exp_gained = 0 AND axp_gained = 0"
+        };
+        conn.execute(sql, rusqlite::params![who.instance, who.character])
+    }
+
+    /// The schema version the file is at.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be opened.
+    pub fn version(&self) -> Result<u32, Error> {
+        let conn = self.connect(true)?;
+        version(&conn)
+    }
+
+    /// A connection: read-only, or for writing. Write-ahead logging lets the
+    /// reports read while the writer writes; the busy timeout covers the rare
+    /// moment both want the file.
+    fn connect(&self, read_only: bool) -> Result<Connection, Error> {
+        use rusqlite::OpenFlags;
+        let flags = if read_only {
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        };
+        let conn = Connection::open_with_flags(&self.path, flags)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        if !read_only {
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            conn.pragma_update(None, "synchronous", "NORMAL")?;
+        }
+        Ok(conn)
+    }
+}
+
+/// The schema version a connection's file is at: `user_version`.
+fn version(conn: &Connection) -> Result<u32, Error> {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+}
+
+/// Apply every migration past the file's version, each in its own
+/// transaction with the version bumped inside it.
+fn migrate(conn: &mut Connection) -> Result<(), Error> {
+    let at = version(conn)?;
+    // A file from a schema this Hydra does not know: made by a newer one,
+    // or by an older one before the schema was settled. Say so rather than
+    // read it wrong.
+    if at as usize > MIGRATIONS.len() {
+        return Err(Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_MISMATCH),
+            Some(format!(
+                "the ledger is at schema {at}, which this Hydra does not know: move {FILE_NAME} aside and import the recordings again"
+            )),
+        ));
+    }
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(at as usize) {
+        let next = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", next)?;
+        tx.commit()?;
+    }
+    Ok(())
+}

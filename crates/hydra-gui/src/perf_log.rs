@@ -37,19 +37,30 @@ impl PerfLog {
         now: Instant,
     ) -> Option<Duration> {
         if !on {
-            self.since = None;
+            if self.since.take().is_some() {
+                // Switched off: nothing more is kept for it.
+                for seat in seats {
+                    seat.story().perf.collect(false);
+                }
+            }
             return None;
         }
         let Some(since) = self.since else {
-            // Switched on: what came before is not this log's.
+            // Switched on: what came before is not this log's, and from now
+            // every sample is kept for its rows.
             for seat in seats {
                 let mut story = seat.story();
                 let (lich, view) = (story.lich_running(), story.view());
                 let _ = story.perf.log_row(lich, view_name(view));
+                story.perf.collect(true);
             }
             self.since = Some(now);
             return Some(EVERY);
         };
+        // A character seated since the log went on collects too.
+        for seat in seats {
+            seat.story().perf.collect(true);
+        }
         let waited = now.saturating_duration_since(since);
         if waited < EVERY {
             return Some(EVERY.saturating_sub(waited));

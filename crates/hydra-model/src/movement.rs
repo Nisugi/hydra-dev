@@ -97,7 +97,7 @@ const LADDER: &[(&str, MoveFeedback)] = &[
         MoveFeedback::NoSuchWay,
     ),
     (
-        r#"^[A-z\s-] is unable to follow you\.$|^An unseen force prevents you\.$|^Sorry, you aren't allowed to enter here\.|^That looks like someplace only performers should go\.|^As you climb, your grip gives way and you fall down|^The clerk stops you from entering the partition and says, "I'll need to see your ticket!"$|^The guard stops you, saying, "Only members of registered groups may enter the Meeting Hall\.  If you'd like to visit, ask a group officer for a guest pass\."$|^An? .*? reaches over and grasps [A-Z][a-z]+ by the neck preventing (?:him|her) from being dragged anywhere\.$|^You'll have to wait, [A-Z][a-z]+ .* locker|^As you move toward the gate, you carelessly bump into the guard|^You attempt to enter the back of the shop, but a clerk stops you.  "Your reputation precedes you!|you notice that thick beams are placed across the entry with a small sign that reads, "Abandoned\."$|appears to be closed, perhaps you should try again later\?$"#,
+        r#"^[A-Za-z\s'-]+ is unable to follow you\.$|^An unseen force prevents you\.$|^Sorry, you aren't allowed to enter here\.|^That looks like someplace only performers should go\.|^As you climb, your grip gives way and you fall down|^The clerk stops you from entering the partition and says, "I'll need to see your ticket!"$|^The guard stops you, saying, "Only members of registered groups may enter the Meeting Hall\.  If you'd like to visit, ask a group officer for a guest pass\."$|^An? .*? reaches over and grasps [A-Z][a-z]+ by the neck preventing (?:him|her) from being dragged anywhere\.$|^You'll have to wait, [A-Z][a-z]+ .* locker|^As you move toward the gate, you carelessly bump into the guard|^You attempt to enter the back of the shop, but a clerk stops you.  "Your reputation precedes you!|you notice that thick beams are placed across the entry with a small sign that reads, "Abandoned\."$|appears to be closed, perhaps you should try again later\?$"#,
         MoveFeedback::Denied,
     ),
     (
@@ -188,7 +188,9 @@ fn ladder() -> &'static Vec<(Regex, MoveFeedback)> {
     LADDER_BUILT.get_or_init(|| {
         LADDER
             .iter()
-            .filter_map(|(pattern, feedback)| Some((Regex::new(pattern).ok()?, *feedback)))
+            .filter_map(|(pattern, feedback)| {
+                Some((crate::pattern::compile(pattern).ok()?, *feedback))
+            })
             .collect()
     })
 }
@@ -243,6 +245,7 @@ mod tests {
             ),
             ("You may not pass.", MoveFeedback::NoSuchWay),
             ("An unseen force prevents you.", MoveFeedback::Denied),
+            ("Ralf is unable to follow you.", MoveFeedback::Denied),
             ("The gate appears to be closed.", MoveFeedback::Closed),
             ("...wait 3 seconds.", MoveFeedback::Wait(3)),
             ("Wait 1 sec.", MoveFeedback::Wait(1)),

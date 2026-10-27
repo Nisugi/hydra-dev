@@ -59,9 +59,17 @@ pub use icon::{Art, CELL, GradientDir, Icon, IconMode, SHEETS, Sheet, Sheets, ce
 /// The file's name in the data folder.
 pub const FILE: &str = "hotbars.toml";
 
+/// The most rows a bar's file may give it; its grid grows past them only
+/// to give every button a slot.
+pub const MOST_ROWS: u16 = 20;
+
+/// The most columns a bar's file may give it.
+pub const MOST_COLUMNS: u16 = 40;
+
 /// Every bar, in the file's order.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct HotbarFile {
+    /// The bars.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bars: Vec<Bar>,
 }
@@ -69,24 +77,29 @@ pub struct HotbarFile {
 /// A bar: its name, its grid, its buttons.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Bar {
+    /// Its name, by which it is pressed and placed.
     pub name: String,
+    /// What its window is titled; its name unless it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Rows of slots; one unless it says.
+    /// Rows of slots; one unless it says, and [`MOST_ROWS`] at most.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<u16>,
-    /// Slots in a row; as many as it has buttons unless it says.
+    /// Slots in a row; as many as it has buttons unless it says, and
+    /// [`MOST_COLUMNS`] at most when it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<u16>,
     /// A button's size, in points; the widget's own unless it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button_width: Option<u16>,
+    /// A button's height, in points; the widget's own unless it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button_height: Option<u16>,
     /// An icon's edge, in points; as big as its button allows unless it
     /// says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_size: Option<u32>,
+    /// Its buttons, in the file's order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<Button>,
     /// What else the file says of the bar, kept as it is.
@@ -105,21 +118,34 @@ pub struct Button {
     /// Its slot on the bar's grid, 0 the top left, along each row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<u16>,
+    /// What it shows.
     pub label: String,
+    /// What a press sends.
     pub command: String,
+    /// The macro it runs (`crate::macros`), by name: then the macro's chain
+    /// and states, not `command`, are what a press sends.
+    #[serde(default, rename = "macro", skip_serializing_if = "Option::is_none")]
+    pub macro_name: Option<String>,
+    /// A key that presses it, written as a chord: `alt+h`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hotkey: Option<String>,
+    /// What hovering it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tooltip: Option<String>,
+    /// A category of the player's own, kept as the file has it; Hydra does
+    /// not read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// What it counts down.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub countdown: Option<Countdown>,
     /// In order: the first that holds styles it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub states: Vec<ButtonState>,
+    /// Its look while no state holds, and beneath a state's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_style: Option<Style>,
+    /// Its icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<Icon>,
     /// Its face: its label, its icon, or both.
@@ -134,12 +160,17 @@ pub struct Button {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum Countdown {
+    /// Roundtime.
     Roundtime,
+    /// Casttime.
     Casttime,
     /// An effect's time left.
     Effect {
+        /// The list it is on.
         category: EffectCategory,
+        /// Its name.
         name: String,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
@@ -148,7 +179,9 @@ pub enum Countdown {
 /// A look a button takes while a condition holds.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct ButtonState {
+    /// The condition.
     pub when: Condition,
+    /// The look.
     #[serde(default)]
     pub style: Style,
     /// Counted down instead of the button's.
@@ -162,13 +195,16 @@ pub struct ButtonState {
 /// A look: what is unset comes from beneath.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Style {
+    /// What the button shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// Text and background colours, `#rrggbb`.
+    /// The text colour, `#rrggbb`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fg: Option<String>,
+    /// The background colour, `#rrggbb`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bg: Option<String>,
+    /// Drawn faded, its icon grey.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dim: bool,
     /// Another icon, shown instead of the button's.
@@ -190,25 +226,33 @@ const fn is_false(value: &bool) -> bool {
 /// A button as it is now: what it shows and what a press sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Look {
+    /// What it shows.
     pub label: String,
+    /// The text colour, `#rrggbb`; none, the widget's.
     pub fg: Option<String>,
+    /// The background colour, `#rrggbb`; none, the widget's.
     pub bg: Option<String>,
+    /// Drawn faded, its icon grey.
     pub dim: bool,
     /// The seconds left of what it counts down; none when nothing is
     /// running.
     pub countdown: Option<u32>,
+    /// What a press sends.
     pub command: String,
     /// The state that styles it, by its place; none for none.
     pub state: Option<usize>,
     /// The icon it shows, when its face has one.
     pub icon: Option<Icon>,
+    /// Its face: its label, its icon, or both.
     pub face: IconMode,
 }
 
 /// A bar's grid: its shape, and the button in each slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grid {
+    /// Rows of slots.
     pub rows: u16,
+    /// Slots in a row.
     pub columns: u16,
     /// Along each row, top to bottom: the button's place in the bar's
     /// list, or none for an empty slot.
@@ -293,11 +337,15 @@ impl Bar {
     #[must_use]
     pub fn grid(&self) -> Grid {
         let count = self.buttons.len();
-        let columns = self
-            .columns
-            .filter(|columns| *columns > 0)
-            .unwrap_or_else(|| u16::try_from(count.max(1)).unwrap_or(u16::MAX));
-        let mut rows = self.rows.filter(|rows| *rows > 0).unwrap_or(1);
+        let columns = self.columns.filter(|columns| *columns > 0).map_or_else(
+            || u16::try_from(count.max(1)).unwrap_or(u16::MAX),
+            |columns| columns.min(MOST_COLUMNS),
+        );
+        let mut rows = self
+            .rows
+            .filter(|rows| *rows > 0)
+            .unwrap_or(1)
+            .min(MOST_ROWS);
         let width = usize::from(columns);
         while usize::from(rows) * width < count && rows < u16::MAX {
             rows += 1;

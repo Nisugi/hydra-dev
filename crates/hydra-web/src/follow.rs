@@ -41,8 +41,8 @@ impl Follow {
     }
 
     /// What to send the page now, if anything: the number of the first line
-    /// and the lines from it on.
-    pub fn take(&mut self, story: &Story) -> Option<(u64, Vec<Line>)> {
+    /// and the lines from it on, their pictures as `pictures` says.
+    pub fn take(&mut self, story: &Story, pictures: &wire::Pictures) -> Option<(u64, Vec<Line>)> {
         let dropped = story.dropped;
         let total = dropped + story.lines.len() as u64;
         let mut from = self.next.min(total);
@@ -62,7 +62,7 @@ impl Follow {
             .lines
             .iter()
             .skip(index(from - dropped))
-            .map(|(_, shown)| wire::line(shown))
+            .map(|(_, shown)| wire::story_line(shown, pictures))
             .collect();
         self.next = total;
         self.last = story.lines.back().map(|(_, shown)| shown.clone());
@@ -131,11 +131,15 @@ mod tests {
         let mut story = Story::default();
         story.push(game("one"));
         let mut follow = Follow::from_end(&story);
-        let (from, lines) = follow.take(&story).expect("the first");
+        let (from, lines) = follow
+            .take(&story, &wire::Pictures::default())
+            .expect("the first");
         assert_eq!((from, texts(&lines)), (0, vec!["one".to_owned()]));
-        assert_eq!(follow.take(&story), None);
+        assert_eq!(follow.take(&story, &wire::Pictures::default()), None);
         story.push(game("two"));
-        let (from, lines) = follow.take(&story).expect("the next");
+        let (from, lines) = follow
+            .take(&story, &wire::Pictures::default())
+            .expect("the next");
         assert_eq!((from, texts(&lines)), (1, vec!["two".to_owned()]));
     }
 
@@ -147,13 +151,15 @@ mod tests {
         story.push(game("[Town Square]"));
         story.push(Shown::Prompt(">".to_owned()));
         let mut follow = Follow::from_end(&story);
-        follow.take(&story);
+        follow.take(&story, &wire::Pictures::default());
         story.lines.pop_back();
         story.push(Shown::Typed {
             prompt: ">".to_owned(),
             line: "look".to_owned(),
         });
-        let (from, lines) = follow.take(&story).expect("again");
+        let (from, lines) = follow
+            .take(&story, &wire::Pictures::default())
+            .expect("again");
         assert_eq!((from, texts(&lines)), (1, vec![">look".to_owned()]));
     }
 
@@ -166,11 +172,15 @@ mod tests {
             story.push(game(&at.to_string()));
         }
         let mut follow = Follow::from_end(&story);
-        let (from, lines) = follow.take(&story).expect("the end");
+        let (from, lines) = follow
+            .take(&story, &wire::Pictures::default())
+            .expect("the end");
         assert_eq!(lines.len() as u64, FIRST);
         assert_eq!(from, story.dropped + story.lines.len() as u64 - FIRST);
         let mut behind = Follow::default();
-        let (from, _) = behind.take(&story).expect("what is kept");
+        let (from, _) = behind
+            .take(&story, &wire::Pictures::default())
+            .expect("what is kept");
         assert_eq!(from, story.dropped, "the dropped are skipped");
     }
 

@@ -1,7 +1,9 @@
 //! What Hydra keeps up for every character whether a window is open or not,
-//! a few times a second on the binary's runtime: the highlights file read
-//! again when it changes, Hydra's volume, each character's container looks
-//! sorted as its file says, and what a write that failed has to tell.
+//! a few times a second on the binary's runtime: the highlights and stream
+//! rules files read again when they change, the highlights' redirects made
+//! stream rules, Hydra's volume and merchant switches, each character's
+//! container looks sorted and its story kept as long as its file says, and
+//! what a write that failed has to tell.
 //!
 //! While no window is open -- Hydra at rest, a character headless or played
 //! from the web page or a terminal -- it also wears Hydra's theme for the
@@ -36,11 +38,16 @@ type ThemesRead = (Vec<(PathBuf, Option<SystemTime>)>, Themes);
 pub struct Upkeep {
     data: PathBuf,
     highlights: Watched,
+    stream_rules: crate::stream_rules::Watched,
+    folding: crate::stream_rules::Folding,
     looks: Looks,
     /// The themes, once read for the page.
     themes: Option<ThemesRead>,
     /// How many runs since the themes folder was last looked at.
     since_themes: u32,
+    /// Each character's macros' runs, by seat: their states and when each
+    /// last ran.
+    runs: std::collections::HashMap<u32, hydra_ui::macros::Runs>,
 }
 
 impl Upkeep {
@@ -50,9 +57,12 @@ impl Upkeep {
         Self {
             data: data.to_path_buf(),
             highlights: Watched::default(),
+            stream_rules: crate::stream_rules::Watched::default(),
+            folding: crate::stream_rules::Folding::default(),
             looks: Looks::default(),
             themes: None,
             since_themes: THEMES_EVERY,
+            runs: std::collections::HashMap::new(),
         }
     }
 
@@ -62,21 +72,38 @@ impl Upkeep {
         if let Some(said) = self.highlights.read_again(&self.data, &highlights, None) {
             sessions.tell(said);
         }
+        let rules = sessions.stream_rules();
+        if let Some(said) = self.stream_rules.read_again(&self.data, &rules, None) {
+            sessions.tell(said);
+        }
+        // A trigger that moves its line, from an older file or an import,
+        // is made a stream rule.
+        if let Some(said) = self.folding.fold(&self.data, &highlights, &rules) {
+            sessions.tell(said);
+        }
         for why in crate::store::untold() {
             sessions.tell(why);
         }
-        let (volume, theme) = {
+        let (volume, merchants, theme) = {
             let own = sessions.own();
-            (own.volume(), own.theme().to_owned())
+            (
+                own.volume(),
+                (own.merchant_banners(), own.merchant_notices()),
+                own.theme().to_owned(),
+            )
         };
         highlights.set_volume(volume);
+        highlights.set_merchants(merchants.0, merchants.1);
         let seats = sessions.seats();
         for seat in &seats {
             let Some(instance) = seat.instance.as_deref() else {
                 continue;
             };
             let sorting = self.looks.sorting_now(&self.data, (instance, &seat.name));
-            seat.story().sort_looks(sorting);
+            let scrollback = self.looks.scrollback(&self.data, (instance, &seat.name));
+            let mut story = seat.story();
+            story.sort_looks(sorting);
+            story.scrollback(scrollback);
         }
         if sessions.wake().is_open() {
             // The windows wear their own, and press their own buttons.
@@ -108,52 +135,79 @@ impl Upkeep {
             .outfit(name)
             .or_else(|_| themes.outfit(Theme::DEFAULT))
             .unwrap_or_default();
-        if sessions.palette() != Some(outfit.palette) {
+        if sessions.palette().as_ref() != Some(&outfit.palette) {
             sessions.wore(outfit.palette);
             sessions.wake().hub();
         }
     }
 
-    /// Each `.hotbar` line `seat`'s command line claimed, pressed on its
-    /// hotbars as their files have them: what each sends, sent; why not,
-    /// said in its story.
-    fn press_hotbars(&self, sessions: &Sessions, seat: &Arc<Seat>) {
+    /// Each `.hotbar` or `.macro` line `seat`'s command line claimed: the
+    /// chain the button or macro runs, run; why not, said in its story.
+    fn press_hotbars(&mut self, sessions: &Sessions, seat: &Arc<Seat>) {
+        use crate::hotbars::{HELP, hotbar_command, is_macro_run, named, presses_another};
         let lines = seat.hotbar_presses();
         if lines.is_empty() {
             return;
         }
         let symbol = seat.symbols(&self.data).0;
-        let (file, problems) =
-            crate::hotbars::hotbars_for(&self.data, seat.instance.as_deref(), &seat.name);
+        let instance = seat.instance.as_deref();
+        let (file, mut problems) = crate::hotbars::hotbars_for(&self.data, instance, &seat.name);
+        let (macros, more) = crate::macros::macros_for(&self.data, instance, &seat.name);
+        problems.extend(more);
+        let runs = self.runs.entry(seat.id).or_default();
         for line in lines {
-            let rest = line
+            let after_symbol = line
                 .trim()
                 .strip_prefix(symbol)
                 .map(str::trim_start)
-                .and_then(|rest| rest.get("hotbar".len()..))
                 .unwrap_or_default();
+            let (first, rest) = after_symbol
+                .split_once(char::is_whitespace)
+                .map_or((after_symbol, ""), |(first, rest)| (first, rest.trim()));
+            let is_macro = first.eq_ignore_ascii_case("macro");
+            // `.macro` alone, and its help, list, show and alias, are the
+            // command line's own answers: nothing to run.
+            if is_macro && !is_macro_run(rest) {
+                continue;
+            }
             let pressed = {
                 let story = seat.story();
-                match (crate::hotbars::named(rest), story.world()) {
-                    (None, _) => Err(crate::hotbars::HELP.to_owned()),
-                    (Some(_), None) => Err("Not yet: the character is not known yet.".to_owned()),
-                    (Some(named), Some(world)) => crate::hotbars::hotbar_command(
-                        &file, named, &world, symbol,
+                match (is_macro, named(rest), story.world()) {
+                    (false, None, _) => Err(HELP.to_owned()),
+                    (_, _, None) => Err("Not yet: the character is not known yet.".to_owned()),
+                    (true, _, Some(world)) => crate::macros::macro_chain(
+                        &macros,
+                        rest,
+                        &world,
+                        (&mut *runs, std::time::Instant::now()),
                     )
-                    .map_err(|why| match problems.first() {
-                        Some(problem) => format!("{why} ({problem})"),
-                        None => why,
+                    .and_then(|chain| {
+                        if presses_another(&chain, symbol) {
+                            Err("Not sent: a hotbar button never presses another.".to_owned())
+                        } else {
+                            Ok(chain)
+                        }
                     }),
-                }
-            };
-            match pressed {
-                Ok(command) => seat.send(&command),
-                Err(why) => {
-                    let said = Notice::line(NoticeKind::Warn, why).answering();
-                    seat.story().push(hydra_ui::Shown::Said(said));
-                    sessions.wake().wake(seat.id);
+                    (false, Some(named), Some(world)) => {
+                        hotbar_command(&file, (&macros, &mut *runs), named, &world, symbol)
+                    }
                 }
             }
+            .map_err(|why| match problems.first() {
+                Some(problem) => format!("{why} ({problem})"),
+                None => why,
+            });
+            let said = match pressed.and_then(|chain| {
+                hydra_session::steps::steps(&chain).map_err(|why| format!("Not run: {why}."))
+            }) {
+                Ok(steps) => {
+                    seat.run_steps(steps);
+                    continue;
+                }
+                Err(why) => Notice::line(NoticeKind::Warn, why).answering(),
+            };
+            seat.story().push(hydra_ui::Shown::Said(said));
+            sessions.wake().wake(seat.id);
         }
     }
 }

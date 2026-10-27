@@ -32,7 +32,8 @@
 //! custom acid text is an `acid` flare. Six rows are left out: ensorcell's
 //! benefit and the spirit animal's prefix are lines of a proc a main flare
 //! already counts, and read here too each proc would count as two flares
-//! (the extractor's `NOT_PORTED`).
+//! (the extractor's `NOT_PORTED`). Ensorcell's benefit is read into its
+//! flare instead, as the flare's kind (`parse/flares.rs`).
 //!
 //! **Not on an attack or a damage line.** Three mirror rows re-read a line
 //! the attack and damage grammar own: the Wither lore benefit is the
@@ -75,6 +76,14 @@ pub struct FlareLine {
     /// resume a swing a creature's attack interrupted
     /// (`parse/flares.rs`).
     pub shipped: bool,
+    /// Set off by a creature's attack on us, not by a swing of ours: a block,
+    /// bark absorbing the blow, an image taking it. It stays on that attack,
+    /// and never resumes a swing of ours the attack interrupted.
+    pub reactive: bool,
+    /// What its definition says of the line beyond the name, when the
+    /// same flare has more than one wording worth telling apart: barkskin's
+    /// `physical_endured`, `magical_crumbled` and the two between.
+    pub kind: Option<String>,
 }
 
 /// The link whose run follows `Your ` -- the weapon a 2p flare names.
@@ -134,6 +143,8 @@ impl FlareLine {
             attacker,
             weapon,
             shipped: def.family == "flare",
+            reactive: def.flag("reactive"),
+            kind: def.extra("kind").map(str::to_owned),
         })
     }
 

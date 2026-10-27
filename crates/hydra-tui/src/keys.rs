@@ -24,7 +24,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use hydra_board::Seat;
 use hydra_board::binding::Macro;
-use hydra_board::keys::wrayth::Imported;
+use hydra_board::keys::Imported;
 use hydra_board::keys::{Chord, KeyChange, KeyFile, KeyRow, Keybinds, Place, Whose, write};
 
 use crate::wire::Key;

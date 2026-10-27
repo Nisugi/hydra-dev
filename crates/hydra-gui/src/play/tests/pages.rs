@@ -23,6 +23,18 @@ fn health_page(harness: &Harness<'_, Scene>) -> (u32, String) {
     (health, format!("widget:{health}"))
 }
 
+/// The page of the custom window the Health widget is in: Vitals.
+fn vitals_window_page(harness: &Harness<'_, Scene>) -> String {
+    let (health, _) = health_page(harness);
+    let holder = layout(harness)
+        .holders
+        .iter()
+        .find(|holder| holder.holds.placed().any(|one| one.id == health))
+        .map(|holder| holder.id)
+        .unwrap_or_default();
+    crate::play::options::window_page_id(holder)
+}
+
 /// A bar's page takes a ring's thickness, no thinner than a ring may be,
 /// and its three images by their paths: each kept with the layout, and put
 /// back to the kind's own.
@@ -67,6 +79,76 @@ fn a_bars_page_takes_a_ring_and_its_images() {
     );
 }
 
+/// A bar's words take a colour and an outline of the player's own from its
+/// page, kept with the layout; a width wider than an outline may be is
+/// refused; put back, nothing is kept.
+#[test]
+fn a_bars_words_take_their_colours() {
+    let mut harness = harness();
+    harness.run();
+    let (health, page) = health_page(&harness);
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "text_color", Some("#f0e040"))
+        .expect("changed");
+    play.widget_change(&page, "outline_color", Some("#200040"))
+        .expect("changed");
+    play.widget_change(&page, "outline", Some("3"))
+        .expect("changed");
+    assert!(
+        play.widget_change(&page, "outline", Some("9")).is_err(),
+        "wider than an outline may be"
+    );
+    assert!(
+        play.widget_change(&page, "text_color", Some("gold"))
+            .is_err()
+    );
+    let look = layout(&harness).looks.get(&health).cloned().expect("kept");
+    assert_eq!(
+        (look.text_color, look.outline_color, look.outline),
+        (Some([0xf0, 0xe0, 0x40]), Some([0x20, 0, 0x40]), 3)
+    );
+    harness.run();
+    let play = &mut harness.state_mut().play;
+    for key in ["text_color", "outline_color", "outline"] {
+        play.widget_change(&page, key, None).expect("put back");
+    }
+    assert!(
+        !layout(&harness).looks.contains_key(&health),
+        "all its own again"
+    );
+}
+
+/// A vital's bar's own rows, in order, before its window's.
+const BAR_ROWS: [&str; 17] = [
+    "fills",
+    "ring",
+    "text",
+    "label",
+    "numbers",
+    "percent",
+    "color",
+    "text_color",
+    "outline_color",
+    "outline",
+    "thresholds",
+    "fill_image",
+    "background",
+    "track",
+    "overlay",
+    "font",
+    "text_size",
+];
+
+/// The rows every widget's page ends with: its window's own, under the
+/// *Window* fold, which has no key.
+const WINDOW_ROWS: [&str; 5] = [
+    "titled",
+    "window_title_color",
+    "window_title_size",
+    "window_background",
+    "window_layer",
+];
+
 /// A bar widget's own page, which its right-click opens, says how it draws;
 /// each change is kept with the layout by the widget's id, and drawn at
 /// once; back at the kind's own, nothing is kept; the widget's look goes
@@ -89,23 +171,8 @@ fn a_bar_is_drawn_as_its_page_says() {
     assert_eq!(own.title, "Health (Vitals)");
     let keys: Vec<&str> = own.rows.iter().map(|row| row.key.as_str()).collect();
     assert_eq!(
-        keys,
-        [
-            "fills",
-            "ring",
-            "text",
-            "label",
-            "numbers",
-            "percent",
-            "color",
-            "thresholds",
-            "fill_image",
-            "background",
-            "overlay",
-            "font",
-            "text_size",
-            "titled"
-        ]
+        keys, BAR_ROWS,
+        "its window's rows are its custom window's own"
     );
     assert!(own.rows.iter().all(|row| !row.here), "the kind's own");
 
@@ -291,7 +358,12 @@ fn the_rooms_right_click_opens_its_page() {
             ("apart", &Value::On(false)),
             ("font", &Value::Unset),
             ("text_size", &Value::Unset),
+            ("", &Value::Unset),
             ("titled", &Value::On(true)),
+            ("window_title_color", &Value::Text(String::new())),
+            ("window_title_size", &Value::Unset),
+            ("window_background", &Value::Text("100".to_owned())),
+            ("window_layer", &Value::Text("0".to_owned())),
         ]
     );
     assert!(own.rows.iter().all(|row| !row.here), "as it comes");
@@ -395,6 +467,194 @@ fn keys(harness: &Harness<'_, Scene>, page: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The rows of the page `page`, each by its key, a heading's or a fold's
+/// by its label after `# `.
+fn named(harness: &Harness<'_, Scene>, page: &str) -> Vec<String> {
+    harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default())
+        .into_iter()
+        .find(|found| found.id == page)
+        .map(|found| {
+            found
+                .rows
+                .into_iter()
+                .map(|row| {
+                    if row.key.is_empty() {
+                        format!("# {}", row.label)
+                    } else {
+                        row.key
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// An effects window's page: its bars, its text, its window folded, then
+/// every effects window's -- how they all draw, the tracked effects, and
+/// the circles' colours folded. A change to every effects window's is the
+/// character's, and a window follows it until its own page says.
+#[test]
+fn an_effects_windows_page_follows_every_one() {
+    let mut harness = harness();
+    harness.run();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .expect("laid out")
+        .add_widget(
+            Widget::Effects(crate::widget::status::Category::Buffs),
+            None,
+        );
+    let page = crate::play::options::page_id(placed);
+    let named = named(&harness, &page);
+    let expected: Vec<String> = ["# Bars", "spell_numbers", "bar_height", "bar_gap"]
+        .into_iter()
+        .chain(["# Text", "font", "text_size", "# Window"])
+        .chain(WINDOW_ROWS)
+        .chain([
+            "# Every effects window",
+            "every_spell_numbers",
+            "every_bar_height",
+            "every_bar_gap",
+            "every_effects_font",
+            "every_effects_text_size",
+            "tracked",
+            "# Spell circle colours",
+            "circles",
+        ])
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(named, expected);
+
+    let mut change = |key: &str, to: Option<&str>| {
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, key, to)
+            .expect("changed");
+    };
+    change("every_bar_height", Some("12"));
+    change("every_effects_text_size", Some("9"));
+    let every = layout(&harness).every_effects.clone();
+    assert_eq!(every.rows.height, 12);
+    assert_eq!(every.face.size, Some(9.0));
+    assert!(
+        !layout(&harness).effects.contains_key(&placed),
+        "not the window's"
+    );
+    let row = |harness: &Harness<'_, Scene>, key: &str| {
+        harness
+            .state()
+            .play
+            .widget_pages(&crate::play::Pictures::default())
+            .into_iter()
+            .find(|found| found.id == page)
+            .and_then(|found| found.rows.into_iter().find(|row| row.key == key))
+            .expect("its row")
+    };
+    let height = row(&harness, "bar_height");
+    assert_eq!(
+        height.value,
+        hydra_ui::settings::Value::Text("12".to_owned())
+    );
+    assert_eq!(
+        height.from.as_deref(),
+        Some(crate::widget::effects::FROM_EVERY)
+    );
+    let size = row(&harness, "text_size");
+    assert_eq!(size.value, hydra_ui::settings::Value::Text("9".to_owned()));
+    assert!(!size.here);
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, "bar_height", Some("20"))
+        .expect("its own");
+    let height = row(&harness, "bar_height");
+    assert_eq!(
+        height.value,
+        hydra_ui::settings::Value::Text("20".to_owned())
+    );
+    assert!(height.here);
+    assert_eq!(
+        layout(&harness).every_effects.rows.height,
+        12,
+        "every one's kept"
+    );
+}
+
+/// A custom window has a page of its own, which its right-click menu opens:
+/// its name and how its window is drawn, said of the window itself; its
+/// widgets' pages have none of those. A name changed there is the window's.
+#[test]
+fn a_custom_window_has_a_page_of_its_own() {
+    let mut harness = harness();
+    harness.run();
+    let page = vitals_window_page(&harness);
+    harness.get_by_label("Vitals").click_secondary();
+    harness.run();
+    harness.get_by_label("Window settings...").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .asked
+            .contains(&Asked::Settings(Some(page.clone()))),
+        "the settings menu asked for, at the window's own page"
+    );
+    let pages = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default());
+    let own = pages
+        .iter()
+        .find(|found| found.id == page)
+        .expect("its page");
+    assert_eq!(own.title, "Vitals");
+    let rows: Vec<(&str, &str)> = own
+        .rows
+        .iter()
+        .map(|row| (row.key.as_str(), row.label.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("window_name", "Name"),
+            ("titled", "Show its title"),
+            ("window_title_color", "Title colour"),
+            ("window_title_size", "Title size"),
+            ("window_background", "Background"),
+            ("window_layer", "Layer"),
+        ]
+    );
+    let (_, health) = health_page(&harness);
+    let health_keys = keys(&harness, &health);
+    assert!(
+        health_keys
+            .iter()
+            .all(|key| !WINDOW_ROWS.contains(&key.as_str())),
+        "{health_keys:?}"
+    );
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, "window_name", Some("Life"))
+        .expect("renamed");
+    assert!(layout(&harness).titled("Life").is_some());
+    assert!(
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, "window_name", Some("  "))
+            .is_err(),
+        "a window needs a name"
+    );
+}
+
 /// The story's own page, which its right-click opens, says how it draws its
 /// lines -- its timestamp's granularity among them, `XX:XX`, `XX:XX:XX`,
 /// `XX:XX:XX AM/PM`, 12 or 24 hour: a change is
@@ -408,14 +668,18 @@ fn with_tab_keys(own: &[&str]) -> Vec<String> {
             "font",
             "text_size",
             "tab_title",
+            "tab_width",
             "tab_quiet",
             "tab_mark",
             "tab_words",
             "tab_unread",
             "tab_showing",
             "tab_bar",
-            "titled",
+            "tab_look",
+            "tab_height",
+            "",
         ])
+        .chain(WINDOW_ROWS)
         .map(str::to_owned)
         .collect()
 }
@@ -499,6 +763,352 @@ fn the_story_draws_its_lines_as_its_page_says() {
         layout.remove_widget(window, thoughts);
     }
     assert!(layout(&harness).lines.is_empty(), "gone with it");
+}
+
+/// A play window with a Stunned indicator added; its widget's id, and its
+/// page's.
+fn with_stunned<'a>() -> (Harness<'a, Scene>, u32, String) {
+    let mut harness = harness();
+    let stunned = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| layout.add_widget(Widget::Indicator(crate::widget::Indicator::Stunned), None))
+        .unwrap_or_default();
+    harness.run();
+    (harness, stunned, format!("widget:{stunned}"))
+}
+
+/// An indicator's page in groups: how it is drawn and its size; *When
+/// off*; its pill's text; its window, folded; and last *Every indicator*,
+/// the character's. Drawn as an icon of its own it offers the icon, and
+/// once it has one, the icon's look, folded.
+#[test]
+fn an_indicators_page_is_in_groups() {
+    let (mut harness, _, page) = with_stunned();
+    let tail = [
+        "# When off",
+        "indicator_hide",
+        "indicator_faded",
+        "indicator_grey",
+        "# Pill text",
+        "font",
+        "text_size",
+        "# Window",
+    ]
+    .into_iter()
+    .chain(WINDOW_ROWS)
+    .chain([
+        "# Every indicator",
+        "indicator_style",
+        "every_indicator_size",
+        "every_indicator_hide",
+        "every_indicator_faded",
+        "every_indicator_grey",
+    ]);
+    let expect = |head: &[&str]| -> Vec<String> {
+        head.iter()
+            .copied()
+            .chain(tail.clone())
+            .map(str::to_owned)
+            .collect()
+    };
+    assert_eq!(
+        named(&harness, &page),
+        expect(&["indicator_drawn", "indicator_size"]),
+        "a pill, with no style worn"
+    );
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "indicator_drawn", Some("icon"))
+        .expect("an icon of its own");
+    assert_eq!(
+        named(&harness, &page),
+        expect(&["indicator_drawn", "indicator_icon", "indicator_size"]),
+        "its icon to pick"
+    );
+    let icon = hydra_ui::hotbar::Icon::of(hydra_ui::hotbar::Art::Image("stun.png".to_owned()));
+    let json = serde_json::to_string(&icon).unwrap();
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "indicator_icon", Some(&json))
+        .expect("an icon");
+    assert_eq!(
+        named(&harness, &page),
+        expect(&[
+            "indicator_drawn",
+            "indicator_icon",
+            "indicator_size",
+            "# Icon look",
+            "indicator_icon_look",
+        ]),
+        "and its look, folded"
+    );
+}
+
+/// What an indicator's page sets is kept with the layout by the widget's
+/// id, read back as the layout is, and put back takes it away; one it
+/// leaves unset follows every indicator's, and its row says so.
+#[test]
+fn an_indicators_look_is_kept_and_follows_every_indicator() {
+    let (mut harness, stunned, page) = with_stunned();
+    let icon = hydra_ui::hotbar::Icon::of(hydra_ui::hotbar::Art::Image("stun.png".to_owned()));
+    let json = serde_json::to_string(&icon).unwrap();
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "indicator_drawn", Some("icon"))
+        .expect("an icon of its own");
+    play.widget_change(&page, "indicator_icon", Some(&json))
+        .expect("an icon");
+    play.widget_change(&page, "indicator_hide", Some("on"))
+        .expect("hidden while off");
+    let kept = layout(&harness).indicators.get(&stunned).cloned();
+    assert_eq!(
+        kept,
+        Some(crate::widget::IndicatorLook {
+            drawn: Some(crate::widget::status::Drawn::Icon),
+            icon: Some(icon),
+            hide_off: Some(true),
+            ..crate::widget::IndicatorLook::default()
+        })
+    );
+    let written = serde_json::to_string(layout(&harness)).unwrap();
+    let read: crate::layout::Layout = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        read.indicators.get(&stunned),
+        kept.as_ref(),
+        "kept with the layout"
+    );
+
+    // Every indicator's fade, which this one leaves unset, and says so.
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "every_indicator_faded", Some("70"))
+        .expect("every indicator's");
+    assert_eq!(layout(&harness).every_indicator.faded, 70);
+    let faded = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default())
+        .into_iter()
+        .find(|found| found.id == page)
+        .and_then(|found| {
+            found
+                .rows
+                .into_iter()
+                .find(|row| row.key == "indicator_faded")
+        })
+        .expect("its row");
+    assert_eq!(
+        faded.value,
+        hydra_ui::settings::Value::Text("70".to_owned())
+    );
+    assert!(!faded.here);
+    assert_eq!(faded.from.as_deref(), Some("as every indicator"));
+
+    let play = &mut harness.state_mut().play;
+    for key in [
+        "indicator_drawn",
+        "indicator_icon",
+        "indicator_hide",
+        "every_indicator_faded",
+    ] {
+        play.widget_change(&page, key, None).expect("put back");
+    }
+    assert!(
+        !layout(&harness).indicators.contains_key(&stunned),
+        "nothing kept"
+    );
+    assert!(layout(&harness).every_indicator.is_plain());
+}
+
+/// A custom indicator's page offers its name and its rule, then how it is
+/// drawn, its window's rows and every indicator's; what is set on it is
+/// kept with the layout by the widget's id, names its page and its window,
+/// and goes with the widget.
+#[test]
+fn a_custom_indicators_page_takes_its_rule() {
+    use crate::widget::custom_indicator::{self as custom, CustomIndicator};
+    let mut harness = harness();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| layout.add_widget(Widget::CustomIndicator, None))
+        .unwrap_or_default();
+    harness.run();
+    let page = format!("widget:{placed}");
+    let page_of = |harness: &Harness<'_, Scene>| {
+        harness
+            .state()
+            .play
+            .widget_pages(&crate::play::Pictures::default())
+            .into_iter()
+            .find(|found| found.id == page)
+    };
+    let keys = named(&harness, &page);
+    let own = [
+        custom::NAME,
+        custom::BY,
+        custom::WHEN,
+        "# How it is drawn",
+        "indicator_drawn",
+        "indicator_size",
+        "# When off",
+        "indicator_hide",
+        "indicator_faded",
+        "indicator_grey",
+        "# Pill text",
+        "font",
+        "text_size",
+        "# Window",
+    ];
+    // Every indicator's, but the style, which no custom indicator wears.
+    let every = [
+        "# Every indicator",
+        "every_indicator_size",
+        "every_indicator_hide",
+        "every_indicator_faded",
+        "every_indicator_grey",
+    ];
+    assert_eq!(
+        keys,
+        own.into_iter()
+            .chain(WINDOW_ROWS)
+            .chain(every)
+            .collect::<Vec<_>>(),
+        "its rule, how it is drawn, its window's, then every indicator's"
+    );
+
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, custom::NAME, Some("Low mana"))
+        .expect("a name");
+    play.widget_change(&page, custom::BY, Some("value"))
+        .expect("by a game value");
+    play.widget_change(&page, custom::VALUE, Some(r#"["prepared"]"#))
+        .expect("a value");
+    let kept = layout(&harness).customs.get(&placed).cloned();
+    assert_eq!(
+        kept,
+        Some(CustomIndicator {
+            name: "Low mana".to_owned(),
+            by: custom::By::Value,
+            value: vec!["prepared".to_owned()],
+            ..CustomIndicator::default()
+        })
+    );
+    assert_eq!(
+        page_of(&harness).map(|found| found.title),
+        Some("Low mana".to_owned()),
+        "its page is called by its name"
+    );
+    let written = serde_json::to_string(layout(&harness)).unwrap();
+    let read: crate::layout::Layout = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        read.customs.get(&placed),
+        kept.as_ref(),
+        "kept with the layout"
+    );
+
+    harness.run();
+    assert!(
+        harness.query_by_label("Low mana: no").is_some(),
+        "drawn by its name, off: nothing is prepared"
+    );
+
+    let layout = harness.state_mut().play.layout.as_mut().unwrap();
+    let holder = layout
+        .holders
+        .iter()
+        .find(|holder| holder.holds.placed().any(|one| one.id == placed))
+        .unwrap();
+    assert_eq!(
+        crate::play::draw::title(&holder.holds, &layout.follows, &layout.customs),
+        "Low mana",
+        "its window is called by its name"
+    );
+    let holder = holder.id;
+    layout.remove_window(holder);
+    assert!(!layout.customs.contains_key(&placed), "gone with it");
+}
+
+/// A Compass widget's page offers the compass sets after Words; the set
+/// chosen is kept with the layout by the widget's id, a set that cannot be
+/// read leaves the compass in words, and the choice goes with the widget.
+#[test]
+fn a_compass_page_takes_a_set() {
+    use hydra_ui::settings::RowKind;
+    let mut harness = harness();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| layout.add_widget(Widget::Compass, None))
+        .unwrap_or_default();
+    harness.run();
+    let page = format!("widget:{placed}");
+    let amber = std::env::temp_dir()
+        .join("hydra-no-such-pool")
+        .join("amber")
+        .display()
+        .to_string();
+    let pictures = crate::play::Pictures {
+        compasses: vec![amber.clone().into()],
+        ..crate::play::Pictures::default()
+    };
+    let row = harness
+        .state()
+        .play
+        .widget_pages(&pictures)
+        .into_iter()
+        .find(|found| found.id == page)
+        .and_then(|found| found.rows.into_iter().next())
+        .expect("its first row");
+    assert_eq!(row.key, crate::compass_art::PICTURE);
+    let RowKind::Choice(choices) = row.kind else {
+        panic!("a choice");
+    };
+    assert_eq!(
+        choices
+            .iter()
+            .map(|(_, called)| called.as_str())
+            .collect::<Vec<_>>(),
+        ["Words", "amber"]
+    );
+
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, crate::compass_art::PICTURE, Some(&amber))
+        .expect("chosen");
+    let kept = layout(&harness).compasses.get(&placed).cloned();
+    assert_eq!(
+        kept.as_ref().and_then(|look| look.picture.as_deref()),
+        Some(amber.as_str())
+    );
+    let written = serde_json::to_string(layout(&harness)).unwrap();
+    let read: crate::layout::Layout = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        read.compasses.get(&placed),
+        kept.as_ref(),
+        "kept with the layout"
+    );
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "north")
+            .is_some(),
+        "no such set: the compass in words"
+    );
+
+    let layout = harness.state_mut().play.layout.as_mut().unwrap();
+    let holder = layout
+        .holders
+        .iter()
+        .find(|holder| holder.holds.placed().any(|one| one.id == placed))
+        .map(|holder| holder.id)
+        .unwrap();
+    layout.remove_window(holder);
+    assert!(!layout.compasses.contains_key(&placed), "gone with it");
 }
 
 /// The Injuries widget's page offers the dolls folder's pictures and keeps
@@ -823,7 +1433,7 @@ fn a_windows_title_hides_from_its_page_and_shows_while_arranging() {
     let mut harness = harness();
     harness.run();
     let titled = vitals_inset(&harness);
-    let (_, page) = health_page(&harness);
+    let page = vitals_window_page(&harness);
     harness
         .state_mut()
         .play
@@ -845,17 +1455,18 @@ fn a_windows_title_hides_from_its_page_and_shows_while_arranging() {
         .map(|row| row.value);
     assert_eq!(row, Some(hydra_ui::settings::Value::On(false)));
 
+    // Hidden stays hidden while arranging: the window keeps its size.
     harness.state_mut().play.arranging = true;
     harness.run();
     assert!(
-        vitals_inset(&harness) > hidden + 10.0,
-        "back while arranging"
+        (vitals_inset(&harness) - hidden).abs() < 1.0,
+        "still hidden while arranging"
     );
     harness.state_mut().play.arranging = false;
     harness.run();
     assert!(
         (vitals_inset(&harness) - hidden).abs() < 1.0,
-        "hidden again"
+        "hidden still"
     );
 
     harness
@@ -868,6 +1479,164 @@ fn a_windows_title_hides_from_its_page_and_shows_while_arranging() {
         (vitals_inset(&harness) - titled).abs() < 1.0,
         "titled again"
     );
+}
+
+/// The layer at `at`: the window there that takes a click, or what is
+/// under it.
+fn layer_at(harness: &Harness<'_, Scene>, at: egui::Pos2) -> Option<egui::Id> {
+    harness
+        .ctx
+        .memory(|memory| memory.layer_id_at(at))
+        .map(|layer| layer.id)
+}
+
+/// A window cleared from a widget's page is its widgets alone: no title
+/// strip, and a click at its middle goes through it; while the play window
+/// is arranged it is whole again. Kept above the others, it is the top
+/// window. Each row says what it was set to, and put back, it is as before.
+#[test]
+fn a_window_clears_and_keeps_above_from_its_page() {
+    use hydra_ui::settings::Value;
+    let mut harness = harness();
+    harness.run();
+    let titled = vitals_inset(&harness);
+    let middle = harness.get_by_label("Vitals").rect().center();
+    let window = layer_at(&harness, middle).expect("the window takes a click");
+    let page = vitals_window_page(&harness);
+    let change = |harness: &mut Harness<'_, Scene>, key: &str, to: Option<&str>| {
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, key, to)
+            .expect("changed");
+        harness.run();
+    };
+
+    change(&mut harness, "window_background", Some("0"));
+    assert!(vitals_inset(&harness) + 10.0 < titled, "no title strip");
+    assert_ne!(
+        layer_at(&harness, middle),
+        Some(window),
+        "a click goes through"
+    );
+    harness.state_mut().play.arranging = true;
+    harness.run();
+    assert_eq!(
+        layer_at(&harness, middle),
+        Some(window),
+        "whole while arranging"
+    );
+    harness.state_mut().play.arranging = false;
+    harness.run();
+
+    let rows: Vec<(String, Value)> = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default())
+        .into_iter()
+        .find(|found| found.id == page)
+        .map(|found| found.rows)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|row| row.key.starts_with("window_"))
+        .map(|row| (row.key, row.value))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("window_name".to_owned(), Value::Text("Vitals".to_owned())),
+            ("window_title_color".to_owned(), Value::Text(String::new())),
+            ("window_title_size".to_owned(), Value::Unset),
+            ("window_background".to_owned(), Value::Text("0".to_owned())),
+            ("window_layer".to_owned(), Value::Text("0".to_owned())),
+        ]
+    );
+    assert!(
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, "window_background", Some("solid"))
+            .is_err(),
+        "a percent or nothing"
+    );
+
+    change(&mut harness, "window_background", None);
+    assert_eq!(layer_at(&harness, middle), Some(window), "solid again");
+    assert!(
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, "window_layer", Some("100"))
+            .is_err(),
+        "no higher than 99"
+    );
+    change(&mut harness, "window_layer", Some("1"));
+    let top = harness
+        .ctx
+        .memory(|memory| memory.areas().top_layer_id(egui::Order::Foreground));
+    assert_eq!(top.map(|layer| layer.id), Some(window), "above the others");
+    change(&mut harness, "window_layer", None);
+    assert!((vitals_inset(&harness) - titled).abs() < 1.0, "as it was");
+}
+
+/// A window's title takes a colour and a size from any of its widgets'
+/// pages, kept with the window; a larger title makes its title bar taller,
+/// moving its widgets down. What does not read is refused, and put back,
+/// it is the theme's again.
+#[test]
+fn a_windows_title_takes_a_colour_and_a_size() {
+    let mut harness = harness();
+    harness.run();
+    let before = vitals_inset(&harness);
+    let (health, page) = health_page(&harness);
+    let holder = |harness: &Harness<'_, Scene>| {
+        layout(harness)
+            .holders
+            .iter()
+            .find(|holder| holder.holds.placed().any(|one| one.id == health))
+            .map(|holder| (holder.title_color, holder.title_size))
+    };
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "window_title_color", Some("#c03030"))
+        .expect("a colour");
+    play.widget_change(&page, "window_title_size", Some("30"))
+        .expect("a size");
+    for (key, to) in [
+        ("window_title_size", "100"),
+        ("window_title_size", "big"),
+        ("window_title_color", "teal"),
+    ] {
+        assert!(
+            play.widget_change(&page, key, Some(to)).is_err(),
+            "{key} {to}"
+        );
+    }
+    harness.run();
+    assert_eq!(
+        holder(&harness),
+        Some((Some([0xc0, 0x30, 0x30]), Some(30.0)))
+    );
+    assert!(
+        vitals_inset(&harness) > before + 8.0,
+        "a taller title bar: {before} -> {}",
+        vitals_inset(&harness)
+    );
+    let written = serde_json::to_string(layout(&harness)).unwrap();
+    let read: crate::layout::Layout = serde_json::from_str(&written).unwrap();
+    assert!(
+        read.holders
+            .iter()
+            .any(|holder| holder.title_size == Some(30.0)),
+        "kept with the layout"
+    );
+
+    let play = &mut harness.state_mut().play;
+    for key in ["window_title_color", "window_title_size"] {
+        play.widget_change(&page, key, None).expect("put back");
+    }
+    harness.run();
+    assert_eq!(holder(&harness), Some((None, None)));
+    assert!((vitals_inset(&harness) - before).abs() < 1.0, "as it was");
 }
 
 /// The thresholds row of page `page`: its rows of cells.
@@ -980,4 +1749,160 @@ fn the_bounty_streams_page_has_summary() {
             .is_some_and(|lines| lines.summary),
         "kept"
     );
+}
+
+/// Each stat's bar names its emblem, stamina and the pulse a second they may
+/// show instead; a panel's page offers the two, and a bar made a panel puts
+/// its words above it and in its corner.
+#[test]
+fn a_stats_panel_shows_its_emblem() {
+    assert_eq!(Widget::Health.emblem(false), Some("health"));
+    assert_eq!(Widget::Stamina.emblem(true), Some("stamina_lungs"));
+    assert_eq!(Widget::Pulse.emblem(true), Some("pulse_bell"));
+    assert_eq!(
+        Widget::FieldExperience.emblem(true),
+        Some("field_experience")
+    );
+    assert_eq!(Widget::Story.emblem(false), None);
+    assert!(Widget::Health.emblems().is_none());
+    let mut harness = harness();
+    harness.run();
+    let pages = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default());
+    let stamina = pages
+        .iter()
+        .find(|page| page.title.starts_with("Stamina"))
+        .expect("stamina's page");
+    let emblem = stamina
+        .rows
+        .iter()
+        .find(|row| row.key == "emblem")
+        .expect("a second emblem to choose");
+    assert_eq!(
+        emblem.value,
+        hydra_ui::settings::Value::Text("first".to_owned())
+    );
+    let page = stamina.id.clone();
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "emblem", Some("second"))
+        .expect("changed");
+    play.widget_change(&page, "fills", Some("panel"))
+        .expect("changed");
+    let (_, health) = health_page(&harness);
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&health, "text", Some("below"))
+        .expect("changed");
+    play.widget_change(&health, "fills", Some("panel"))
+        .expect("changed");
+    let looks = &layout(&harness).looks;
+    let stamina_look = looks
+        .values()
+        .find(|look| look.second_emblem)
+        .expect("kept");
+    assert_eq!(stamina_look.fills, crate::bar::Fills::Panel);
+    assert_eq!(
+        stamina_look.place,
+        crate::bar::Place::Corner,
+        "a panel's own"
+    );
+    assert!(
+        looks
+            .values()
+            .any(|look| look.fills == crate::bar::Fills::Panel
+                && look.place == crate::bar::Place::Below),
+        "a place chosen first is kept"
+    );
+}
+
+/// An indicator's page offers the style every indicator wears; one chosen
+/// on any indicator's page is the layout's, kept with it, and put back to
+/// none.
+#[test]
+fn an_indicator_style_is_the_layouts() {
+    let mut harness = harness();
+    harness.run();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .expect("fitted")
+        .add_widget(
+            Widget::Indicator(crate::widget::status::Indicator::Leader),
+            None,
+        );
+    harness.run();
+    let page = format!("widget:{placed}");
+    let pages = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default());
+    let own = pages
+        .iter()
+        .find(|found| found.id == page)
+        .expect("the leader's page");
+    assert!(own.title.starts_with("Group leader"), "{}", own.title);
+    // Under *Every indicator*: the character's, not this indicator's.
+    let at = own
+        .rows
+        .iter()
+        .position(|row| row.key == "indicator_style")
+        .expect("its style's row");
+    assert_eq!(own.rows[at - 1].label, "Every indicator");
+    let style = "C:/data/global/images/indicators/indicators_wood/oak";
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, "indicator_style", Some(style))
+        .expect("changed");
+    assert_eq!(layout(&harness).indicator_style.as_deref(), Some(style));
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, "indicator_style", None)
+        .expect("changed");
+    assert_eq!(layout(&harness).indicator_style, None);
+}
+
+/// The play window's own pages: *Window*, its title bar, the arranging
+/// guides being the Menu's *Layout* list's; and *Drawers*, each drawer's
+/// rows. A change is the layout's, and put back, it is as it was.
+#[test]
+fn the_windows_own_pages_are_window_and_drawers() {
+    use crate::play::DRAWERS_PAGE;
+    use crate::play::titlebar::PAGE as WINDOW;
+    let mut harness = harness();
+    harness.run();
+    let pages = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default());
+    let window = pages
+        .iter()
+        .find(|found| found.id == WINDOW)
+        .expect("Window");
+    assert_eq!(window.title, "Window");
+    let keys: Vec<&str> = window.rows.iter().map(|row| row.key.as_str()).collect();
+    for key in ["own", "left"] {
+        assert!(keys.contains(&key), "{key}: {keys:?}");
+    }
+    for key in ["grid", "grid_lines", "veil"] {
+        assert!(!keys.contains(&key), "{key}: the Layout list's");
+    }
+    let drawers = pages
+        .iter()
+        .find(|found| found.id == DRAWERS_PAGE)
+        .expect("Drawers");
+    assert!(drawers.rows.iter().any(|row| row.key == "top_open"));
+
+    let play = &mut harness.state_mut().play;
+    play.widget_change(DRAWERS_PAGE, "left_open", Some("on"))
+        .expect("open");
+    assert!(layout(&harness).drawers.left.open);
+    let play = &mut harness.state_mut().play;
+    play.widget_change(DRAWERS_PAGE, "left_open", None)
+        .expect("put back");
+    assert!(!layout(&harness).drawers.left.open);
 }

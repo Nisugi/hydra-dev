@@ -1,0 +1,34 @@
+# Vellum's "protanopia" theme, as Hydra wears it.
+name = "Protanopia Friendly"
+
+[recipe]
+seed = "#ffcc00"
+background = "#1f1f1f"
+scheme = "complementary"
+variance = 1.0
+contrast = 4.5
+separation = 0.15
+room_spread = 2.5
+
+[pins]
+canvas = "#1f1f1f"
+surface = "#2a2a2a"
+raised = "#1f1f1f"
+inset = "#2a2a2a"
+line = "#6495ed"
+line_strong = "#6495ed"
+text = "#e0e0e0"
+muted = "#b0b0b0"
+selection = "#6495ed"
+tab = "#add8e6"
+tab_shown = "#e0e0e0"
+accent = "#ffcc00"
+link = "#1e90ff"
+hydra = "#1e90ff"
+warning = "#ff8c00"
+wrong = "#da70d6"
+speech = "#87ceeb"
+whisper = "#add8e6"
+thought = "#da70d6"
+command = "#e0e0e0"
+unhurt = "#000000"

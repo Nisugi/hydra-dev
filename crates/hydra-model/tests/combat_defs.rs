@@ -7,17 +7,17 @@
 //!       <defs dir> crates/hydra-model/data
 //! combat_attacks.tsv: 376 rows
 //! combat_results.tsv: 222 rows
-//! combat_effects.tsv: 356 rows
-//! total: 954 rows
-//!   attack 362  outcome 178  flare 153  status 144  damage 34  spell_loss 18
-//!   assault 16  sequence 15  resolution 9  attack_class 6  ucs 6 ...
+//! combat_effects.tsv: 361 rows
+//! total: 1041 rows
+//!   attack 382  outcome 229  flare 160  status 144  damage 34  spell_loss 18
+//!   assault 16  sequence 15  resolution 9  attack_class 15  ucs 6 ...
 //! patterns kept verbatim with markup=1 (hand-written in Rust): 8
 //! ```
 //!
 //! A regeneration that changes them changes these numbers, and that is the
 //! point: the change gets looked at.
 
-use hydra_model::state::combat::defs::{HAND_PORTED, Role, defs};
+use hydra_model::state::combat::defs::{HAND_PORTED, Role, defs, flare_names};
 use hydra_model::state::combat::status::StatusName;
 use hydra_model::{AmbushKind, AssaultName, OutcomeKind, ResolutionKind, SequenceName};
 
@@ -26,16 +26,16 @@ use hydra_model::{AmbushKind, AssaultName, OutcomeKind, ResolutionKind, Sequence
 fn every_family_loads_with_its_count() {
     let table = defs();
     let expected: &[(&str, usize)] = &[
-        ("attack", 362),
-        ("outcome", 178),
-        ("flare", 153),
+        ("attack", 382),
+        ("outcome", 229),
+        ("flare", 160),
         ("status", 144),
         ("damage", 34),
         ("spell_loss", 18),
         ("assault", 16),
         ("sequence", 15),
         ("resolution", 9),
-        ("attack_class", 6),
+        ("attack_class", 15),
         ("ucs", 6),
         ("ambush_prefix", 5),
         ("ucs_tier", 3),
@@ -57,8 +57,8 @@ fn every_family_loads_with_its_count() {
     let total: usize = table.families().map(|f| table.family(f).len()).sum();
     assert_eq!(
         total,
-        954 + 277,
-        "954 rows across the three def files, 277 mirror flares"
+        1041 + 277,
+        "1041 rows across the three def files, 277 mirror flares"
     );
 }
 
@@ -196,8 +196,22 @@ fn the_attack_classes_are_the_declared_lists() {
     assert_eq!(names(Role::SelfInflicted), ["thorn_recoil"]);
     assert_eq!(
         names(Role::RoomTargeted),
-        ["howl", "trumpet", "shrapnel_spray", "rift_tentacles"]
+        [
+            "howl",
+            "trumpet",
+            "shrapnel_spray",
+            "rift_tentacles",
+            "fear",
+            "tremors",
+            "wing_thunder",
+            "cold_wave",
+            "dive",
+            "prismatic_spray",
+            "sigil",
+            "area_cast"
+        ]
     );
+    assert_eq!(names(Role::Anothers), ["hidden_fire"]);
 }
 
 /// **The damage gate is a correctness claim, and it holds.**
@@ -256,4 +270,51 @@ fn every_flare_has_its_flags() {
         .map(|d| d.name.as_str())
         .collect();
     assert!(spawning.contains(&"blink"), "blink spawns: {spawning:?}");
+}
+
+/// The flare names listed without compiling a pattern are the names the
+/// loaded flare families give.
+#[test]
+fn the_flare_names_are_the_flare_families_names() {
+    let loaded: std::collections::BTreeSet<&str> = ["flare", "flare_mirror"]
+        .into_iter()
+        .flat_map(|family| defs().family(family))
+        .map(|def| def.name.as_str())
+        .collect();
+    assert_eq!(flare_names(), loaded);
+    assert!(flare_names().contains("acid"));
+}
+
+/// The gemstone flares say which property they are: mirror image's two
+/// halves one property, the thorns' kinds known as gemstone flares with
+/// their property's word still to be read off a listing.
+#[test]
+fn gemstone_flares_name_their_property() {
+    let d = defs();
+    assert_eq!(
+        d.gemstone_property("mirror_image_atk"),
+        Some(Some("mirrorimage"))
+    );
+    assert_eq!(
+        d.gemstone_property("mirror_image_def"),
+        Some(Some("mirrorimage"))
+    );
+    assert_eq!(
+        d.gemstone_property("hunters_afterimage"),
+        Some(Some("hunterafter"))
+    );
+    assert_eq!(
+        d.gemstone_property("chameleon_shroud"),
+        Some(Some("chamshroud"))
+    );
+    assert_eq!(d.gemstone_property("thornsfrost_gs"), Some(None));
+    assert_eq!(d.gemstone_property("fire"), None);
+    assert_eq!(d.gemstone_property("barkskin"), None);
+    let named: std::collections::BTreeSet<&str> = ["flare", "flare_mirror"]
+        .into_iter()
+        .flat_map(|family| d.family(family))
+        .filter(|def| def.flag("gemstone"))
+        .map(|def| def.name.as_str())
+        .collect();
+    assert_eq!(named.len(), 28, "{named:?}");
 }

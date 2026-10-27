@@ -511,7 +511,7 @@ fn draw_deck(ui: &egui::Ui, rect: Rect, scene: &MapScene, you: u32) {
     let zoom = (room_for.x / span.x).min(room_for.y / span.y).min(12.0);
     let middle = (least + most) / 2.0;
     let to_screen = |p: Vec2| corner.center() + (p - middle) * zoom;
-    draw_lines(&painter, scene, &to_screen, zoom, &|_| 1.0);
+    draw_lines(&painter, corner, scene, &to_screen, zoom, &|_| 1.0);
     draw_rooms(&painter, corner, scene, &to_screen, zoom, &|_| 1.0);
     if let Some(here) = scene.room(you) {
         let square = (zoom * 0.7).clamp(3.0, 10.0);

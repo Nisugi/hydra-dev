@@ -38,6 +38,10 @@ const WRITE_DEADLINE: Duration = Duration::from_secs(5);
 const READ_BUF: usize = 8 * 1024;
 /// How long a `quit` typed as a command waits for the game to close.
 const QUIT_EOF_DEADLINE: Duration = Duration::from_secs(10);
+/// How long the player's Lich, handed a quit, has to stop its scripts,
+/// save, and pass the quit on to the game before it is sent here: as long
+/// as Lich gives its own shutdown before it forces itself out.
+pub const LICH_QUIT: Duration = Duration::from_mins(1);
 
 /// Why a connection ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +92,16 @@ struct Quitting {
     replies: Vec<oneshot::Sender<Farewell>>,
 }
 
+/// A quit handed to the player's Lich, not yet passed on to the game: the
+/// replies waiting, how long the game is given once it is, and when it is
+/// sent here instead.
+#[derive(Debug)]
+struct LichQuitting {
+    deadline: tokio::time::Instant,
+    timeout: Duration,
+    replies: Vec<oneshot::Sender<Farewell>>,
+}
+
 /// One connection's actor.
 #[derive(Debug)]
 pub struct SessionActor<S: ByteSource> {
@@ -103,12 +117,16 @@ pub struct SessionActor<S: ByteSource> {
     cancel: CancellationToken,
     generation: Generation,
     quitting: Option<Quitting>,
+    /// A quit the player's Lich was handed and has yet to pass on.
+    lich_quitting: Option<LichQuitting>,
     attended: bool,
     /// What a waiter is told when the connection is lost: `Disconnected` when
     /// a supervisor will reconnect, `Dead` when nothing will.
     on_disconnect: Outcome,
     /// This connection's feed into the player log, if the session has one.
-    player_log: Option<crate::player_log::Feed>,
+    /// Each chunk's lines, sorted by the stream rules for the windows and
+    /// written to the player log when there is one.
+    feed: crate::player_log::Feed,
     /// What is kept of the character, and when. Boxed: the actor's future
     /// is near clippy's `large_futures` limit.
     persistence: Box<Persistence>,
@@ -117,7 +135,21 @@ pub struct SessionActor<S: ByteSource> {
     /// The player's Lich, the session's and not this connection's
     /// (`crate::lich`).
     lich: crate::lich::Shared,
+    /// A question asked quietly, while its answer is kept out of the story.
+    quiet: Option<Hushed>,
 }
+
+/// A question asked quietly, its answer under way.
+#[derive(Debug)]
+struct Hushed {
+    /// When it was asked.
+    since: std::time::Instant,
+    /// The main window has had a line of its answer.
+    heard: bool,
+}
+
+/// How long a quiet question's answer may take before any prompt ends it.
+const QUIET_MOST: Duration = Duration::from_secs(3);
 
 impl<S: ByteSource> SessionActor<S> {
     /// An actor over `source`, carrying a supervisor's durable parts.
@@ -148,12 +180,18 @@ impl<S: ByteSource> SessionActor<S> {
             cancel,
             generation,
             quitting: None,
+            lich_quitting: None,
             attended: false,
             on_disconnect: Outcome::Disconnected,
-            player_log: None,
+            feed: crate::player_log::Feed::new(
+                None,
+                crate::player_log::Capture::default(),
+                crate::stream_rules::StreamRules::default(),
+            ),
             persistence: Box::default(),
             saves: Saves::default(),
             lich: crate::lich::Shared::default(),
+            quiet: None,
         }
     }
 
@@ -174,14 +212,22 @@ impl<S: ByteSource> SessionActor<S> {
     }
 
     /// Feed `log` this connection's lines, what is sent, and the combat
-    /// class of each chunk, as `capture` wants.
+    /// class of each chunk, as `capture` wants, each line sorted by the
+    /// stream rules.
     #[must_use]
     pub(crate) fn with_player_log(
         mut self,
         log: Option<crate::PlayerLog>,
         capture: &crate::player_log::Capture,
     ) -> Self {
-        self.player_log = log.map(|log| crate::player_log::Feed::new(log, capture.clone()));
+        self.feed.write_to(log, capture.clone());
+        self
+    }
+
+    /// Sort the lines the player log writes by `rules`.
+    #[must_use]
+    pub(crate) fn with_stream_rules(mut self, rules: crate::stream_rules::StreamRules) -> Self {
+        self.feed.set_rules(rules);
         self
     }
 
@@ -195,6 +241,16 @@ impl<S: ByteSource> SessionActor<S> {
                 break failed;
             }
             self.begin_lich();
+            // A quit handed to Lich, which has since let go of what is
+            // typed -- detached, or died -- is sent here, not waited on.
+            let lich_let_go =
+                self.lich_quitting.is_some() && !crate::lich::lock(&self.lich).takes_typing();
+            if lich_let_go && let Some(handed) = self.lich_quitting.take() {
+                self.log("quit: Lich let go before passing it on; sent here");
+                if !self.quit_with(handed.timeout, handed.replies).await {
+                    break EndReason::Cancelled;
+                }
+            }
             tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => {
@@ -209,6 +265,14 @@ impl<S: ByteSource> SessionActor<S> {
                     self.finish_quit(Farewell::TimedOut);
                     break EndReason::Cancelled;
                 }
+                () = tokio::time::sleep_until(self.lich_quit_deadline()), if self.lich_quitting.is_some() => {
+                    self.log("quit: Lich did not pass it on in time; sent here");
+                    if let Some(handed) = self.lich_quitting.take()
+                        && !self.quit_with(handed.timeout, handed.replies).await
+                    {
+                        break EndReason::Cancelled;
+                    }
+                }
                 received = self.commands.recv(), if !senders_gone => match received {
                     Some(message) => if let Some(failed) = self.handle_inbox(message).await {
                         break failed;
@@ -219,8 +283,14 @@ impl<S: ByteSource> SessionActor<S> {
                     match read {
                         // The game closed the connection: asked to, after a
                         // quit, or not.
-                        Ok(Ok(0)) => break self.closed(EndReason::PeerClosed),
-                        Ok(Err(_)) => break self.closed(EndReason::ReadFailed),
+                        Ok(Ok(0)) => {
+                            self.finish_reading();
+                            break self.closed(EndReason::PeerClosed);
+                        }
+                        Ok(Err(_)) => {
+                            self.finish_reading();
+                            break self.closed(EndReason::ReadFailed);
+                        }
                         Ok(Ok(n)) => self.ingest(&buf[..n]),
                         Err(_elapsed) => {}
                     }
@@ -268,16 +338,32 @@ impl<S: ByteSource> SessionActor<S> {
         crate::lich::lock(&self.lich).wire(bytes);
         self.log_wire(true, bytes);
         for frame in self.parser.push_bytes(bytes) {
+            self.take_frame(frame);
+        }
+    }
+
+    /// The connection is over: a last line the game sent with no newline
+    /// after it is read as the rest were.
+    fn finish_reading(&mut self) {
+        for frame in self.parser.finish() {
+            self.take_frame(frame);
+        }
+    }
+
+    /// One frame of the game's: offered to the queue's window, logged,
+    /// folded into the state, and published.
+    fn take_frame(&mut self, frame: Frame) {
+        {
             if self.queue.window_is_open() {
                 self.queue.offer(&frame);
             }
-            if let Some(feed) = &mut self.player_log {
-                feed.frame(&frame);
-            }
+            self.feed.frame(&frame);
             let terminator = self.state.apply(&frame);
-            // The game has named the character: there is a file to read.
+            // The game has named the character: there is a file to read,
+            // and a lookout to show its lines to.
             if matches!(frame, Frame::AppInfo { .. }) {
                 self.read_stored();
+                self.watch();
             }
             let taught = self.state.character.take_taught();
             self.persistence.mark(taught);
@@ -292,17 +378,63 @@ impl<S: ByteSource> SessionActor<S> {
                 Frame::Prompt { text, .. } => Some(text.clone()),
                 _ => None,
             };
+            let main_text = matches!(&frame, Frame::Text(text)
+                if text.stream.is_empty() && !text.content.trim().is_empty());
             let _ = self.events.send(Event::Frame(Box::new(frame)));
+            if let Some(hushed) = self.quiet.as_mut()
+                && main_text
+            {
+                hushed.heard = true;
+            }
             if let Some(prompt) = prompt {
                 let _ = self.events.send(Event::Prompt(prompt));
+                // The prompt after the quiet question's answer ends it; one
+                // already on its way when the question went, before any
+                // answer, does not, unless the answer is long overdue.
+                if self
+                    .quiet
+                    .as_ref()
+                    .is_some_and(|hushed| hushed.heard || hushed.since.elapsed() >= QUIET_MOST)
+                {
+                    self.quiet = None;
+                    let _ = self.events.send(Event::Quiet(false));
+                }
             }
             if terminator {
                 self.queue.close_window();
-                // The chunk is classified, so its lines can be tagged and
+                let facts = self.state.combat_mut().take_facts();
+                // What the combat reader found its lines were: for the
+                // stream rules, and for a frontend to colour them by.
+                let marks: Vec<_> = facts
+                    .iter()
+                    .flat_map(|facts| facts.marks.iter().cloned())
+                    .collect();
+                // The chunk is classified, so its lines can be sorted and
                 // written (`player_log/feed.rs`).
-                if let Some(feed) = &mut self.player_log {
-                    let combat = !self.state.combat_mut().take_facts().is_empty();
-                    feed.close(combat);
+                self.feed.close(crate::stream_rules::fought(&facts), &marks);
+                // The facts whole, for a recorder.
+                for facts in facts {
+                    if !facts.is_empty() {
+                        let _ = self.events.send(Event::Combat(crate::event::Facts(
+                            std::sync::Arc::new(facts),
+                        )));
+                    }
+                }
+                if !marks.is_empty() {
+                    let _ = self.events.send(Event::Marked(marks));
+                }
+                // Where the stream rules put the chunk's lines, for the
+                // windows: after the marks, so a line marked goes to its
+                // stream marked.
+                let sorted = self.feed.take_sorted();
+                if !sorted.is_empty() {
+                    let _ = self.events.send(Event::Sorted(sorted));
+                }
+                // What the lookout found new, after the stream rules' word:
+                // a line they moved is found where they put it.
+                let (lines, mark) = self.feed.take_noticed();
+                if !lines.is_empty() {
+                    let _ = self.events.send(Event::Lookout { lines, mark });
                 }
             }
             // The burst is over at `<endSetup/>`, or at the first prompt if
@@ -344,9 +476,10 @@ impl<S: ByteSource> SessionActor<S> {
             Inbox::Now {
                 line,
                 origin,
+                quiet,
                 generation,
                 reply,
-            } => return self.write_now(line, origin, generation, reply).await,
+            } => return self.write_now(line, origin, quiet, generation, reply).await,
             Inbox::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
@@ -359,6 +492,18 @@ impl<S: ByteSource> SessionActor<S> {
                 let _ = reply.send(self.queue.clear_waiting());
             }
             Inbox::Quit { timeout, reply } => {
+                if let Some(handed) = self.lich_quitting.as_mut() {
+                    handed.replies.push(reply);
+                    return None;
+                }
+                if self.quitting.is_none() && self.hand_quit_to_lich() {
+                    self.lich_quitting = Some(LichQuitting {
+                        deadline: tokio::time::Instant::now() + LICH_QUIT,
+                        timeout,
+                        replies: vec![reply],
+                    });
+                    return None;
+                }
                 if !self.begin_quit(timeout, reply).await {
                     return Some(EndReason::Cancelled);
                 }
@@ -395,6 +540,7 @@ impl<S: ByteSource> SessionActor<S> {
         &mut self,
         line: String,
         origin: Origin,
+        quiet: bool,
         generation: Generation,
         reply: oneshot::Sender<Written>,
     ) -> Option<EndReason> {
@@ -410,7 +556,7 @@ impl<S: ByteSource> SessionActor<S> {
             let _ = reply.send(if sent { Written::Yes } else { Written::No });
             return (!sent).then_some(EndReason::Cancelled);
         }
-        if let Err(reason) = self.write_line(&line).await {
+        if let Err(reason) = self.write_line(&line, origin).await {
             let _ = reply.send(Written::No);
             return Some(reason);
         }
@@ -420,6 +566,13 @@ impl<S: ByteSource> SessionActor<S> {
             self.attended = true;
         }
         let _ = self.events.send(Event::Clock(std::time::Instant::now()));
+        if quiet {
+            self.quiet = Some(Hushed {
+                since: std::time::Instant::now(),
+                heard: false,
+            });
+            let _ = self.events.send(Event::Quiet(true));
+        }
         let _ = self.events.send(Event::Sent { line, origin });
         let _ = reply.send(Written::Yes);
         None
@@ -441,7 +594,7 @@ impl<S: ByteSource> SessionActor<S> {
                 let _ = reply.send(Outcome::Disconnected);
                 continue;
             }
-            if let Err(reason) = self.write_line(&line).await {
+            if let Err(reason) = self.write_line(&line, origin).await {
                 let _ = reply.send(Outcome::Disconnected);
                 return Some(reason);
             }
@@ -455,8 +608,9 @@ impl<S: ByteSource> SessionActor<S> {
         None
     }
 
-    /// Write one line, as one write, within the deadline.
-    async fn write_line(&mut self, line: &str) -> Result<(), EndReason> {
+    /// Write one line, as one write, within the deadline: logged as
+    /// `origin` sent it.
+    async fn write_line(&mut self, line: &str, origin: Origin) -> Result<(), EndReason> {
         let mut message = Vec::with_capacity(line.len() + 1);
         message.extend_from_slice(line.as_bytes());
         message.push(b'\n');
@@ -471,25 +625,77 @@ impl<S: ByteSource> SessionActor<S> {
             Ok(Ok(())) => {
                 self.recorder.outbound(&message);
                 self.log_wire(false, &message);
-                if let Some(feed) = &mut self.player_log {
-                    feed.command(&String::from_utf8_lossy(&message));
-                }
+                self.feed
+                    .command(&String::from_utf8_lossy(&message), origin);
                 Ok(())
             }
             Ok(Err(_)) | Err(_) => Err(EndReason::WriteFailed),
         }
     }
 
+    /// Hand `quit` to the player's Lich, as if typed for it, when one is
+    /// reading what is typed: it stops its scripts, runs what each does as
+    /// it ends, saves, and then passes the quit on, which ends the session
+    /// as a typed quit does. Whether it took it.
+    fn hand_quit_to_lich(&mut self) -> bool {
+        let lich = crate::lich::lock(&self.lich);
+        let handed = lich.takes_typing() && lich.hand("quit") == Some(true);
+        drop(lich);
+        if handed {
+            self.log("quit: handed to Lich, to stop its scripts and save first");
+        }
+        handed
+    }
+
+    /// When a quit handed to Lich is sent here instead.
+    fn lich_quit_deadline(&self) -> tokio::time::Instant {
+        self.lich_quitting.as_ref().map_or_else(
+            || tokio::time::Instant::now() + Duration::from_hours(1),
+            |handed| handed.deadline,
+        )
+    }
+
+    /// Send `quit` for every one of `replies`, waiting `timeout` for the game
+    /// to close. `false` when it could not be sent.
+    async fn quit_with(
+        &mut self,
+        timeout: Duration,
+        mut replies: Vec<oneshot::Sender<Farewell>>,
+    ) -> bool {
+        let Some(first) = replies.pop() else {
+            let (first, _) = oneshot::channel();
+            return self.begin_quit(timeout, first).await;
+        };
+        let sent = self.begin_quit(timeout, first).await;
+        match self.quitting.as_mut() {
+            Some(pending) => pending.replies.extend(replies),
+            None => {
+                for reply in replies {
+                    let _ = reply.send(Farewell::Unsent);
+                }
+            }
+        }
+        sent
+    }
+
     /// Send `quit` and wait for the game to close, until `timeout`. `false`
-    /// when it could not be sent.
+    /// when it could not be sent. A quit Lich was handed and has now passed
+    /// on: its waiters wait on this one.
     async fn begin_quit(&mut self, timeout: Duration, reply: oneshot::Sender<Farewell>) -> bool {
         if let Some(pending) = self.quitting.as_mut() {
             pending.replies.push(reply);
             return true;
         }
-        if self.write_line("quit").await.is_err() {
+        let (timeout, mut replies) = match self.lich_quitting.take() {
+            Some(handed) => (timeout.max(handed.timeout), handed.replies),
+            None => (timeout, Vec::new()),
+        };
+        replies.push(reply);
+        if self.write_line("quit", Origin::Player).await.is_err() {
             self.log("quit: could not send, the connection is gone");
-            let _ = reply.send(Farewell::Unsent);
+            for reply in replies {
+                let _ = reply.send(Farewell::Unsent);
+            }
             return false;
         }
         let _ = self.events.send(Event::Sent {
@@ -499,13 +705,19 @@ impl<S: ByteSource> SessionActor<S> {
         self.queue.answer_all(&Outcome::Dead);
         self.quitting = Some(Quitting {
             deadline: tokio::time::Instant::now() + timeout,
-            replies: vec![reply],
+            replies,
         });
         true
     }
 
     /// Tell every quit waiter how it ended. `true` when a quit was under way.
     fn finish_quit(&mut self, farewell: Farewell) -> bool {
+        // A quit Lich still held ends with the connection too.
+        if let Some(handed) = self.lich_quitting.take() {
+            for reply in handed.replies {
+                let _ = reply.send(farewell);
+            }
+        }
         let Some(pending) = self.quitting.as_mut() else {
             return false;
         };
@@ -543,8 +755,10 @@ impl<S: ByteSource> SessionActor<S> {
             crate::lich::lock(&self.lich).close();
             self.transition(State::Closed);
         }
+        // Handed over, not waited on: the disk is the recording's threads' to
+        // wait on, never this task's.
         if let Some(sink) = self.sink.as_mut() {
-            let _ = sink.flush();
+            let _ = sink.hand_over();
         }
     }
 
@@ -583,6 +797,24 @@ impl<S: ByteSource> SessionActor<S> {
         if let Err(why) = crate::menu_store::underlay(&dir, &mut self.state.learned_commands) {
             self.log(&format!("learned menu commands not read: {why}"));
         }
+    }
+
+    /// Show the connection's lines to the lookout of the character's game,
+    /// kept in the data folder, now the game has said who the character is:
+    /// once a connection, and only for a session that keeps a data folder.
+    fn watch(&mut self) {
+        if self.feed.watched() {
+            return;
+        }
+        let (Some(dir), Some(name), Some(instance)) = (
+            self.persistence.dir.as_deref(),
+            self.state.character.name.as_deref(),
+            self.state.character.instance.as_deref(),
+        ) else {
+            return;
+        };
+        let lookout = hydra_lookout::open(dir, instance);
+        self.feed.watch(lookout, name);
     }
 
     /// What one push taught, merged into the file, off the task. Only the
@@ -664,6 +896,9 @@ impl<S: ByteSource> SessionActor<S> {
     }
 
     fn transition(&mut self, next: State) {
+        if next == State::Ready {
+            self.feed.ready(std::time::Instant::now());
+        }
         self.lifecycle = next;
         self.log(&format!("lifecycle {next:?}"));
         let _ = self.events.send(Event::StateChanged(next));
@@ -737,8 +972,16 @@ impl<S: ByteSource> Session<S> {
         log: crate::PlayerLog,
         capture: &crate::player_log::Capture,
     ) -> Self {
-        self.handle.keep_log(log.clone());
+        self.handle.keep_log(log.clone(), capture);
         self.actor = self.actor.with_player_log(Some(log), capture);
+        self
+    }
+
+    /// Sort the lines the player log writes by `rules`, set as they change
+    /// ([`crate::stream_rules`]).
+    #[must_use]
+    pub fn with_stream_rules(mut self, rules: crate::stream_rules::StreamRules) -> Self {
+        self.actor = self.actor.with_stream_rules(rules);
         self
     }
 

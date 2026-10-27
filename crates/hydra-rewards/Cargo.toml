@@ -1,0 +1,31 @@
+[package]
+name = "hydra-rewards"
+description = "Login rewards: the daily reward the game gives on a character's login, recorded as it is told and reported on"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The rows written, and the file they go to.
+hydra-ledger = { path = "../hydra-ledger" }
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
+# The game's calendar: the day a reward belongs to.
+hydra-net = { path = "../hydra-net" }
+# The frames heard, for the lines the game says on login.
+hydra-protocol = { path = "../hydra-protocol" }
+# A session joined and its events heard.
+hydra-session = { path = "../hydra-session" }
+# The set time, local, and today's moment of it.
+jiff = "0.2.37"
+# `rewards.toml`.
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+# The recorder's task, and the waits of a claim.
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "test-util"] }
+
+[lints]
+workspace = true

@@ -277,3 +277,218 @@ fn a_line_never_shown_is_shown_whichever_view_is_on_at_the_end() {
         "{shown:?}"
     );
 }
+
+/// A picture a script placed: in Lich's view, Lich's copy is shown and the
+/// game's is not; in the game's, Lich's own is shown beside the game's.
+#[test]
+fn a_scripts_picture_is_shown_once_in_either_view() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    game(&mut story, "<sagaImage src=\"game.png\"/>\n");
+    lich(&mut story, "<sagaImage src=\"lich.png\"/>\n", Mark::Lich);
+    let pictures = |story: &Story| -> Vec<String> {
+        story
+            .lines
+            .iter()
+            .filter_map(|(_, shown)| match shown {
+                Shown::Picture(picture) => Some(picture.src.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(pictures(&story), ["lich.png"], "Lich's view");
+
+    story.hear(&Event::LichView(View::Game));
+    lich(&mut story, "<sagaImage src=\"own.png\"/>\n", Mark::Lich);
+    lich(&mut story, "<sagaImage src=\"copy.png\"/>\n", Mark::Game);
+    assert_eq!(
+        pictures(&story),
+        ["lich.png", "own.png"],
+        "the game's view: Lich's own, not its copy of the game's"
+    );
+}
+
+/// In Lich's view the combat reader's marks come before Lich's copy of
+/// their chunk: each waits for its line and is given it as it comes. A
+/// flare said again in the next chunk is coloured again, not taken for the
+/// line before; a mark whose line Lich hid is let go once a later mark's
+/// line comes.
+#[test]
+fn lichs_copy_takes_the_marks_that_came_before_it() {
+    use hydra_model::state::combat::{LineMark, MarkKind};
+    let mark = |line, text: &str, kind| LineMark {
+        line,
+        text: text.to_owned(),
+        kind,
+    };
+    let flare = || mark(0, FLARE, MarkKind::Flare("acid".to_owned()));
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+
+    game(
+        &mut story,
+        &format!("{FLARE}\n{STUN}\nA kobold swings at you.\n{PROMPT}"),
+    );
+    story.hear(&Event::Marked(vec![
+        flare(),
+        mark(1, STUN, MarkKind::StatusYou("stunned")),
+    ]));
+    lich(
+        &mut story,
+        &format!("{FLARE}\n{STUN}\nA kobold swings at you.\n{PROMPT}"),
+        Mark::Game,
+    );
+
+    game(&mut story, &format!("{FLARE}\n{PROMPT}"));
+    story.hear(&Event::Marked(vec![flare()]));
+    lich(&mut story, &format!("{FLARE}\n{PROMPT}"), Mark::Game);
+
+    game(&mut story, &format!("{STUN}\n{FALLS}\n{PROMPT}"));
+    story.hear(&Event::Marked(vec![
+        mark(0, STUN, MarkKind::StatusYou("stunned")),
+        mark(1, FALLS, MarkKind::Fatal),
+    ]));
+    lich(&mut story, &format!("{FALLS}\n{PROMPT}"), Mark::Game);
+    lich(&mut story, &format!("{STUN}\n"), Mark::Lich);
+
+    let presets: Vec<(String, Option<String>)> = story
+        .lines
+        .iter()
+        .filter_map(|(_, shown)| match shown {
+            Shown::Game(runs) => Some((
+                runs.iter().map(|run| run.text.as_str()).collect(),
+                runs.first()?.preset.clone(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let line = |text: &str, preset: Option<&str>| (text.to_owned(), preset.map(str::to_owned));
+    assert_eq!(
+        presets,
+        [
+            line(FLARE, Some("flare:acid")),
+            line(STUN, Some("status_you:stunned")),
+            line("A kobold swings at you.", None),
+            line(FLARE, Some("flare:acid")),
+            // Marked a killing blow: the fatal crit's colour, not a death's.
+            line(FALLS, Some(crate::combat_line::FATAL)),
+            line(STUN, None),
+        ],
+        "the stun Lich hid was let go when the kobold fell"
+    );
+    assert!(story.awaited.is_empty());
+}
+
+/// In Lich's view the stream rules' word comes before Lich's copy of the
+/// chunk: each line waits, and is put in its stream as Lich shows it.
+#[test]
+fn lichs_copy_takes_the_stream_rules_word_that_came_before_it() {
+    use hydra_session::stream_rules::SortedLine;
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    game(&mut story, &format!("A warg howls.\nThe room.\n{PROMPT}"));
+    story.hear(&Event::Sorted(vec![SortedLine {
+        stream: "main".to_owned(),
+        text: "A warg howls.".to_owned(),
+        to: "ambients".to_owned(),
+        copy: false,
+    }]));
+    assert!(story.streams.get("ambients").is_none(), "not shown yet");
+    lich(
+        &mut story,
+        &format!("A warg howls.\nThe room.\n{PROMPT}"),
+        Mark::Game,
+    );
+    let moved: Vec<(String, String)> = story
+        .lines
+        .iter()
+        .filter_map(|(_, shown)| match shown {
+            Shown::From(stream, runs) => Some((
+                stream.clone(),
+                runs.iter().map(|run| run.text.as_str()).collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moved, [("ambients".to_owned(), "A warg howls.".to_owned())]);
+    assert_eq!(
+        story.streams.get("ambients").map(|kept| kept.lines.len()),
+        Some(1)
+    );
+    assert!(shown(&story).contains(&"The room.".to_owned()));
+}
+
+const FLARE: &str = "** Your bow flares with acid! **";
+const STUN: &str = "You are stunned for 5 rounds!";
+const FALLS: &str = "The kobold falls to the ground and dies.";
+
+/// In Lich's view the lookout's word comes before Lich's copy of the chunk:
+/// each line waits, and is copied into the lookout's stream, and marked
+/// when asked, as Lich shows it; a line both a stream rule and the lookout
+/// spoke of is put in both streams.
+#[test]
+fn lichs_copy_takes_the_lookouts_word_that_came_before_it() {
+    use hydra_session::player_log::feed::Noticed;
+    use hydra_session::stream_rules::SortedLine;
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    game(
+        &mut story,
+        &format!("A hooded figure waves.\nThe room.\n{PROMPT}"),
+    );
+    story.hear(&Event::Sorted(vec![SortedLine {
+        stream: "main".to_owned(),
+        text: "A hooded figure waves.".to_owned(),
+        to: "ambients".to_owned(),
+        copy: true,
+    }]));
+    story.hear(&Event::Lookout {
+        lines: vec![Noticed {
+            stream: "main".to_owned(),
+            text: "A hooded figure waves.".to_owned(),
+            stat: false,
+        }],
+        mark: true,
+    });
+    assert!(story.streams.get("lookout").is_none(), "not shown yet");
+    lich(
+        &mut story,
+        &format!("A hooded figure waves.\nThe room.\n{PROMPT}"),
+        Mark::Game,
+    );
+    let count = |stream: &str| story.streams.get(stream).map_or(0, |kept| kept.lines.len());
+    assert_eq!((count("lookout"), count("ambients")), (1, 1));
+    let marked = story.lines.iter().any(|(_, shown)| match shown {
+        Shown::Game(runs) => {
+            runs.iter().map(|run| run.text.as_str()).collect::<String>() == "A hooded figure waves."
+                && runs
+                    .iter()
+                    .all(|run| run.preset.as_deref() == Some(crate::lookout_line::PRESET))
+        }
+        _ => false,
+    });
+    assert!(marked, "marked in the story, as asked");
+}
+
+/// In Lich's view a quiet answer's lines come again as Lich's copy, after
+/// the answer is over: left out as they come, and Lich's other lines shown.
+#[test]
+fn lichs_copy_of_a_quiet_answer_is_left_out() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::Quiet(true));
+    game(&mut story, &format!("You own a sloop.\n{PROMPT}"));
+    story.hear(&Event::Quiet(false));
+    game(&mut story, &format!("A gull cries.\n{PROMPT}"));
+    lich(
+        &mut story,
+        &format!("You own a sloop.\n{PROMPT}A gull cries.\n{PROMPT}"),
+        Mark::Game,
+    );
+    let shown = shown(&story);
+    assert!(shown.contains(&"A gull cries.".to_owned()), "{shown:?}");
+    assert!(
+        !shown.iter().any(|line| line.contains("sloop")),
+        "{shown:?}"
+    );
+}

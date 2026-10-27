@@ -55,7 +55,8 @@ pub fn keep(data: &Path, kind: &str, text: &str) -> Result<String, String> {
         std::fs::create_dir_all(folder)
             .map_err(|why| format!("{} cannot be made: {why}", folder.display()))?;
     }
-    std::fs::write(&path, text)
+    let folder = path.parent().unwrap_or_else(|| Path::new("."));
+    hydra_session::store::save_bytes(folder, &path, text.as_bytes())
         .map_err(|why| format!("{} cannot be written: {why}", path.display()))?;
     Ok(format!("The {kind} are kept on this computer."))
 }

@@ -2,8 +2,10 @@
 //! (Active spells, Buffs, Debuffs, Cooldowns), the Missing widget, and the
 //! Timers panel that merges them.
 //!
-//! Each effect up is a bar: its name, or its tracked label, and its time
-//! left, in its tracked colour, its spell's circle's, or its list's. A
+//! Each effect up is a row on a bar: its name, or its tracked label, cut
+//! short, its time left pinned to the right (`[HH:MM]` from an hour,
+//! `[MM:SS]` under), and the row filled behind them by the time left in its
+//! tracked colour, its spell's circle's, or its list's. A
 //! tracked one with a command runs it when clicked. A tracked effect with
 //! missing on that is not up is listed under *Missing* at the top of its
 //! list, and in the Missing widget. The tracked effects are the
@@ -18,10 +20,10 @@ use hydra_model::GameState;
 use hydra_model::state::custom_timers::List;
 use hydra_ui::effects::{Up, circle_color, circle_palette, own_timers, up};
 use hydra_ui::theme::Token;
-use hydra_ui::widget::{Category, clock};
+use hydra_ui::widget::Category;
 use ratatui::style::Color;
 
-use super::{Row, Seen, button, gauge_row, note, tinted, word};
+use super::{Row, Seen, button, effect_bar, note, time_left, tinted, word};
 use crate::theme::rgb;
 
 /// The character's tracked effects, read from its file in `data` off the
@@ -53,7 +55,7 @@ fn effect_row(
     let name = entry
         .and_then(|entry| entry.label.as_deref())
         .unwrap_or(&row.effect.text);
-    let said = row.left.map_or_else(String::new, clock);
+    let said = row.left.map_or_else(String::new, time_left);
     let fill = entry
         .and_then(|entry| entry.color)
         .or_else(|| circle_color(&circle_palette(), &row.effect.text))
@@ -64,12 +66,7 @@ fn effect_row(
         bits.push(word(format!("{glyph} "), colors.text(token)));
         width = width.saturating_sub(2);
     }
-    let mut gauge = gauge_row(
-        width,
-        (name, &said),
-        Some(row.effect.percent),
-        (fill, colors),
-    );
+    let mut gauge = effect_bar(width, (name, &said), row.effect.percent, (fill, colors));
     if seen.own
         && let Some(command) = entry.and_then(|entry| tracked::command(entry, state))
         && let Some(label) = gauge.first_mut()
@@ -144,6 +141,27 @@ pub(super) fn missing(seen: &Seen<'_>) -> Vec<Row> {
         .collect()
 }
 
+/// Every tracked effect that is missing, by the name it is shown by, with
+/// what a click on it types when it types anything; and how many effects
+/// are tracked.
+pub(crate) fn gone(seen: &Seen<'_>) -> (Vec<(String, Option<String>)>, usize) {
+    let tracking = tracking(seen);
+    let tracked = tracking.effects.len();
+    let Some(state) = seen.state() else {
+        return (Vec::new(), tracked);
+    };
+    let gone = Category::ALL
+        .into_iter()
+        .flat_map(|category| tracking.missing(category, state))
+        .map(|entry| {
+            let name = entry.label.clone().unwrap_or_else(|| entry.name.clone());
+            let command = tracked::command(entry, state).filter(|_| seen.own);
+            (name, command)
+        })
+        .collect();
+    (gone, tracked)
+}
+
 /// A list's mark in the Timers panel.
 fn glyph(category: Category) -> (&'static str, Token) {
     match category {
@@ -166,10 +184,10 @@ pub(super) fn timers(seen: &Seen<'_>, width: u16) -> Vec<Row> {
     let accent: Color = colors.color(Token::Accent);
     for (effect, left) in own_timers(state, List::Custom, "") {
         let mut row = vec![word("◆ ", tinted(accent, colors))];
-        row.extend(gauge_row(
+        row.extend(effect_bar(
             width.saturating_sub(2),
-            (&effect.text, &clock(left)),
-            Some(effect.percent),
+            (&effect.text, &time_left(left)),
+            effect.percent,
             (accent, colors),
         ));
         rows.push(row);
@@ -251,8 +269,8 @@ mod tests {
         assert_eq!(text[0], "Missing");
         assert_eq!(text[1], "  Mobility");
         // In the game's order, as the model files them.
-        assert!(text[2].starts_with("Heroism █"), "{text:?}");
-        assert!(text[3].starts_with("RF █"), "{text:?}");
+        assert!(text[2].starts_with("Heroism"), "{text:?}");
+        assert!(text[3].starts_with("RF"), "{text:?}");
         assert_eq!(
             hits.at(0, 3),
             Some(&Target::Button(format!("{PRESS}typed:incant 515")))

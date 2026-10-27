@@ -43,6 +43,18 @@ pub const ALT: u8 = 4;
 /// rather than written and never fired. It is not the Windows key elsewhere.
 pub const CMD: u8 = 8;
 
+/// A key of another front end's, made Hydra's (`wrayth.rs`, `vellum.rs`):
+/// its set, its key and what it does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Imported {
+    /// The set, 0 to 9.
+    pub set: u8,
+    /// The key.
+    pub chord: Chord,
+    /// What it does.
+    pub does: Macro,
+}
+
 /// A key with the modifiers held.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Chord {
@@ -390,7 +402,7 @@ impl<'a> Keys<'a> {
 pub fn repeats(made: &Macro) -> bool {
     match made {
         Macro::Send(_) => true,
-        Macro::Fill(_) | Macro::Hotbar { .. } => false,
+        Macro::Fill(_) | Macro::Hotbar { .. } | Macro::Run(_) => false,
         Macro::Act(action) => !matches!(
             action,
             Action::Set(_)
@@ -427,5 +439,6 @@ pub mod file;
 mod names;
 #[cfg(test)]
 mod tests;
+pub mod vellum;
 pub mod wrayth;
 pub mod write;

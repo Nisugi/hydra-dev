@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hydra_board::Seat;
-use hydra_board::binding::{Action, Macro, Step};
+use hydra_board::binding::{Action, Macro};
 use hydra_session::{Event, Notice, NoticeKind};
 use hydra_ui::RunLink;
 use hydra_ui::complete::Completing;
@@ -39,7 +39,6 @@ use hydra_ui::widget::Widget;
 use hydra_ui::{Shown, link_command, object_menu};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::widgets::{Block, BorderType, Borders, Widget as _};
 
 use crate::Context;
 use crate::arrange::{self, Drag};
@@ -132,6 +131,10 @@ pub struct SeatScreen {
     drawn_text: select::Shown,
     /// What each window's widget keeps between frames (`widgets.rs`).
     pub states: crate::widgets::States,
+    /// When each of the character's macros last ran, and where.
+    runs: hydra_ui::macros::Runs,
+    /// Its text windows, Vellum's own, fed from the story.
+    texts: crate::vellum::text::Texts,
 }
 
 impl SeatScreen {
@@ -161,6 +164,8 @@ impl SeatScreen {
             selecting: None,
             drawn_text: select::Shown::default(),
             states: crate::widgets::States::default(),
+            runs: hydra_ui::macros::Runs::default(),
+            texts: crate::vellum::text::Texts::default(),
         }
     }
 
@@ -193,6 +198,7 @@ impl SeatScreen {
         self.layout = Some(layout);
         self.focus = 0;
         self.scrolls.clear();
+        self.texts.clear();
         self.seen.clear();
         self.states = crate::widgets::States::default();
     }
@@ -399,8 +405,24 @@ impl SeatScreen {
                     Ok(text) => text,
                     Err(why) => return vec![format!("{} cannot be read: {why}", file.display())],
                 };
-                match crate::layout::vellum::import(&text) {
-                    Ok((layout, left)) => {
+                match Layout::parse(&text) {
+                    Ok(layout) => {
+                        // What a terminal draws nothing of here, said.
+                        let mut left: Vec<String> = layout
+                            .windows
+                            .iter()
+                            .filter(|window| window.tabs.is_empty())
+                            .map(|window| {
+                                format!("{} ({})", window.def.name(), window.def.widget_type())
+                            })
+                            .collect();
+                        left.extend(layout.kept.unknown_windows.iter().map(|window| {
+                            let kind = window
+                                .get("widget_type")
+                                .and_then(toml::Value::as_str)
+                                .unwrap_or("unknown");
+                            format!("a window of a kind Hydra does not know ({kind})")
+                        }));
                         self.use_layout(layout);
                         self.keep_layout(seat, data);
                         let mut said = vec![format!(
@@ -408,7 +430,7 @@ impl SeatScreen {
                             file.display()
                         )];
                         if !left.is_empty() {
-                            said.push("Not brought:".to_owned());
+                            said.push("Kept, but not drawn in a terminal:".to_owned());
                             said.extend(left);
                         }
                         said
@@ -582,18 +604,10 @@ impl SeatScreen {
     /// action done; its hotbar button pressed.
     pub fn macro_done(&mut self, made: &Macro, seat: &Seat, data: &Path) {
         match made {
+            // Run on the session, its waits and roundtimes kept there.
             Macro::Send(_) => {
-                let Ok(steps) = made.steps() else {
-                    return;
-                };
-                let now = Instant::now();
-                let mut at = now;
-                for step in steps {
-                    match step {
-                        Step::Wait(wait) => at += wait,
-                        Step::Line(line) if at <= now => self.send(&line, seat, data),
-                        Step::Line(line) => self.later.push((at, line)),
-                    }
+                if let Ok(steps) = made.steps() {
+                    seat.run_steps(steps);
                 }
             }
             Macro::Fill(text) => self.input.set(text),
@@ -602,26 +616,51 @@ impl SeatScreen {
                     self.send(&line, seat, data);
                 }
             }
-            Macro::Hotbar { bar, button } => {
-                let symbol = seat.symbols(data).0;
-                let (file, _) =
-                    hydra_board::hotbars::hotbars_for(data, seat.instance.as_deref(), &seat.name);
-                let pressed = {
-                    let story = seat.story();
-                    story.world().map(|world| {
-                        hydra_board::hotbars::hotbar_command(&file, (bar, button), &world, symbol)
-                    })
-                };
-                match pressed {
-                    Some(Ok(command)) => self.send(&command, seat, data),
-                    Some(Err(why)) => {
-                        let said = Notice::line(NoticeKind::Warn, why).answering();
-                        seat.story().push(Shown::Said(said));
-                    }
-                    None => {}
-                }
-            }
+            Macro::Hotbar { bar, button } => self.press_hotbar((bar, button), seat, data),
+            Macro::Run(name) => self.run_macro(name, seat, data),
         }
+    }
+
+    /// The button `button` of the hotbar `bar` pressed: the chain it runs,
+    /// run; why not, said in the story.
+    pub fn press_hotbar(&mut self, (bar, button): (&str, &str), seat: &Seat, data: &Path) {
+        let symbol = seat.symbols(data).0;
+        let instance = seat.instance.as_deref();
+        let (file, _) = hydra_board::hotbars::hotbars_for(data, instance, &seat.name);
+        let (macros, _) = hydra_board::macros::macros_for(data, instance, &seat.name);
+        let pressed = {
+            let story = seat.story();
+            match story.world() {
+                Some(world) => hydra_board::hotbars::hotbar_command(
+                    &file,
+                    (&macros, &mut self.runs),
+                    (bar, button),
+                    &world,
+                    symbol,
+                ),
+                None => Err("Not yet: the character is not known yet.".to_owned()),
+            }
+        };
+        run_chain(pressed, seat);
+    }
+
+    /// The macro `name` run: its chain; why not, said in the story.
+    fn run_macro(&mut self, name: &str, seat: &Seat, data: &Path) {
+        let (macros, _) =
+            hydra_board::macros::macros_for(data, seat.instance.as_deref(), &seat.name);
+        let chain = {
+            let story = seat.story();
+            match story.world() {
+                Some(world) => hydra_board::macro_chain(
+                    &macros,
+                    name,
+                    &world,
+                    (&mut self.runs, Instant::now()),
+                ),
+                None => Err("Not yet: the character is not known yet.".to_owned()),
+            }
+        };
+        run_chain(chain, seat);
     }
 
     /// The lines whose wait is over by `now`, sent; how long until the next
@@ -690,20 +729,25 @@ impl SeatScreen {
     }
 
     /// `widget`, chosen from the catalog: a tab of the window in use
-    /// (`tab`), or a window of its own beside it.
+    /// (`tab`), when both are text, which alone has tabs; else a window of
+    /// its own beside it.
     pub fn add(&mut self, widget: Widget, tab: bool, seat: &Seat, data: &Path) {
         let area = self.area;
         let focus = self.focus;
         let layout = self.layout(seat, data, area);
-        if tab && let Some(window) = layout.windows.get_mut(focus) {
-            window.tabs.push(widget);
-            window.showing = window.tabs.len() - 1;
+        let text = |widget: &Widget| matches!(widget, Widget::Story | Widget::Stream(_));
+        if tab
+            && text(&widget)
+            && let Some(window) = layout.windows.get_mut(focus)
+            && window.tabs.iter().all(text)
+        {
+            window.push_tab(widget);
             return;
         }
-        let at = layout
-            .windows
-            .get(focus)
-            .map_or((0, 0), |window| (window.col + 2, window.row + 1));
+        let at = layout.windows.get(focus).map_or((0, 0), |window| {
+            let at = window.rect();
+            (at.x + 2, at.y + 1)
+        });
         layout.windows.push(arrange::new_window(widget, at, area));
         self.focus = layout.windows.len() - 1;
     }
@@ -793,6 +837,9 @@ impl SeatScreen {
         match crate::widgets::press(press, state, (seat, context)) {
             Pressed::Done => {}
             Pressed::Typed(line) => self.send(&line, seat, &context.data),
+            Pressed::Hotbar(bar, button) => {
+                self.press_hotbar((&bar, &button), seat, &context.data);
+            }
             Pressed::Hydra(command) => {
                 let symbol = seat.symbols(&context.data).0;
                 seat.send(&format!("{symbol}{command}"));
@@ -1062,11 +1109,10 @@ impl SeatScreen {
         }
         let mut find_cursor = None;
         for (at, (window, rect)) in layout.windows.iter().zip(&placed).enumerate() {
-            let followed = window.follows.as_deref().and_then(|name| {
-                others.iter().find(|other| {
-                    crate::hub::roster_name(&other.game, &other.name).eq_ignore_ascii_case(name)
-                })
-            });
+            if !window.drawn() {
+                continue;
+            }
+            let followed = followed(window, others);
             let snapshot = followed.map_or_else(|| own_snapshot.clone(), |other| other.snapshot());
             let seen = Seen {
                 seat: self.id,
@@ -1081,6 +1127,9 @@ impl SeatScreen {
             };
             hits.add(*rect, Target::Window(at));
             let inside = self.frame(buf, *rect, (at, window), (&seen, hits));
+            if self.drawn_whole(buf, (at, window, inside), (&seen, hits)) {
+                continue;
+            }
             let Some(widget) = window.shown() else {
                 continue;
             };
@@ -1110,6 +1159,71 @@ impl SeatScreen {
         }
         let typing = self.input_line(buf, input_area, seat, colors);
         Some(find_cursor.unwrap_or(typing))
+    }
+
+    /// Window `at` drawn whole in `inside` when Vellum's own widget draws
+    /// its kind (`vellum::feed`), or its widgets go side by side. Whether it
+    /// was.
+    fn drawn_whole(
+        &mut self,
+        buf: &mut Buffer,
+        (at, window, inside): (usize, &crate::layout::Window, Rect),
+        (seen, hits): (&Seen<'_>, &mut Hits),
+    ) -> bool {
+        if crate::vellum::feed::draw(&window.def, buf, inside, (seen, hits)) {
+            return true;
+        }
+        // A text window is Vellum's, but while it is looked through by the
+        // find line, which draws it.
+        let finding = self.finding.as_ref().is_some_and(|find| find.window == at);
+        let scroll = self
+            .scrolls
+            .get(&(at, window.showing))
+            .copied()
+            .unwrap_or_default();
+        if !finding
+            && self.texts.draw(
+                buf,
+                (at, window, inside),
+                (seen, hits),
+                (scroll, at == self.focus),
+            )
+        {
+            // What it drew, kept for choosing.
+            self.drawn_text.keep(at, inside, buf);
+            return true;
+        }
+        if window.across() {
+            self.across(buf, (at, inside), &window.tabs, (seen, hits));
+            return true;
+        }
+        false
+    }
+
+    /// Window `at`'s `widgets` side by side in `area`, each its share of the
+    /// width: a dashboard of indicators, or the four vitals in one.
+    fn across(
+        &mut self,
+        buf: &mut Buffer,
+        (at, area): (usize, Rect),
+        widgets: &[Widget],
+        (seen, hits): (&Seen<'_>, &mut Hits),
+    ) {
+        let count = u16::try_from(widgets.len()).unwrap_or(u16::MAX).max(1);
+        let share = area.width / count;
+        let mut x = area.x;
+        for (tab, widget) in widgets.iter().enumerate() {
+            // The last takes what the shares leave.
+            let width = if tab + 1 == widgets.len() {
+                area.x + area.width - x
+            } else {
+                share
+            };
+            let cell = Rect::new(x, area.y, width, area.height);
+            let kept = self.states.of((at, tab));
+            crate::widgets::draw(widget, buf, cell, (seen, hits), (Scroll::default(), kept));
+            x += width;
+        }
     }
 
     /// Window `at`'s widget drawn in `inside`, its frame `rect`: through
@@ -1145,7 +1259,7 @@ impl SeatScreen {
             return None;
         }
         let foot = rect.y + rect.height - 1;
-        let framed = window.border != Border::None;
+        let framed = window.border() != Border::None;
         if let Some(find) = self.finding.as_ref().filter(|find| find.window == at) {
             let edge = u16::from(framed);
             let line = (rect.x + edge, foot, rect.width.saturating_sub(2 * edge));
@@ -1160,8 +1274,9 @@ impl SeatScreen {
         None
     }
 
-    /// Window `at`'s frame and title, its tabs named in it: the inside left
-    /// for its widget.
+    /// Window `at`'s chrome as its layout sets it (`chrome.rs`), its title
+    /// or, with none, its tabs named on its top edge: the inside left for
+    /// its widget.
     fn frame(
         &self,
         buf: &mut Buffer,
@@ -1170,20 +1285,40 @@ impl SeatScreen {
         (seen, hits): (&Seen<'_>, &mut Hits),
     ) -> Rect {
         let colors = seen.colors;
-        let border_type = match window.border {
-            Border::None => return rect,
-            Border::Plain => BorderType::Plain,
-            Border::Rounded => BorderType::Rounded,
-            Border::Double => BorderType::Double,
-            Border::Thick => BorderType::Thick,
-        };
         let focused = at == self.focus;
-        Block::new()
-            .borders(Borders::ALL)
-            .border_type(border_type)
-            .border_style(colors.border(focused))
-            .style(colors.canvas())
-            .render(rect, buf);
+        let base = window.base();
+        // A room window is titled by the room it shows.
+        let room = matches!(
+            window.def,
+            crate::layout::vellum_schema::WindowDef::Room { .. }
+        )
+        .then(|| {
+            seen.state()
+                .map(|state| hydra_ui::room::heading(&state.room))
+        })
+        .flatten()
+        .filter(|heading| !heading.is_empty());
+        let title = room.as_deref().or_else(|| window.title());
+        let inside = crate::chrome::frame(
+            buf,
+            rect,
+            base,
+            (title.unwrap_or_default(), colors.border(focused)),
+            colors,
+        );
+        // Named by its tabs only with no title of its own, a top edge to
+        // name them on, and a title shown or tabs to choose between.
+        let named = title.is_none()
+            && !matches!(
+                window.def,
+                crate::layout::vellum_schema::WindowDef::TabbedText { .. }
+            )
+            && base.show_border
+            && base.border_sides.top
+            && (base.show_title || window.tabs.len() > 1);
+        if !named {
+            return inside;
+        }
         let mut x = rect.x + 2;
         let right = rect.x + rect.width.saturating_sub(2);
         let mut put = |buf: &mut Buffer, text: &str, style, target: Option<Target>| {
@@ -1196,10 +1331,6 @@ impl SeatScreen {
             }
             x = end;
         };
-        if let Some(title) = &window.title {
-            put(buf, &format!(" {title} "), colors.border(focused), None);
-            return inner(rect);
-        }
         // The tabs, the one shown marked and those with new lines starred.
         for (tab, widget) in window.tabs.iter().enumerate() {
             let showing = tab == window.showing;
@@ -1225,7 +1356,7 @@ impl SeatScreen {
             };
             put(buf, &format!(" {name} "), style, Some(Target::Tab(at, tab)));
         }
-        inner(rect)
+        inside
     }
 
     /// The command line: its prompt, what is typed, and the ghost of the
@@ -1348,14 +1479,12 @@ fn arranging_help(buf: &mut Buffer, area: Rect, colors: &Colors) {
     buf.set_stringn(area.x, area.y, help, usize::from(area.width), style);
 }
 
-/// A framed window's inside.
-const fn inner(rect: Rect) -> Rect {
-    Rect::new(
-        rect.x + 1,
-        rect.y + 1,
-        rect.width.saturating_sub(2),
-        rect.height.saturating_sub(2),
-    )
+/// The character among `others` that `window` follows, while it plays.
+fn followed<'a>(window: &crate::layout::Window, others: &'a [Arc<Seat>]) -> Option<&'a Arc<Seat>> {
+    let name = window.follows()?;
+    others
+        .iter()
+        .find(|other| crate::hub::roster_name(&other.game, &other.name).eq_ignore_ascii_case(name))
 }
 
 /// A line from the game -- a link's command -- checked and sent: never one
@@ -1375,6 +1504,21 @@ fn from_game(seat: &Seat, line: &str, context: &Context) {
 #[must_use]
 pub fn find(seats: &[Arc<Seat>], id: u32) -> Option<&Arc<Seat>> {
     seats.iter().find(|seat| seat.id == id)
+}
+
+/// The chain `pressed` runs on `seat`, through its session; why not, said in
+/// its story.
+fn run_chain(pressed: Result<String, String>, seat: &Seat) {
+    let steps = pressed.and_then(|chain| {
+        hydra_session::steps::steps(&chain).map_err(|why| format!("Not run: {why}."))
+    });
+    match steps {
+        Ok(steps) => seat.run_steps(steps),
+        Err(why) => {
+            let said = Notice::line(NoticeKind::Warn, why).answering();
+            seat.story().push(Shown::Said(said));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1411,18 +1555,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A macro's lines are sent, those after a wait once it is over; its
-    /// text fills the command line.
+    /// A macro's lines are run on the session, its waits kept there (a
+    /// seat with no session sends each line); its text fills the command
+    /// line.
     #[test]
-    fn a_macro_sends_and_waits() {
+    fn a_macro_runs_on_the_session() {
         let dir = folder("macro");
         let (seat, mut typed) = Seat::idle(1, "Ashryn");
         let mut screen = SeatScreen::new(1);
         screen.macro_done(&Macro::Send("stand\rs0.05\rhide".to_owned()), &seat, &dir);
         assert_eq!(typed.try_recv().ok().as_deref(), Some("stand"));
-        assert!(typed.try_recv().is_err(), "not yet");
-        std::thread::sleep(Duration::from_millis(80));
-        screen.send_due(&seat, &dir, Instant::now());
         assert_eq!(typed.try_recv().ok().as_deref(), Some("hide"));
         screen.macro_done(&Macro::Fill("cast at ".to_owned()), &seat, &dir);
         assert_eq!(screen.input.text(), "cast at ");
@@ -1435,7 +1577,9 @@ mod tests {
         let dir = folder("named");
         let (seat, mut typed) = Seat::idle(1, "Ashryn");
         let mut screen = SeatScreen::new(1);
-        screen.use_layout(Layout::default_for((100, 40)));
+        let mut wide = Layout::default_for((100, 40));
+        wide.fit((100, 40));
+        screen.use_layout(wide);
         screen.send(".savelayout hunting", &seat, &dir);
         hydra_board::store::flush();
         assert!(typed.try_recv().is_err(), "the screen's own, not sent");

@@ -7,7 +7,8 @@ says what HydraFE does with what you give it.
 ## What HydraFE collects
 
 Nothing. HydraFE has no account of its own, no analytics, no advertising,
-and no tracking. It sends nothing about you to its maker or to anyone else.
+and no tracking. It sends nothing about you to its maker or to anyone else,
+beyond the push relay described below, if you use push.
 
 ## What stays on your phone
 
@@ -30,6 +31,18 @@ and no tracking. It sends nothing about you to its maker or to anyone else.
   computer on your home network: the app shows that computer's page, and
   what you type goes to it. Nothing passes through anyone else.
 
+## Push notifications
+
+Push is optional: it is on only if you allow notifications and give a
+trigger in Hydra a push action. Then your computer's Hydra sends each alert,
+sealed so that only your phone can read it, to a relay run for HydraFE,
+which hands it to Apple. While it passes an alert along, the relay sees your
+phone's Apple push address; it stores neither that address nor the alert.
+It keeps only a one-way fingerprint of each computer's own access token. The
+relay's web server keeps the usual request log (time, network address, and
+which page was asked for) for about two weeks. Apple's own privacy policy
+covers what Apple does when it delivers the alert.
+
 ## What the app asks permission for
 
 - **Local network**: to find Hydra running on your computers at home, and
@@ -49,6 +62,6 @@ the date below.
 
 ## Contact
 
-Questions about this policy: [contact email].
+Questions about this policy: nisugi.gs4@gmail.com
 
-Last updated: 9 October 2026.
+Last updated: 25 October 2026.

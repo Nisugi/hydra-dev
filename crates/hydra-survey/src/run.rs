@@ -223,20 +223,25 @@ impl Walk {
             Resume::New => None,
             Resume::File(path) => Some(path.clone()),
             Resume::Newest => Some(
-                newest(&setting.dir, &setting.character)
+                newest(&setting.dir, &setting.server, &setting.character)
                     .ok_or_else(|| "there is no run of this character's to resume".to_owned())?,
             ),
         };
         let (path, run, graph) = if let Some(path) = resumed {
             let records = read(&path)?;
-            let run = records
-                .first()
-                .map_or_else(stamp_now, |record| record.run.clone());
+            // A file with no record of a run is not one: resumed, it would
+            // only be written to.
+            let Some(first) = records.first() else {
+                return Err(format!("{} is not a survey run", path.display()));
+            };
+            let run = first.run.clone();
             (path, run, Graph::from_records(&records))
         } else {
             let stamp = stamp_now();
             (
-                setting.dir.join(file_name(&setting.character, &stamp)),
+                setting
+                    .dir
+                    .join(file_name(&setting.server, &setting.character, &stamp)),
                 stamp,
                 Graph::default(),
             )
@@ -898,6 +903,15 @@ impl Walk {
                 && std::time::Instant::now() < until
             {
                 self.listener.hold(Duration::from_secs(1)).await?;
+            }
+            if self.listener.state().status.known().dead() == Some(true) {
+                // Still dead: every move would fail and every exit be
+                // forgotten. The run stops where it is, to be resumed alive.
+                (self.tell)(Progress::Note(
+                    "still dead after a minute: stopped; survey resume goes on once alive"
+                        .to_owned(),
+                ));
+                return Err(Lost::Stopped);
             }
             (self.tell)(Progress::Healed);
             let _ = self.log.write(Body::Event(EventRecord {

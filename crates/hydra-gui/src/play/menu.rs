@@ -1,18 +1,21 @@
 //! A play window's two menus.
 //!
-//! **Add a widget**, from the Layout menu: every kind in one list, found by
-//! typing, grouped by what they show, each saying whether one is shown
-//! already. A click adds it in a standalone window of its own. Above them
-//! the presets, Hydra's and those saved: a click places a copy. At the
-//! bottom, closed, the **Advanced** place: the character what is added
-//! follows, when another than the window's own -- a party's vitals in one
-//! window, say.
+//! **Add a widget**, from the Layout menu: every kind in one list, grouped
+//! by what they show, each group a fold, closed until opened; each kind
+//! says whether one is shown already. Typing finds a kind in every group
+//! at once, listed under its group's name. A click adds it in a standalone
+//! window of its own. Above them the presets, Hydra's and those saved: a
+//! click places a copy. At the bottom, closed, the **Advanced** place: the
+//! character what is added follows, when another than the window's own --
+//! a party's vitals in one window, say.
 //!
 //! **A right-click** on a window or a widget in one opens its menu: remove
 //! it, or add a tab beside it of a kind of its own group (a stream beside a
 //! stream); rename, save as a preset or remove a custom window; and one
 //! **Advanced** entry, closed,
-//! for the character the widget follows. Neither menu offers a story to
+//! for the character the widget follows. On a line of the game's, it first
+//! offers to send the lines like it to another stream: a stream rule made
+//! from it, brought to the Streams page to be looked over and saved. Neither menu offers a story to
 //! another character: no window mixes two characters' story.
 
 use std::collections::HashSet;
@@ -48,6 +51,10 @@ pub(super) struct Menu {
     saving: Option<String>,
     /// The kinds a tab could be added of, listed.
     tabbing: bool,
+    /// The line of the game's it was opened on, if it was.
+    line: Option<crate::widget::lines::Pointed>,
+    /// The streams the line could be sent to, listed.
+    sending: bool,
 }
 
 /// What a menu was asked to do.
@@ -61,23 +68,32 @@ enum Act {
     Save(String),
     /// The widget's own settings page.
     Settings(u32),
+    /// The custom window's own settings page.
+    WindowSettings,
     /// A tab of this kind beside the widget.
     AddTab(u32, Widget),
     /// The widget's tab moved along its strip.
     MoveTab(u32, crate::layout::Shift),
     /// The calibrator, on this Injuries widget's picture (`calibrator.rs`).
     Calibrate(u32, String),
+    /// A rule sending the lines like the one it was opened on to this
+    /// stream; one of the player's own to name, for none.
+    SendLike(String),
+    /// The lookout's line it was opened on forgotten (`forget`) or shown
+    /// always (`always`): `.lookout`'s word.
+    Lookout(&'static str),
 }
 
 impl Play {
     /// The Add-a-widget list, while it is open, over the play `area`, with
-    /// `others` the characters a widget could follow. Whether it changed the
-    /// layout.
+    /// `others` the characters a widget could follow and `state` the
+    /// character's, a field of which may be picked as a widget. Whether it
+    /// changed the layout.
     pub(super) fn add_list(
         &mut self,
         context: &egui::Context,
         area: Rect,
-        others: &[Character],
+        (others, state): (&[Character], Option<&hydra_model::GameState>),
         library: &Library,
         received: &[Widget],
     ) -> bool {
@@ -92,10 +108,13 @@ impl Play {
         let mut chosen = None;
         let mut preset = None;
         let mut forget = None;
-        egui::Window::new("Add a widget")
+        // Above every widget window, those in the foreground among them,
+        // so a window it adds to is never drawn over it.
+        let shown = egui::Window::new("Add a widget")
             .id(Id::new(("add-widget", self.session)))
             .open(&mut open)
             .collapsible(false)
+            .order(egui::Order::Foreground)
             .default_size([260.0, 420.0])
             .default_pos(area.right_top() + vec2(-290.0, 10.0))
             .show(context, |ui| {
@@ -103,61 +122,56 @@ impl Play {
                     egui::TextEdit::singleline(&mut adding.search).hint_text("Find a widget..."),
                 );
                 let search = adding.search.to_lowercase();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    presets(ui, &search, library, &mut preset, &mut forget);
-                    let mut offer = |ui: &mut egui::Ui, kind: &Widget| {
-                        ui.horizontal(|ui| {
-                            let own_only = adding.whose.is_some() && kind.is_story();
-                            if ui
-                                .add_enabled(!own_only, egui::Button::new(kind.name()))
-                                .clicked()
-                            {
-                                chosen = Some(kind.clone());
+                // As wide as the window, so its bar is at the window's edge.
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        presets(
+                            ui,
+                            (self.session, &search),
+                            library,
+                            &mut preset,
+                            &mut forget,
+                        );
+                        let mut offer = |ui: &mut egui::Ui, kind: &Widget| {
+                            ui.horizontal(|ui| {
+                                let own_only = adding.whose.is_some() && kind.is_story();
+                                if ui
+                                    .add_enabled(!own_only, egui::Button::new(kind.name()))
+                                    .clicked()
+                                {
+                                    chosen = Some(kind.clone());
+                                }
+                                if shown.contains(kind) {
+                                    ui.weak("shown");
+                                }
+                            });
+                        };
+                        for group in Group::ALL {
+                            let kinds: Vec<&Widget> = every
+                                .iter()
+                                .filter(|kind| kind.group() == group)
+                                .filter(|kind| kind.name().to_lowercase().contains(&search))
+                                .collect();
+                            if kinds.is_empty() {
+                                continue;
                             }
-                            if shown.contains(kind) {
-                                ui.weak("shown");
-                            }
-                        });
-                    };
-                    for group in Group::ALL {
-                        let kinds: Vec<&Widget> = every
-                            .iter()
-                            .filter(|kind| kind.group() == group)
-                            .filter(|kind| kind.name().to_lowercase().contains(&search))
-                            .collect();
-                        if kinds.is_empty() {
-                            continue;
+                            let heading = group.name().to_uppercase();
+                            fold(ui, (self.session, &heading), &search, |ui| {
+                                for kind in kinds {
+                                    offer(ui, kind);
+                                }
+                            });
                         }
-                        ui.label(RichText::new(group.name().to_uppercase()).small().weak());
-                        let parts: Vec<&Widget> = kinds
-                            .iter()
-                            .copied()
-                            .filter(|kind| kind.is_room_part())
-                            .collect();
-                        for kind in kinds.iter().filter(|kind| !kind.is_room_part()) {
-                            offer(ui, kind);
-                            // The room's parts fold under the Room; a search
-                            // shows the parts it matches without unfolding.
-                            if **kind == Widget::Room && search.is_empty() && !parts.is_empty() {
-                                egui::CollapsingHeader::new("Room parts")
-                                    .id_salt(("room-parts", self.session))
-                                    .default_open(false)
-                                    .show(ui, |ui| {
-                                        for part in &parts {
-                                            offer(ui, part);
-                                        }
-                                    });
-                            }
+                        if let Some(field) = field_fold(ui, (self.session, &search), state) {
+                            chosen = Some(field);
                         }
-                        if !search.is_empty() {
-                            for part in &parts {
-                                offer(ui, part);
-                            }
-                        }
-                    }
-                    advanced(ui, &mut adding.whose, others);
-                });
+                        advanced(ui, &mut adding.whose, others);
+                    });
             });
+        if let Some(shown) = shown {
+            context.move_to_top(shown.response.layer_id);
+        }
         let whose = adding_whose(self.adding.as_ref());
         if !open {
             self.adding = None;
@@ -180,14 +194,14 @@ impl Play {
     }
 
     /// A right-click on a window or a widget in one, at the play `area`,
-    /// opens its menu; the menu, while open, over everything. Whether it
+    /// opens its menu; the menu, while open, over everything. `own` are the
+    /// streams of the player's own a line could be sent to. Whether it
     /// changed the layout.
     pub(super) fn right_click(
         &mut self,
         context: &egui::Context,
         area: Rect,
-        others: &[Character],
-        received: &[Widget],
+        (others, received, own): (&[Character], &[Widget], &[String]),
     ) -> bool {
         let (secondary, pressed, pointer, escape) = context.input(|input| {
             (
@@ -211,6 +225,8 @@ impl Play {
                 renaming: None,
                 saving: None,
                 tabbing: false,
+                line: crate::widget::lines::pointed(context),
+                sending: false,
             });
         }
         let (Some(menu), Some(layout)) = (self.menu.as_mut(), self.layout.as_ref()) else {
@@ -223,7 +239,7 @@ impl Play {
             .show(context, |ui| {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
                     ui.set_min_width(170.0);
-                    act = items(ui, menu, layout, (others, received));
+                    act = items(ui, menu, layout, (others, received, own));
                 });
             });
         let outside = pressed && pointer.is_some_and(|at| !shown.response.rect.contains(at));
@@ -234,7 +250,12 @@ impl Play {
             return false;
         };
         let holder = menu.holder;
+        let line = menu.line.take();
         self.menu = None;
+        if let Some(asked) = asked_of(&act, line.as_ref(), holder) {
+            self.out = Some(asked);
+            return false;
+        }
         let Some(layout) = self.layout.as_mut() else {
             return false;
         };
@@ -242,12 +263,6 @@ impl Play {
             if let Some(Holds::Custom(custom)) = layout.holder(holder).map(|found| &found.holds) {
                 self.out = Some(Asked::SavePreset(Preset::of(name, custom)));
             }
-            return false;
-        }
-        if let Act::Settings(placed) = act {
-            self.out = Some(super::Asked::Settings(Some(super::options::page_id(
-                placed,
-            ))));
             return false;
         }
         if let Act::Calibrate(placed, picture) = act {
@@ -269,7 +284,12 @@ impl Play {
             Act::MoveTab(placed, shift) => {
                 let _ = layout.move_tab(placed, shift);
             }
-            Act::Save(_) | Act::Settings(_) | Act::Calibrate(..) => {}
+            Act::Save(_)
+            | Act::Settings(_)
+            | Act::WindowSettings
+            | Act::Calibrate(..)
+            | Act::SendLike(_)
+            | Act::Lookout(_) => {}
         }
         true
     }
@@ -303,11 +323,58 @@ impl Play {
     }
 }
 
+/// One group of the list, under `heading`, a fold closed until opened, in
+/// play window `session`'s list; while `search` holds words, every group
+/// lies open under its name, so all that is found shows at once.
+fn fold(
+    ui: &mut egui::Ui,
+    (session, heading): (u32, &str),
+    search: &str,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    if search.is_empty() {
+        egui::CollapsingHeader::new(RichText::new(heading).small())
+            .id_salt(("add-widget-group", session, heading))
+            .default_open(false)
+            .show(ui, add_contents);
+    } else {
+        ui.label(RichText::new(heading).small().weak());
+        add_contents(ui);
+    }
+}
+
+/// The fold a value of the game state is picked under.
+pub(crate) const FIELD_FOLD: &str = "A VALUE FROM THE GAME STATE";
+
+/// Any one value of the game state, as a Field widget: the room's id, the
+/// silver, a count; the one picked, if one was. Not while the list is
+/// narrowed to something else: the picker has a filter of its own.
+fn field_fold(
+    ui: &mut egui::Ui,
+    (session, search): (u32, &str),
+    state: Option<&hydra_model::GameState>,
+) -> Option<Widget> {
+    let wanted =
+        search.is_empty() || FIELD_FOLD.to_lowercase().contains(search) || "field".contains(search);
+    if !wanted {
+        return None;
+    }
+    let mut chosen = None;
+    fold(ui, (session, FIELD_FOLD), search, |ui| {
+        ui.weak("One value, on a line of its own: pick it from the game state.");
+        let key = Id::new(("play-field-pick", session));
+        if let Some(path) = crate::widget::field::pick(ui, state, key) {
+            chosen = Some(Widget::Field(path));
+        }
+    });
+    chosen
+}
+
 /// The presets, Hydra's and those saved, whose names hold `search`: a click
 /// on one chooses it, a player's own can be forgotten.
 fn presets(
     ui: &mut egui::Ui,
-    search: &str,
+    (session, search): (u32, &str),
     library: &Library,
     chosen: &mut Option<Preset>,
     forget: &mut Option<String>,
@@ -319,26 +386,28 @@ fn presets(
     if hydras.is_empty() && saved.is_empty() {
         return;
     }
-    ui.label(RichText::new("PRESETS").small().weak());
-    for preset in hydras {
-        if ui.button(&preset.name).clicked() {
-            *chosen = Some(preset.clone());
-        }
-    }
-    for preset in saved {
-        ui.horizontal(|ui| {
+    fold(ui, (session, "PRESETS"), search, |ui| {
+        for preset in hydras {
             if ui.button(&preset.name).clicked() {
                 *chosen = Some(preset.clone());
             }
-            if ui
-                .small_button("Forget")
-                .on_hover_text("Forget this preset; windows placed from it stay")
-                .clicked()
-            {
-                *forget = Some(preset.name.clone());
-            }
-        });
-    }
+        }
+        for preset in saved {
+            ui.horizontal(|ui| {
+                if ui.button(&preset.name).clicked() {
+                    *chosen = Some(preset.clone());
+                }
+                if ui
+                    .small_button("Forget")
+                    .on_hover_text("Forget this preset; windows placed from it stay")
+                    .clicked()
+                {
+                    *forget = Some(preset.name.clone());
+                }
+            });
+        }
+    });
+    // Outside the fold, so it is seen with the fold closed.
     if let Some(why) = library.not_saved() {
         ui.colored_label(
             crate::theme::color(ui.ctx(), crate::theme::T::Wrong),
@@ -387,15 +456,15 @@ fn items(
     ui: &mut egui::Ui,
     menu: &mut Menu,
     layout: &Layout,
-    (others, received): (&[Character], &[Widget]),
+    (others, received, own): (&[Character], &[Widget], &[String]),
 ) -> Option<Act> {
-    let mut act = None;
     let holder = layout.holder(menu.holder)?;
+    let mut act = line_items(ui, menu, own);
     let widget = menu
         .placed
         .and_then(|placed| widget_in(layout, menu.holder, placed));
     if let (Some(placed), Some(widget)) = (menu.placed, widget) {
-        act = widget_items(ui, menu, layout, (placed, widget), received);
+        act = act.or(widget_items(ui, menu, layout, (placed, widget), received));
     }
     ui.separator();
     if ui
@@ -424,6 +493,15 @@ fn items(
                     menu.saving = None;
                 }
             }
+        }
+        if ui
+            .button("Window settings...")
+            .on_hover_text(
+                "This window's own settings: its name, its title, how solid it is, its layer",
+            )
+            .clicked()
+        {
+            act = Some(Act::WindowSettings);
         }
         match &mut menu.saving {
             Some(name) => {
@@ -466,6 +544,64 @@ fn items(
                 }
             });
     }
+    act
+}
+
+/// What `act`, chosen on the menu of `holder`'s window opened on `line`
+/// when it was opened on one, asks of the window: a settings page, a stream
+/// rule made from the line, or the lookout's word on it; `None` for an act
+/// of the layout's.
+fn asked_of(act: &Act, line: Option<&crate::widget::lines::Pointed>, holder: u32) -> Option<Asked> {
+    match (act, line) {
+        (Act::Settings(placed), _) => Some(Asked::Settings(Some(super::options::page_id(*placed)))),
+        (Act::WindowSettings, _) => Some(Asked::Settings(Some(super::options::window_page_id(
+            holder,
+        )))),
+        (Act::SendLike(to), Some(line)) => Some(Asked::StreamRule(Box::new(line.brought(to)))),
+        (Act::Lookout(word), Some(line)) => {
+            let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
+            Some(Asked::Command(format!("lookout {word} {}", text.trim())))
+        }
+        _ => None,
+    }
+}
+
+/// The items for the line of the game's the menu was opened on, if it was:
+/// *Send lines like this to*, then the streams, `own` among them.
+fn line_items(ui: &mut egui::Ui, menu: &mut Menu, own: &[String]) -> Option<Act> {
+    let line = menu.line.as_ref()?;
+    let mut act = None;
+    if line.shown == hydra_ui::lookout_line::STREAM {
+        if ui
+            .button("Forget this line")
+            .on_hover_text("Learned now: the lookout does not show it again")
+            .clicked()
+        {
+            act = Some(Act::Lookout("forget"));
+        }
+        if ui
+            .button("Always show this line")
+            .on_hover_text("Shown in the lookout stream however often it comes")
+            .clicked()
+        {
+            act = Some(Act::Lookout("always"));
+        }
+        ui.separator();
+    }
+    if menu.sending {
+        ui.label("Send lines like this to:");
+        act = crate::stream_editor::send_to(ui, Some(&line.shown), own).map(Act::SendLike);
+    } else if ui
+        .button("Send lines like this to...")
+        .on_hover_text(
+            "A stream rule made from this line, its names and numbers loosened, to look over \
+             and save on the Streams page",
+        )
+        .clicked()
+    {
+        menu.sending = true;
+    }
+    ui.separator();
     act
 }
 
@@ -579,8 +715,8 @@ fn kinds(received: &[Widget]) -> Vec<Widget> {
     every
 }
 
-/// The kinds a tab beside widget `placed` could be: of its own tab group
-/// (`Widget::tab_group`), the
+/// The kinds a tab beside widget `placed` could be: of its own kin
+/// (`Widget::kin`), the
 /// story only for the window's own character, and none already beside it.
 pub(super) fn tab_kinds(
     layout: &Layout,

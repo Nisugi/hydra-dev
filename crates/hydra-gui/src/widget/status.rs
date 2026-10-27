@@ -14,14 +14,25 @@ use crate::bar::{Amount, Bar};
 use crate::theme::{self, T, readable_on};
 use crate::widget::LINE;
 
-/// An indicator, filling what it is given: lit in its colour when on, dim
-/// when off, and asking when the game has not said. A screen reader hears
-/// which: *"Stunned: yes"*.
+mod look;
+
+pub(crate) use look::{
+    Drawn, EveryIndicator, IndicatorLook, IndicatorShown, every_rows, every_set, indicator_rows,
+    indicator_set, is_every,
+};
+
+/// A game indicator, drawn by [`lamp`]: lit in its colour when on, dim
+/// when off; or its icon, when its look has one, grey and faded while off;
+/// or nothing while off, when its look says. One the game has not reported
+/// since the character came in is drawn off, as every condition reads it,
+/// and its hover says so. A screen reader hears which: *"Stunned: yes"*,
+/// *"Bleeding: not reported yet"*.
 pub(super) fn indicator(
     ui: &mut egui::Ui,
     indicator: Indicator,
     state: Option<&GameState>,
     name: &str,
+    shown: Option<&IndicatorShown>,
 ) {
     let known = state.and_then(|state| {
         state
@@ -29,42 +40,121 @@ pub(super) fn indicator(
             .is_known(indicator.id())
             .then(|| state.status.get(indicator.id()))
     });
-    let size = Vec2::new(
-        ui.available_width(),
-        LINE.min(ui.available_height().max(LINE)),
-    );
+    let told = known.ok_or_else(|| {
+        (
+            "not reported yet",
+            format!(
+                "{name}: the game has not reported it since this character came in, so it counts as off."
+            ),
+        )
+    });
+    lamp(ui, name, &told, indicator.token(), shown);
+}
+
+/// An indicator drawn, filling what it is given: `told` whether it is lit,
+/// or, when that cannot be told, what a screen reader hears in place of
+/// yes or no and what its hover says, drawn off. Lit, a pill filled with
+/// the palette's `token`; off, an outline. Or its icon, when its look has
+/// one, grey and faded while off; or nothing while off, when its look says.
+pub(super) fn lamp(
+    ui: &mut egui::Ui,
+    name: &str,
+    told: &Result<bool, (&str, String)>,
+    token: T,
+    shown: Option<&IndicatorShown>,
+) {
+    let lit = *told == Ok(true);
+    // Drawn as its look says: its own icon, the style's picture, or a pill.
+    let drawn = shown.map_or(Drawn::Pill, IndicatorShown::drawn);
+    let iconed = shown
+        .filter(|_| drawn == Drawn::Icon)
+        .and_then(|shown| shown.look.icon.as_ref().map(|icon| (icon, shown)));
+    let styled = shown
+        .filter(|_| drawn == Drawn::Style)
+        .and_then(|shown| shown.styled.as_deref());
+    // An icon's largest edge: its look's size, or as big as its room.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "an icon is a few hundred points"
+    )]
+    let most = shown
+        .and_then(IndicatorShown::size)
+        .map_or(f32::INFINITY, |size| size as f32);
+    // An icon takes the room it is given, up to its size; a pill, a line.
+    let size = match iconed.map(|_| ()).or(styled.map(|_| ())) {
+        Some(()) => {
+            let room = ui.available_size().max(Vec2::splat(LINE));
+            Vec2::new(room.x, room.y.min(most))
+        }
+        None => Vec2::new(
+            ui.available_width(),
+            LINE.min(ui.available_height().max(LINE)),
+        ),
+    };
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let said = match known {
-        Some(true) => "yes",
-        Some(false) => "no",
-        None => "unknown",
+    let said = match told {
+        Ok(true) => "yes",
+        Ok(false) => "no",
+        Err((said, _)) => said,
     };
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("{name}: {said}"))
     });
-    let lit = theme::color(ui.ctx(), indicator.token());
+    if let Err((_, why)) = told {
+        response.clone().on_hover_text(why);
+    }
+    // Off, and its look says to hide it while off: nothing.
+    if !lit && shown.is_some_and(IndicatorShown::hides_off) {
+        return;
+    }
+    // An icon, a style's or its own, in a square centred in its room; while
+    // off, as faded and as grey as its look says.
+    let edge = rect.width().min(rect.height()).min(most);
+    let square = egui::Rect::from_center_size(rect.center(), Vec2::splat(edge));
+    let (grey, opacity) = match shown {
+        _ if lit => (false, 1.0),
+        Some(shown) => (shown.grey(), shown.faded()),
+        None => (true, 0.4),
+    };
+    if let Some(path) = styled {
+        let picture = if grey {
+            crate::pictures::grey_picture(ui.ctx(), path)
+        } else {
+            crate::pictures::picture(ui.ctx(), path)
+        };
+        if let Some(picture) = picture {
+            let whole = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            let tint = egui::Color32::WHITE.gamma_multiply(opacity);
+            ui.painter().image(picture.id(), square, whole, tint);
+            return;
+        }
+    }
     let painter = ui.painter();
+    if let Some((icon, shown)) = iconed {
+        let drawn =
+            crate::widget::hotbar::paint_icon(painter, square, icon, &shown.icons, (grey, opacity));
+        if drawn {
+            return;
+        }
+    }
+    let fill = theme::color(ui.ctx(), token);
     let rect = rect.shrink(1.0);
-    let (text, color) = match known {
-        Some(true) => {
-            painter.rect_filled(rect, theme::corner(ui.ctx()), lit);
-            (name.to_owned(), readable_on(lit))
-        }
-        Some(false) => {
-            painter.rect_stroke(
-                rect,
-                theme::corner(ui.ctx()),
-                Stroke::new(1.0, ui.visuals().weak_text_color()),
-                StrokeKind::Inside,
-            );
-            (name.to_owned(), ui.visuals().weak_text_color())
-        }
-        None => (format!("{name} ?"), ui.visuals().weak_text_color()),
+    let color = if lit {
+        painter.rect_filled(rect, theme::corner(ui.ctx()), fill);
+        readable_on(fill)
+    } else {
+        painter.rect_stroke(
+            rect,
+            theme::corner(ui.ctx()),
+            Stroke::new(1.0, ui.visuals().weak_text_color()),
+            StrokeKind::Inside,
+        );
+        ui.visuals().weak_text_color()
     };
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
-        text,
+        name,
         FontId::proportional(12.0),
         color,
     );
@@ -153,8 +243,171 @@ pub(super) fn events_listed(ui: &mut egui::Ui, events: &[(Option<&str>, &str, Op
 mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
+    use hydra_ui::hotbar::Icon;
 
     use super::*;
+
+    /// Indicators drawn as icons: lit, in the icon's colours; off, grey and
+    /// faded; off and hidden, nothing, though a screen reader still hears
+    /// it; and one with no icon, its pill.
+    #[test]
+    fn indicators_as_icons_as_drawn() {
+        use hydra_ui::hotbar::{Art, Sheet, Sheets};
+        let dir =
+            std::env::temp_dir().join(format!("hydra-indicator-icons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Two cells of 16 pixels: red, then green.
+        image::RgbaImage::from_fn(32, 16, |x, _| {
+            if x < 16 {
+                image::Rgba([220, 40, 40, 255])
+            } else {
+                image::Rgba([40, 200, 60, 255])
+            }
+        })
+        .save(dir.join("runes.png"))
+        .unwrap();
+        let mut sheets = Sheets::default();
+        sheets.sheets.insert(
+            "runes".to_owned(),
+            Sheet {
+                path: "runes.png".to_owned(),
+                cell: Some(16),
+            },
+        );
+        let icons = crate::widget::hotbar::Icons {
+            dir: dir.clone(),
+            sheets,
+            size: None,
+        };
+        let shown = |cell, hide_off| IndicatorShown {
+            look: IndicatorLook {
+                icon: Some(Icon::of(Art::Cell {
+                    sheet: "runes".to_owned(),
+                    cell,
+                })),
+                size: Some(40),
+                hide_off: Some(hide_off),
+                ..IndicatorLook::default()
+            },
+            every: EveryIndicator::default(),
+            icons: icons.clone(),
+            styled: None,
+        };
+        let mut state = crate::fixture::snapshot().state;
+        state.status.set("stunned", true);
+        state.status.set("hidden", false);
+        state.status.set("poisoned", false);
+        let drawn = [
+            (Indicator::Stunned, Some(shown(1, false))),
+            (Indicator::Hidden, Some(shown(2, false))),
+            (Indicator::Poisoned, Some(shown(1, true))),
+            (Indicator::Dead, None),
+        ];
+        let mut harness = Harness::builder()
+            .with_size((280.0, 60.0))
+            .build_ui(move |ui| {
+                ui.horizontal(|ui| {
+                    for (kind, shown) in &drawn {
+                        ui.allocate_ui(Vec2::new(56.0, 48.0), |ui| {
+                            indicator(ui, *kind, Some(&state), kind.name(), shown.as_ref());
+                        });
+                    }
+                });
+            });
+        // The pictures load on the first frame and are drawn on the next.
+        harness.run();
+        harness.run();
+        assert!(
+            harness.query_by_label("Poisoned: no").is_some(),
+            "hidden, and heard"
+        );
+        crate::fixture::picture(&mut harness, "indicator_icons");
+        drop(harness);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An indicator style worn: each indicator's picture by its name, shown
+    /// while lit; while off, grey and faded, or nothing when its look hides
+    /// it, though a screen reader still hears it. The leader lit as the
+    /// model says.
+    #[test]
+    fn an_indicator_style_shows_each_while_lit() {
+        let dir =
+            std::env::temp_dir().join(format!("hydra-indicator-style-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("made");
+        // A disc in each indicator's colour, so which is drawn shows.
+        for (name, colour) in [
+            ("standing", [0x40, 0xa0, 0x60]),
+            ("stunned", [0xd0, 0xa0, 0x30]),
+            ("leader", [0xd4, 0xaf, 0x37]),
+            ("bleeding", [0xc0, 0x30, 0x30]),
+        ] {
+            let picture = image::RgbaImage::from_fn(32, 32, |x, y| {
+                let (dx, dy) = (x.abs_diff(16), y.abs_diff(16));
+                if dx * dx + dy * dy < 196 {
+                    image::Rgba([colour[0], colour[1], colour[2], 0xff])
+                } else {
+                    image::Rgba([0, 0, 0, 0])
+                }
+            });
+            picture
+                .save(dir.join(format!("{name}.png")))
+                .expect("saved");
+        }
+        let styled = |which: Indicator, hide_off: bool| IndicatorShown {
+            look: IndicatorLook {
+                hide_off: Some(hide_off),
+                ..IndicatorLook::default()
+            },
+            every: EveryIndicator::default(),
+            icons: crate::widget::hotbar::Icons::default(),
+            styled: Some(
+                dir.join(format!("{}.png", which.id()))
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        };
+        let mut state = crate::fixture::snapshot().state;
+        state.status.set("standing", true);
+        state.status.set("stunned", false);
+        state.status.set("leader", true);
+        state.status.set("hidden", true);
+        state.status.set("bleeding", false);
+        let drawn = [
+            (
+                Indicator::Standing,
+                Some(styled(Indicator::Standing, false)),
+            ),
+            (Indicator::Stunned, Some(styled(Indicator::Stunned, false))),
+            (Indicator::Leader, Some(styled(Indicator::Leader, false))),
+            (Indicator::Hidden, Some(styled(Indicator::Hidden, false))),
+            (Indicator::Bleeding, Some(styled(Indicator::Bleeding, true))),
+        ];
+        let mut harness = Harness::builder()
+            .with_size((340.0, 60.0))
+            .build_ui(move |ui| {
+                ui.horizontal(|ui| {
+                    for (kind, shown) in &drawn {
+                        ui.allocate_ui(Vec2::new(56.0, 48.0), |ui| {
+                            indicator(ui, *kind, Some(&state), kind.name(), shown.as_ref());
+                        });
+                    }
+                });
+            });
+        harness.run();
+        harness.run();
+        assert!(harness.query_by_label("Stunned: no").is_some(), "faded");
+        assert!(
+            harness.query_by_label("Bleeding: no").is_some(),
+            "hidden, and heard"
+        );
+        assert!(harness.query_by_label("Group leader: yes").is_some());
+        crate::fixture::picture(&mut harness, "indicator_style");
+        drop(harness);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The custom statuses lit, one with its time left and one until
     /// cleared; none lit says so.

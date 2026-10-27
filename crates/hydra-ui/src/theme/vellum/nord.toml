@@ -1,0 +1,34 @@
+# Vellum's "nord" theme, as Hydra wears it.
+name = "Nord"
+
+[recipe]
+seed = "#8fbcbb"
+background = "#2e3440"
+scheme = "analogous"
+variance = 1.0
+contrast = 4.5
+separation = 0.09
+room_spread = 2.5
+
+[pins]
+canvas = "#2e3440"
+surface = "#3b4252"
+raised = "#2e3440"
+inset = "#3b4252"
+line = "#88c0d0"
+line_strong = "#88c0d0"
+text = "#eceff4"
+muted = "#d8dee9"
+selection = "#4c566a"
+tab = "#eceff4"
+tab_shown = "#eceff4"
+accent = "#8fbcbb"
+link = "#88c0d0"
+hydra = "#88c0d0"
+warning = "#ebcb8b"
+wrong = "#bf616a"
+speech = "#a3be8c"
+whisper = "#81a1c1"
+thought = "#b48ead"
+command = "#eceff4"
+unhurt = "#000000"

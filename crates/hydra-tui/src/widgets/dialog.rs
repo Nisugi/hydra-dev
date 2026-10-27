@@ -44,10 +44,10 @@ pub(super) fn dialog(seen: &Seen<'_>, id: &str, width: u16) -> Vec<Row> {
 /// One part as a row; `None` for one that sends nothing and says nothing.
 fn part_row(id: &str, part: &Part, (colors, width): (&Colors, u16)) -> Option<Row> {
     let (kind, attrs) = match part {
-        Part::Label(text) => {
+        Part::Label { text, .. } => {
             return (!text.trim().is_empty()).then(|| vec![word(text.clone(), colors.canvas())]);
         }
-        Part::Bar { percent, text } => {
+        Part::Bar { percent, text, .. } => {
             return Some(gauge_row(
                 width,
                 (text, ""),

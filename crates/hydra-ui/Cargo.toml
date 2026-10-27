@@ -19,6 +19,10 @@ serde = { version = "1", features = ["derive"] }
 cfb = "0.7"
 # A highlight's pattern: linear-time, as the model's own.
 regex = "1"
+# The plain words of every highlight, found in one search of a line; and a
+# pattern read to see whether it is only words. Both are `regex`'s own.
+aho-corasick = "1"
+regex-syntax = "0.8"
 # Theme files.
 toml = "1"
 # A settings table's rows, written as a change: a JSON array of rows.

@@ -24,7 +24,7 @@ const HELP: &[&str] = &[
     "alias remove <trigger>                    take one away; remove --global for everyone's",
     "alias list                                everyone's and this character's",
     "A line typed that starts with a trigger is sent as its target instead:",
-    "  \\r between two commands, s1.5 a wait of a second and a half, and \\? what was typed",
+    "  a comma or \\r between two commands, s1.5 a wait of a second and a half, rt and ct the clock's, and \\? what was typed",
     "  after the trigger. With no \\?, a one-command target has it put after it.",
     "Examples: alias add ls = look    alias add zap = prep 901\\rcast \\?",
     "Aliases are kept in aliases.json in Hydra's data folder.",
@@ -107,17 +107,17 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
             run(&crate::account::data_dir(), &own, asked)
         });
         let notice = match said {
-            Ok(lines) if table => Notice::table(NoticeKind::Info, lines),
+            Ok(lines) if table => crate::commands::table_or_help(lines, HELP),
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, format!("Aliases: {why}")),
         };
-        handle.say_unlogged(notice.answering());
+        handle.say(notice.answering());
         Some(Claimed::Done)
     })
 }
 
 /// The aliases file's key of the character the roster calls `roster_name`.
-fn own_key(roster_name: &str) -> Result<String, String> {
+pub(crate) fn own_key(roster_name: &str) -> Result<String, String> {
     let (game, name) = roster_name
         .split_once(':')
         .ok_or_else(|| format!("{roster_name} is not a character's name."))?;

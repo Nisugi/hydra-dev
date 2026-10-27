@@ -30,8 +30,13 @@ Matches a game line against the bestiary's 7,158 messages: arrival, flee,
 death, decay, each attack, each trigger, casting preparations, standing up,
 shaking off a stun, searching, descriptions, ambience. For an attack or a
 trigger it also names which one -- the attack, or the effect (`bind`, `web`,
-`silence`) the creature is about to land. Waiting to be wired into the
-chunk reader, so the model knows what a creature is doing and about to do.
+`silence`) the creature is about to land. The story uses it to mark a
+creature's death, spell prep, special and recovery for the theme to colour
+(`hydra-ui/src/creature_line.rs`), and a stream rule to take a creature's
+messages of the kinds it names (`hydra-session/src/stream_rules.rs`); the
+rest of what it tells -- arrivals, flees, which attack, which special --
+waits to be wired into the chunk reader, so the model knows what a
+creature is doing and about to do.
 
 ### Spellsong (`hydra-model/src/state/character/spellsong.rs`)
 
@@ -145,6 +150,18 @@ connection ended with, which would say iOS closed it rather than the game.
 
 ## Open questions
 
+### Updating on Linux and macOS
+
+Hydra updates itself on Windows alone (`hydra-update`'s `BUILD`). On Linux,
+the release is `hydra` in a `.tar.gz`: unpacking it needs `tar` and
+`flate2`, and putting it in place is simpler than on Windows, since a
+running program can be replaced at once. On a Mac, the release has the bare
+program zipped and `Hydra.app` on a dmg, and neither replaces an app: the
+release would also need `Hydra.app` zipped (`ditto -c -k --keepParent`),
+and Hydra would swap the whole app, which keeps its signature whole. The
+tray offers *Update* but not *Restart now*, which asks a question a menu
+cannot.
+
 ### Letting go of what Hydra holds at rest
 
 Hydra rests between its windows and can run all day, but the heavy data it
@@ -183,9 +200,29 @@ committed, the driver's share down to about 266 MB and the map's to
 doll's 202 MB stay with no window to draw it; combat, game text and the
 726 MB unmarked do not move. Combat climbs as a hunt shows its matching
 new lines, then levels off, the shape of the lazy-DFA caches of the
-attack, flare, outcome and crit gates filling: each up to 32 MB, a copy
-for each thread matching at once, never given back. Not yet split from
-what combat keeps between lines.
+attack, flare, outcome and crit gates filling, never given back. Not yet
+split from what combat keeps between lines.
+
+Why it climbs, found since: with the `regex` Hydra builds with, every
+thread that ever runs a pattern keeps its own copy of that pattern's
+caches until the pattern is dropped, and a new thread never takes an old
+copy. The model's patterns are statics, and each character's game text
+runs on whichever of the runtime's workers is free (one per core, 24 on
+the author's PC), so the copies climb toward one per worker over a long
+session. Replaying a four-character afternoon's recordings, a thread's
+copy was about 90 MB: the gates about 50, the single combat and crit
+patterns about 35. The patterns now read `\w`, `\d`, `\s` and `\b` as
+ASCII, as Lich's Ruby does, the single patterns keep no lazy DFA, and the
+gates' budget is 8 MB, not 32 (`hydra-model/src/pattern.rs`): about 42 MB
+a copy. And each character's session now runs on a runtime of its own,
+two threads (`hydra/src/gui.rs`, `game_runtime`), so there are two copies
+at most however many characters play. Run live: start-up and shut-down
+are clean. Still to see, in a build with `measure`: combat and its gates
+levelling off at two copies' worth over a long hunt. Still on the main runtime's workers:
+each character's feed, its highlights matched there, their copies small
+since they are one shared set of plain words and few patterns. And any
+pattern used on `spawn_blocking`'s threads, which come and go, keeps a
+copy for each one that ever ran it.
 
 Split further: the gates alone grow to about 290 MB over a hunt, the rest
 of combat to about 200 MB. The sessions, the windows' feeds, the Lich
@@ -202,7 +239,8 @@ thread that made it, not yet run. The doll would then be the most held of
 all, about 380 MB drawn plus what its loaders keep.
 
 Built: Hydra starts fresh. Once nothing has played and no window has been
-open for a minute (the Window page's *Start fresh after*, 0 never), after
+open for a minute (*Start fresh after* on Hydra's General page, in
+seconds, 0 never), after
 a character has played or the windows have been open, it starts the next
 Hydra in the background, resting, and leaves; the next waits for its lock
 and the web page's port. Everything goes, the doll's library and the
@@ -344,8 +382,84 @@ heading held in it, not over rooms alone. Open with it:
   chunk readers do not yet put back together, so a fact said in verse is
   not read.
 
+## The ledger and its reports: left for later
+
+- **Recordings archived and kept** (`hydra_net::sink`, the `.bytes`
+  files under `logs/<day>/`): a closed week's sessions are not yet
+  gzipped on the weekly reset, and nothing yet drops the oldest months.
+  Wanted: archive on the weekly reset by default, keep the current and
+  the previous month by default, a setting for how many; `hydra import`
+  reads plain and gzipped alike.
+- **Loot tracked** (`loottracker.lic`'s tables): held until the model
+  reads what is picked up, sold and found; the ledger file has room for
+  it, and the Reports window lists a family as it lists the others.
+- **The experience baseline across sessions** (`hydra-exp`'s `Tracker`):
+  the first bar of a session sets the baseline, so a gain between a
+  session's end and the next's first bar is not counted; seeding it from
+  the character's last pulse on file would count it.
+- **A paged listing's pages are read off its title** (`hydra-gui`'s
+  Reports window, `hydra_combat_log::paged`): the window learns the page
+  and the pages from the listing's first line rather than from a value
+  the report returns beside its lines.
+
+- **Inbound attacks with no outcome** (`cstats intercepts`' Unresolved
+  column): of 1,176 inbound attacks on Prime in the recordings on file,
+  19 stay unresolved and 2 unnamed, and none of them is a line the tables
+  lack. An attack on us while we lie dead ends as `already_dead` with no
+  roll of ours, and the inbound counts leave it out. Fifteen fall in a server hiccup of 2026-10-09 10:32:36 to 10:33:21
+  (GS3_Nisugi-2026-10-09_10-13-03-000.bytes lines 33814 to 34404, bracketed
+  on the Help channel by "Something just break?" and "Appears to be back
+  now"): eleven plunderer swings, three thought lashes and a mastodon's
+  tusks the game printed nothing after. Two are a diviner's meteor
+  swarm ("throws his arms skyward", then "Several flaming meteors light
+  the nearby sky!" eight seconds on), cast as we left the room. Two are a gesture with no spell:
+  one lost to a knockdown, one cast at nobody while we hid. A thorns block
+  with no swing line before it is a swing of its own, named by the block
+  line: a two-weapon creature's second swing prints no line of its own.
+- **Gear is one name across logins** (`hunt_gear`, `names` of kind
+  `gear`): an item's `exist` id changes with each login, so the ledger
+  keys a piece of gear by its full name and keeps the session's id beside
+  the span. Two items of one name are one to the reports until something
+  better than the name tells them apart.
+- **The hands are kept per swing, the worn list as spans** (`attacks`'
+  `right_gear`/`left_gear`, `hunt_gear`): a swap between two swings of one
+  chunk is seen on the swings; the worn spans are at chunk time.
+- **An evanescent shield's absorb with no attack line before it** (Dicate,
+  five rows): only the "ethereal necrotic film ... shrivels away" line
+  that follows names the attacker; an anomaly, left as it is.
+
+## Effect chips: left for later
+
+- **Named effects are typed, not searched** (`hydra-gui/src/widget/chip.rs`
+  `rows`): the chip's page takes names a comma apart; the search box over
+  every effect Hydra knows, planned for the chip editor, is not built.
+- **A chip's widget is titled "Chip"** (`widget/kind.rs` `name`): the
+  chip's own name is on its page and in its popup, not on the widget.
+- **The page's chips know no missing effects** (`hydra-web/src/wire.rs`
+  `chips_out`): the tracked effects live with the window, so a chip that
+  gathers Missing lists none on the phone.
+- **Marks are symbols** (`hydra_board::chips::Chip::mark`): an icon from
+  the asset packs, as a hotbar button takes one, comes later.
+
 ## Smaller findings not yet taken up
 
+- **`hydra-web`'s socket tests time out now and then**: a different test each
+  run (`a_paired_page_plays_the_character_from_the_hub`,
+  `the_phones_own_are_kept_on_the_computer_and_read_back`), about one run in
+  four, on the committed code too. A 10 s wait ran out while the machine was
+  busy building. Not yet looked into.
+- **A session's handle held after it ends.** Something keeps a clone of a
+  character's `SessionHandle` once its session is over -- the board's seat,
+  a window, the page, or a task such as `.every` or a walk -- and with it
+  the session's player log and the rest the handle holds. The log's writer
+  no longer waits for it (`PlayerLog::close` as the session ends), so Hydra
+  exits at once; what holds the handle, a little memory each ended session,
+  is not yet found.
+
+- **`<crtrStatus>` flags the model keeps but does not read**
+  (`hydra-model/src/state/creature/status.rs`, `CreatureStatus::unknown`):
+  the game's traffic carries `challenging` and `sympathetic`, which land
+  in `unknown`; neither is a status or a classification yet.
 - **Routines that send again on an answer they do not know**
   (`hydra-travel/src/walk/routines`): the rune staircase, the altar
   levers, the signposts, the mirror and the bronze gate each send their
@@ -362,6 +476,11 @@ heading held in it, not over rooms alone. Open with it:
 - **GPU pictures in tests**: picture tests are taken one at a time, since
   several wgpu devices at once crashed the test run (an access violation).
   Why they crash is not known; the lock hides it.
+- **A preset keeps widgets, not their settings** (`hydra-gui/src/layout/preset.rs`):
+  a custom window saved as a preset keeps which widgets it holds and
+  where, and none of what their pages set -- a bar's look, an indicator's
+  icon, a custom indicator's name and rule. A custom indicator placed from
+  a preset has no rule until one is set again on its page.
 - **Pictures** (`hydra-gui/src/pictures.rs`): a picture is decoded on the
   window's thread the first time it is drawn and each time its file
   changes, which a large one makes a pause; and its texture is freed when
@@ -370,8 +489,6 @@ heading held in it, not over rooms alone. Open with it:
 Found by a code review and not yet checked against the code, so each is
 what the review said, to be confirmed first:
 
-- **A calmed creature**: when the feed says a creature is calmed, the model
-  expires it on a 15-second timer of its own rather than when the game says.
 - **Recordings**: a flush in the middle of a stream would write a secret
   split across the flush in the clear (nothing flushes mid-stream today).
 - **Protocol**: closed XML comments make no frame.
@@ -379,12 +496,51 @@ what the review said, to be confirmed first:
   a goodbye.
 - **Tests**: `Table::start`, reconnecting and taking a character off the
   table are not tested.
-- **The cutter's ticket look**: `look #id` at a ticket goes out as a plain
-  send, since a look at an item has no fixed answer to wait for; a missed
-  answer can still lead to a second ticket bought.
 
 ## Built, not yet run live
 
+- **Hydra updating itself** (`hydra-update`, `hydra/src/update.rs`, the
+  hub's update line, the tray's entry, `Table::resume`): tested against a
+  recorded listing, a test key and a running program, but not yet against
+  a signed release, since none is out. To run it: build with
+  `HYDRA_VERSION=0.1.0-beta.1.v2`, release beta.2, and let that build
+  update to it. To see: the look, the fetch and its bar, the swap beside a
+  running `hydra.exe`, `hydra.old.exe` gone on the next start, starting
+  fresh into the new program, and *Restart now* -- whether the hub of the
+  process it starts comes to the front or waits behind other windows, and
+  whether every character, with its team, logs back in.
+- **The Ebon Gate merchants** (`hydra-protocol`'s `egMerchant` arm,
+  `hydra-model/src/state/world/merchants.rs`, `hydra-board/src/merchants.rs`,
+  `hydra-gui/src/widget/merchants.rs`, the web page's `renderMerchants`):
+  the tag is read, the merchants kept and shown by the *Ebon Gate
+  merchants* widget and the page's module of that name (hidden until put
+  in place, in both the wide layout and the phone's drawers), and an opening
+  called to
+  attention: a banner in each character's window and one notification from
+  the computer, each behind its switch on the Window page. Not yet seen in
+  recorded traffic. To see live: that the game sends `<egMerchant>` to
+  Hydra under its banner (`hydra-net`'s `CLIENT_BANNER`), what `room=`
+  holds (a room's name or a number), whether `time=` is the epoch second
+  the merchant opened (the one notification goes by it), and whether a
+  body ever runs past its line, which would make it a `MalformedTag`.
+  The switches reach the characters from the window: Hydra resting with
+  no window open has both on until one opens.
+- **Pictures in the story** (`hydra-protocol`'s `sagaImage`,
+  `hydra-ui/src/picture.rs`, `hydra-gui/src/story_picture.rs`): a picture a
+  Lich script places is drawn between the story's lines, from an https
+  address, a data URI or a file in the Window page's pictures folder.
+  Tested on data URIs and files; an https fetch has no test, since tests
+  reach no network. To see live: a script's https picture coming, a slow
+  host holding up only pictures, and a redirect. The web page draws them
+  too (`hydra-web`'s `story_line`, the page's `lineEl`): an https picture
+  fetched by the phone or browser itself, a data URI as written, and a
+  file of the folder read by Hydra and sent in its line as a data URI, at
+  most 2 MB. A highlight places one too (its `picture`, set in either
+  editor): after the line it found, named by the highlight; in Lich's view
+  that is after the game's line, which Lich's copy may follow. Known
+  limits: a stream's own widget shows no pictures (the
+  story does, unless the stream goes nowhere); a data URI is held to the
+  parser's 256 KB line; the newest 64 pictures are kept per window.
 - **A play window while the hub is hidden** (`hydra-gui/src/app.rs`,
   `App::close_or_hide`): the hub closed with another window open is hidden,
   and the play windows are drawn inside its frame. eframe repaints a hidden
@@ -414,31 +570,119 @@ what the review said, to be confirmed first:
   the sailing runner and the sea legs each still keep a private copy of
   the same loop, to move onto it.
 - **The hub's cards** (`hydra-gui/src/card.rs`): every card drawn from one
-  design, arranged in the cards' editor (the hub's Menu, *Cards*), a
-  *Field* among its widgets: any one value of the game state, by its path
-  through the state's print (`widget/field.rs`). The print has no names of
+  design, arranged in the cards' editor (Settings' *Cards* page, on the
+  Menu), a *Field* among its widgets: any one value of the game state, by
+  its path through the state's print (`widget/field.rs`). The print has no names of
   its own, so a field the model renames shows "not found" until picked
   again. Still to build: a design of a character's own over the shared
   one; and the web page's cards drawn from the design. A widget on a card has
   none of a play window's own -- its options, hotbars, map, travel -- and
   draws as it does with none; a click on one sends only a plain line (a
-  compass's direction), not a link's menu.
+  compass's direction), not a link's menu. A custom indicator is left off
+  the cards' list: its rule is set on a play window's page, which a card
+  has none of.
+- **Per-character zoom** (`Play::zoom`, `Layout::zoom`): a play window's
+  − and + set its own zoom, kept with its layout and brought by a named
+  one; the egui fork draws that window at it
+  (`Context::set_viewport_zoom_factor`) and reads its pointer at it, its
+  size and place staying in Hydra's zoom. The hub and Settings keep
+  Hydra's zoom. Not yet seen on a screen: clicks in two play windows at
+  different zooms, a window moved to a monitor of another scale while
+  zoomed, and a named layout's zoom brought by `.loadlayout`.
+- **Gauge art** (`hydra-gui/src/bar/`): orbs in three layers with the
+  level by area and the shipped glass; strip fills wrapped round rings and
+  laid along bars; tracks drawn by Hydra (tube, tinted, ghost) and strip
+  backgrounds that repeat or span; rail-and-cap kits over rings and bars;
+  vessels whose orb fill shows through their mask, level by the mask's
+  area; emblem panels, a fifth shape, the stat's emblem over a fill rising
+  from the bottom, the words above and in the corner; the Vitals stack
+  widget; and an indicator style for the whole layout, each indicator's
+  icon shown while lit and nothing while off. Each is picked on a bar's page from the packs installed. Not yet
+  seen on a screen with published packs: every kind at several sizes, an
+  upright bar's turned strip and kit, a graduated background spanning a
+  ring, the cost of a vessel's inside made the first time it is drawn, and
+  a published emblem over a panel, and a published indicator style. The
+  Group leader indicator is the model's `leader` status, lit only once a
+  line says who leads (being made leader, the `group` listing's "You are
+  leading"): someone joining your group says only that they joined, so a
+  group begun that way reads unknown, and so off, until then. Still to build: bar art on the web
+  page; Roundtime and Cast time, text timers, given a background, a fill
+  and an overlay as bars have, so their emblems can be shown.
 - **Frames** (`hydra-ui/src/frame.rs`, `hydra-gui/src/frames.rs`): a theme
-  names a recipe (`frame = "name"`), composed from the parts in
-  `data/global/images/frames/` (the player's `parts/`, and each installed
-  pack's); drawn round the play window, the hub's cards and a holder's
-  cells, with per-slot tint, glow and emission; the editor's *Frame* header
-  picks one and lists the studio catalogue's packs (`frames/packs.rs`,
-  installed by `gs_base::packs`). Not yet seen on a screen: the tiling's
-  seams, the turned stickers, the additive bloom, the cost of a pulse on
-  the Mac, the cells set apart by the thickness, the plain frame seeded on
-  start, and a pack fetched. egui's own window stroke still draws outside a
-  framed holder; the header's *Hide it* sets `stroke = 0`. Still to build:
-  per-window frames; a drop shadow and a plain alpha per slot; a sheen
-  sweep; frames on the web page, where an edge and a corner fit CSS
-  border-image but a tee or a cross does not.
+  names a frame kit (`frame = "pack/style"`) installed under
+  `data/global/images/frames/kits/`, drawn at `[shape] frame_thickness`
+  round the play window, the hub's cards and each holder window, flush
+  with its edge, the runs repeated from each side's start and the corners
+  over the ends. A holder window wears it as its border, round its title,
+  egui's edge and rounding dropped. Decoration reaches inward only in a
+  window's top half; below the middle everything is cut to the thickness,
+  the bottom corners to an L. Not yet seen on a screen: a published kit at
+  several thicknesses, the seams between a run's repeats, a kit with
+  overhang over a story, a window narrower than two corners, and a theme
+  title height with a frame. A layout fitted before a frame was worn keeps
+  its windows' sizes, so each holds the frame's thickness less on every
+  side. A custom window's cells are not framed where they meet: a kit has
+  no pieces for that. Still to build: per-window frames; frames
+  on the web page, where four corners and four runs fit CSS
+  `border-image`.
+- **Vellum's keybinds import** (`hydra-gui/src/keys/vellum.rs`, `.keys
+  import`): tested against the keybinds file Vellum ships and made-up
+  players' files, not yet against a player's own `.vellum-fe`. The keys
+  Vellum ships are a list in the reader, so a key Vellum adds to its
+  defaults later comes over as the player's own until the list has it
+  too. To see: a whole folder, its profiles matched to Hydra's characters
+  by name, and keys spelled in ways the reader has not met.
+- **The combat reader's marks** (`hydra-model/src/state/combat/marks.rs`,
+  `hydra-ui/src/combat_line.rs`, the story's `marked`): a flare, a status
+  landing on the character and a killing blow are coloured from what the
+  combat reader found when the prompt closed the chunk, `flare:<name>`,
+  `status_you:<name>` and `creature_death`; checked on a recording, not
+  yet on a screen. A line a highlight hid or rewrote is not found and
+  keeps what it has. In Lich's view the marks come before Lich's copy of
+  the chunk does, and each waits for its line (at most 32 wait); to see
+  live: whether a Lich far behind the game, or one rewriting a combat
+  line, leaves marks waiting that never find theirs. A theme colours a
+  flare or a status by its name over its kind (`[names.flare]`,
+  `[names.status_you]`, the Pins' *Each flare by name*), in the window and
+  on the page; the editor's list is the combat tables' names, so a flare
+  the tables gain is listed with the build that has it.
+- **The log viewer and the stream rules** (`hydra-gui/src/logs/`,
+  `hydra-session/src/stream_rules.rs`, `hydra-gui/src/stream_editor.rs`,
+  the story's `sorted`, `hydra-board/src/stream_rules.rs`): commands logged
+  by sender, the viewer's filters, Find, search by day and class, the
+  lines around a result, today followed live, Go to and copying lines; the
+  rules sorting each line in the session, the log written `main/ambients`,
+  the windows told; the Streams page, *Send lines like this to* in the
+  play window and the log, past days sorted again as read, and a trigger's
+  redirect made a stream rule. Tested, not yet on a screen. To see live:
+  the built-in Combat rule's window through a hunt, and the login lines no
+  longer `combat`; a moved line leaving the story once its stream's window
+  is open; in Lich's view, sorts waiting for Lich's copy (at most 32), as
+  the marks do; a rule made from a right-click catching the next line like
+  it. A line a highlight hid or rewrote is not found by the rules' word and
+  stays where it was. A trigger made a stream rule loses its characters and
+  its condition: the rules are every character's.
+- **The lookout** (`hydra-lookout`, `hydra-session`'s feed and
+  `lookout_seed`, the story's `lookout` copy, `hydra-board/src/lookout.rs`,
+  the Editors window's Lookout page, `.lookout`, `hydra lookout seed`): every
+  line not yet learned copied to the `lookout` stream, the Lookout trigger
+  and its chime added once, the settings page, forget and always from a
+  line's right-click. Seeded from the Prime and Test player logs to
+  2026-10-22; replaying those logs, it would have shown about one main line
+  in a hundred on the busiest days (Oct 19: 5,815 of 633,104). Tested, not
+  yet on a screen. To see live: the stream's window through a hunt and in
+  Lich's view; how noisy the trigger's sound is in the first days; whether
+  a room's description, which the game styles `roomDesc`, is always caught
+  (the seeding takes the line after a room's title instead); new loot and
+  strangers coming and going, which show as new things by design; and a
+  real script check, the line it exists for, which no log here holds.
+- **Triggers of a stream** (`Rule::stream`, `Matcher::respond_streamed`,
+  the story's `put_in_stream`): a trigger naming a stream acts only on the
+  lines as they reach it -- the game's, a stream rule's, the lookout's --
+  and with no words takes every line there. Tested on the lookout's stream
+  only.
 
-- **Hydra in a terminal** (`hydra-tui`, `hydra tui`): built against
+- **Hydra in a terminal** (`hydra-tui`, its own console program): built against
   loopback sockets and drawn screens only. To see live:
   - a terminal attaching to Hydra while it runs, and starting it when it is
     not; two at once; one closed while its characters play on; resizing;
@@ -472,6 +716,85 @@ what the review said, to be confirmed first:
   terminal yet; nor do right-click tracking of effects, moving hotbar
   buttons, or clickable links in the log viewer.
 
+  Vellum's layout format (V1 of the parity plan): a terminal layout is a
+  Vellum `layout.toml`, its windows drawn with their chrome (border sides,
+  style and colour, title and where it sits, background) and fitted to the
+  terminal as Vellum fits them. Still to come: a window's text colour,
+  which the widgets do not yet take; the command line as a window
+  (`command_input` windows are kept, the line stays at the foot); the tab
+  bar of tabbed text, its tabs still named on the top edge; Vellum's window
+  editor in place of arranging, which still adds a tab only to text. A
+  terminal much smaller than a layout's minimum sizes overlaps windows, as
+  Vellum's does.
+
+  Vellum's own widgets (V2): bars, countdowns, hands, the compass,
+  indicators, the dashboard, the injury doll, minivitals, encumbrance and
+  spacers are Vellum's widget files, filled from the character's state
+  (`hydra-tui/src/vellum/feed.rs`). Still to see live: a hand's link click
+  takes its whole window; dashboard icons are the layout's own, which may
+  need a Nerd Font; a countdown's colours and icon when the layout sets
+  none. Vellum's highlights over a list's rows are not taken yet.
+
+  Vellum's text windows (V4): a text or tabbed text window is Vellum's
+  own (`vellum/text.rs`), fed the story's and each stream's new lines with
+  the time each was said; its tab bar, unread tabs, word wrap, timestamps
+  and scrollback are Vellum's. Still to see live: Hydra's scroll keys move
+  it by lines heard, which are fewer screen rows than a wrapped line takes;
+  a find looks through it with Hydra's find line, drawn in place of it while
+  open, not Vellum's search; Vellum's highlights and selection freezing are
+  not yet taken.
+
+  Vellum's lists and panels (V3): targets, players, items, the room, the
+  experience panel, the quick bar (`vellum/lists.rs`), and the missing
+  effects, quests, spells, inventory, a container, the containers tree,
+  the Betrayer and a dialog panel (`vellum/panels.rs`). Still open:
+  - Containers (the windows and the terminal): arranged by the
+    character's choices (`hydra_board::containers`): list or tabs, labels
+    by full name (shared ones too), folded, hidden, moved; a hidden one back
+    when looked in, with show-on-look. Not yet seen live: the tabs, the
+    whole inventory's weight and closed on a header, and the terminal's
+    drawing, whose choices load in the background. A Vellum layout's
+    `containers` tree reads as Hydra's Inventory, its `container` as
+    Containers.
+  - A dialog is laid out by its parts' anchors and offsets
+    (`hydra_ui::dialog_layout`), in the windows and the terminal alike;
+    tried on labels made as UberBar makes them, not yet on UberBar live,
+    nor its bars under `ubbars`. The terminal's dialog panel is not yet
+    clicked. The windows draw a skin or a picture with no command as
+    nothing, so UberBar's doll is an empty space its labels hang beside.
+  - The spells window reads the `Spells` stream; whether the story keeps
+    it, or `known_spells` takes it all, is to be seen live.
+  - `ScrollableContainer` (bars in a scrolled list) has no window yet; it
+    is what an effects list drawn as Vellum's would use.
+  - `CreatureFlags::from_xml_attrs` reads `<crtrStatus>`, and
+    `ManagedInventoryItem::from_attrs` an inventory item's `<i>`, as the
+    model already does; the terminal fills both from the model and calls
+    neither.
+  - A list's scroll keys and a quest's action lines past the window's
+    height are untried.
+
+  Two of each, until the terminal takes the shared one:
+  - Vellum keybinds: the board reads them (`hydra_board::keys::vellum`,
+    the windows' `.keys import`), and the terminal's `.keys vellum` still
+    has a reader of its own.
+  - The targets list: the windows draw it with the board's look
+    (`hydra_board::targets`); the terminal's widget still works it out from
+    `hydra_ui::room`, with none of the look's choices.
+  - The story's drawing: the windows' `widget/lines.rs` and the terminal's
+    `hydra_ui::lines` each decide which lines show.
+
+  Not in a terminal yet: the Vitals stack is drawn as its four bars;
+  Notes, a chip, a custom indicator and the Ebon Gate merchants say they
+  are shown in the windows; an indicator the game has not reported is
+  shown as not known, where the windows draw it off; a picture a script
+  places takes no line; the history keeps what is typed whatever the
+  General page's history rows say; a card's size from `cards.json` is held
+  to the editor's bounds by the windows alone. Rows built by a picker or a
+  builder (an icon, its look, a condition, a game value) say they are set
+  in the windows. A macro bound to a key runs on the session, as the
+  windows run it, so a window command in it (`.savelayout`) is sent to the
+  game.
+
 ## The swims of Sailor's Grief
 
 `.go2` swims between Talon Isle, the wrecks, the Seat of Storms and the
@@ -497,3 +820,25 @@ docks first. Stamina spent in the water is only waited for, never restored.
 An item that teleports between the places is not used.
 
 - **Emoji are drawn in one colour.** A `:shortcode:` in game text and in a hand's label becomes its emoji (`hydra-ui`'s `emoji`), drawn by egui's own emoji fonts, which are monochrome. Colour emoji would need the glyphs drawn as images; custom emoji from a folder would come with that.
+
+- `hydra-gui` `app/keyed.rs` `Later` and `send_due`: the window's own queue for a key
+  macro's commands after a wait. Since 2026-10-17 a key's chain runs on the session
+  (`SessionHandle::run_steps`), which sleeps its waits itself; the queue is kept, never
+  filled.
+- `hydra-travel` `Key::on_word`: a travel switch whose on-word the map asks for is not `true`
+  (`yes`). Annoy Ylandra was the one such switch and was taken off the page on 2026-10-15;
+  the builder stays for the next.
+
+- **Login rewards and the store** (`hydra-rewards`, `hydra_net::store`): recorded, reported by
+  `.rewards`, listed in the Reports window, set on the Rewards page of Settings (the login reward and the store are separate switches), and
+  claimed on a schedule (`hydra-table` `reward_claim`, `store_claim`). None of it is run
+  live, and no test reaches the game or the store, so the login in `reward_claim::claim_one`
+  and the visit in `hydra_net::store::visit` are the parts only a live run proves. The
+  store's pages are read by the marks they carry (`#login`, `.RewardMessage`, `.balance`),
+  checked against a signed-in page saved on 2026-10-20; the countdown it shows (`Next
+  Subscription Bonus in 3d, 20h`) is read by `page::next_in`. Not yet seen: the page
+  when the bonus is claimable (the claim form is taken to carry `/Store/ClaimReward`),
+  the answer to the claim post, and a page for an account with no subscription. Save
+  each and add it to the page
+  tests. The recorder joins its session just after it is made; the login lines come well
+  after the connection opens, so none should be missed, but a first live login is the check.

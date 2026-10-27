@@ -30,9 +30,22 @@ targets:
     platform: iOS
     sources:
       - path: app/Sources
+      # Push to phone's key and sealing, shared with the notification
+      # extension.
+      - path: shared
       - path: app/Assets.xcassets
       - path: app/PrivacyInfo.xcprivacy
         buildPhase: resources
+    # Push to phone: Apple's push service, and the Keychain group the app
+    # and its notification extension share the phone's sealing key in.
+    # Xcode signs a build run from it for Apple's sandbox ("development"),
+    # and an archive for TestFlight or the App Store for production.
+    entitlements:
+      path: app/HydraFE.entitlements
+      properties:
+        aps-environment: development
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)dev.hydrafe.shared"
     info:
       path: app/Info.plist
       properties:
@@ -94,7 +107,42 @@ targets:
         MARKETING_VERSION: "0.1.0"
         DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
     dependencies:
+      # Opens each push to phone before its banner shows.
+      - target: HydraNotify
       # The game's TLS, the Keychain and the random numbers Hydra asks for.
       - sdk: Security.framework
       - sdk: CoreFoundation.framework
       - sdk: SystemConfiguration.framework
+
+  # Push to phone's notification extension: Apple delivers "Hydra: A
+  # trigger fired." with the alert sealed beside it; this opens it with the
+  # phone's key, from the Keychain group it shares with the app, and shows
+  # the character's name and the trigger's words.
+  HydraNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: notify
+      - path: shared
+    entitlements:
+      path: notify/HydraNotify.entitlements
+      properties:
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)dev.hydrafe.shared"
+    info:
+      path: notify/Info.plist
+      properties:
+        CFBundleDisplayName: Hydra
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).NotificationService"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.hydrafe.notify
+        PRODUCT_NAME: HydraNotify
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # As the app's: an extension must match the app it ships in.
+        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.1.0"
