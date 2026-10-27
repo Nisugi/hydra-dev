@@ -737,8 +737,12 @@ what the review said, to be confirmed first:
   same way), `.resize`, `.rename <window> <title>`, `.border <window>
   <style> [colour]`, `.layouts`. Not yet seen live. Still to come: a
   window drawn without borders can be sized only by arranging; `.resize
-  <name>` taking a saved layout's places; putting back a deleted window;
-  Vellum's window editor (`.editwindow`).
+  <name>` taking a saved layout's places; putting back a deleted window.
+  `.editwindow [window]` (`.editwin`, or `e` while arranging) edits a
+  window as a form of its layout file's own keys: place, least and most
+  sizes, frame, title, colours, shown, locked, and its widget's single
+  values. Not yet on it: what the file holds as lists of tables (tabs, a
+  dashboard's indicators, a custom window's cells).
 
   The command line is drawn in the layout's `command_input` window, with
   its prompt icon and colours and Hydra's own `completion_color` for the

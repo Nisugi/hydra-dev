@@ -113,6 +113,9 @@ pub struct SeatScreen {
     /// The catalog asked for by a command, to add a window (`false`) or a
     /// tab (`true`): opened by the app, then let go.
     pub wants_catalog: Option<bool>,
+    /// The window a command or a key asked to edit: opened by the app,
+    /// then let go.
+    pub wants_editor: Option<crate::layout::vellum_schema::WindowDef>,
     /// Where each window's tab is scrolled, by window and tab.
     scrolls: HashMap<(usize, usize), Scroll>,
     /// The lines each window's tab had heard when last shown.
@@ -159,6 +162,7 @@ impl SeatScreen {
             arranging: false,
             drag: None,
             wants_catalog: None,
+            wants_editor: None,
             scrolls: HashMap::new(),
             seen: HashMap::new(),
             placed: Vec::new(),
@@ -521,6 +525,19 @@ impl SeatScreen {
                 let name = base.name.clone();
                 format!("{name} is {}.", if hidden { "shown" } else { "hidden" })
             }
+            "editwindow" | "editwin" => {
+                let at = if rest.is_empty() {
+                    Some(focus)
+                } else {
+                    window_named(layout, rest)
+                };
+                let Some(window) = at.and_then(|at| layout.windows.get(at)) else {
+                    return Some(format!("editwindow <window>: no window is named {rest:?}."));
+                };
+                let name = window.def.name().to_owned();
+                self.wants_editor = Some(window.def.clone());
+                return Some(format!("Editing {name}."));
+            }
             "resize" => {
                 layout.fit(area);
                 format!(
@@ -538,6 +555,29 @@ impl SeatScreen {
         );
         self.keep_layout(seat, data);
         Some(said)
+    }
+
+    /// The window of the layout named `was` made `def`, its tab shown
+    /// kept, and the layout kept.
+    pub fn replace_window(
+        &mut self,
+        was: &str,
+        def: crate::layout::vellum_schema::WindowDef,
+        seat: &Seat,
+        data: &Path,
+    ) {
+        let area = self.area;
+        let layout = self.layout(seat, data, area);
+        if let Some(window) = layout
+            .windows
+            .iter_mut()
+            .find(|window| window.def.name() == was)
+        {
+            let showing = window.showing;
+            *window = Window::of(def);
+            window.showing = showing.min(window.tabs.len().saturating_sub(1));
+        }
+        self.keep_layout(seat, data);
     }
 
     /// `layout import <file>`, `layout fit`, `layout default`: what was
@@ -871,6 +911,13 @@ impl SeatScreen {
                 catalog: Some(true),
                 ..Asked::default()
             },
+            arrange::Asked::Edit => {
+                self.wants_editor = self
+                    .layout_now()
+                    .and_then(|layout| layout.windows.get(self.focus))
+                    .map(|window| window.def.clone());
+                Asked::default()
+            }
             arrange::Asked::Nothing => Asked::default(),
         }
     }
@@ -1886,7 +1933,7 @@ impl LineLook {
 
 /// The foot while arranging: what the keys do.
 fn arranging_help(buf: &mut Buffer, area: Rect, colors: &Colors) {
-    let help = " Arranging: arrows move · Shift+arrows size · Tab next · a add · t tab ·                 x drop tab · d delete · b frame · f fit · r afresh · Enter done ";
+    let help = " Arranging: arrows move · Shift+arrows size · Tab next · a add · t tab · x drop tab · d delete · e edit · b frame · f fit · r afresh · Enter done ";
     let style = colors.text(Token::Canvas).bg(colors.color(Token::Accent));
     buf.set_style(area, style);
     buf.set_stringn(area.x, area.y, help, usize::from(area.width), style);

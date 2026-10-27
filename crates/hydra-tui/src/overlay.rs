@@ -38,6 +38,16 @@ pub enum Next {
     CloseTelling(String),
     /// Copy this to the terminal's clipboard.
     Copy(String),
+    /// It stays, and a window of seat `seat`'s layout, named `was`, is
+    /// this now: the layout kept.
+    Window {
+        /// The seat whose layout holds it.
+        seat: u32,
+        /// Its name before.
+        was: String,
+        /// The window now.
+        def: Box<crate::layout::vellum_schema::WindowDef>,
+    },
 }
 
 /// What shows over the screen while it is open.

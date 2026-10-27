@@ -1,12 +1,14 @@
 //! The editors over a terminal's screen, each an overlay of its own (the
 //! main menu opens them): the settings, the highlights, the hotbars, the
-//! theme and the keys.
+//! theme and the keys; and one window of a character's layout
+//! (`.editwindow`).
 
 pub mod highlights;
 pub mod hotbars;
 pub mod keys;
 pub mod settings;
 pub mod theme;
+pub mod window;
 
 use crate::Context;
 use crate::overlay::Next;

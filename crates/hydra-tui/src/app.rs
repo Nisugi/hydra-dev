@@ -265,6 +265,13 @@ impl App {
                 self.told = Some((Instant::now(), said));
             }
             Next::Copy(text) => self.out.push(Down::Copy(text)),
+            Next::Window { seat, was, def } => {
+                let data = self.context.data.clone();
+                if let Some(found) = self.seat(seat) {
+                    self.seat_screen(seat)
+                        .replace_window(&was, *def, &found, &data);
+                }
+            }
         }
     }
 
@@ -425,6 +432,11 @@ impl App {
     /// The catalog opened when a key asked for it (`asked`) or a command
     /// did: to add a window, or a tab (`true`).
     fn catalog_asked(&mut self, id: u32, seat: &Seat, asked: Option<bool>) {
+        if let Some(def) = self.seat_screen(id).wants_editor.take()
+            && let Some(editor) = crate::editors::window::WindowEditor::new(id, &def)
+        {
+            self.overlays.push((Box::new(editor), Rect::default()));
+        }
         if let Some(tab) = asked.or_else(|| self.seat_screen(id).wants_catalog.take()) {
             let entries = crate::arrange::catalog(&SeatScreen::streams(seat));
             let title = if tab { "Add a tab" } else { "Add a window" };

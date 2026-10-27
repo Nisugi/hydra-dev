@@ -10,7 +10,7 @@
 //!   before;
 //! - `a` adds a window, `t` a tab to this one, chosen from the catalog;
 //!   `x` takes away the tab shown, `d` or Delete the window;
-//! - `b` changes its frame; `f` fits the whole layout to this terminal, `r`
+//! - `e` edits its settings (`.editwindow`); `b` changes its frame; `f` fits the whole layout to this terminal, `r`
 //!   lays it out afresh;
 //! - Enter, Escape or F2 is done, and the layout is kept.
 //!
@@ -38,6 +38,8 @@ pub enum Asked {
     AddWindow,
     /// Show the catalog, to add a tab to the window with the focus.
     AddTab,
+    /// Edit the window with the focus.
+    Edit,
 }
 
 /// The edges of a window a drag sizes; none when it moves the window.
@@ -171,6 +173,7 @@ pub fn key(layout: &mut Layout, focus: &mut usize, key: &Key, area: (u16, u16)) 
             };
         }
         (_, Some('a')) => return Asked::AddWindow,
+        (_, Some('e')) if *focus < count => return Asked::Edit,
         (_, Some('t')) if *focus < count => return Asked::AddTab,
         (_, Some('x')) => {
             if let Some(window) = layout.windows.get_mut(*focus) {
