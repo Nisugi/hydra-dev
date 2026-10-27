@@ -218,7 +218,7 @@ pub fn room(
     (base, data): (&WindowBase, &RoomWidgetData),
     buf: &mut Buffer,
     area: Rect,
-    seen: &Seen<'_>,
+    (seen, hits): (&Seen<'_>, &mut Hits),
 ) {
     let mut widget = room_window::RoomWindow::new(String::new());
     widget.set_border_config(false, None, None);
@@ -268,6 +268,33 @@ pub fn room(
     }
     widget.update_inner_size(area.width, area.height);
     widget.render(area, buf);
+    if seen.own {
+        room_links(&widget, area, (seen, hits));
+    }
+}
+
+/// The links of the room window's lines as drawn, each found by a click.
+fn room_links(widget: &room_window::RoomWindow, area: Rect, (seen, hits): (&Seen<'_>, &mut Hits)) {
+    let lines = widget.get_wrapped_lines();
+    let shown = lines.iter().skip(widget.get_start_line());
+    for (y, line) in (area.y..area.bottom()).zip(shown) {
+        let mut x = area.x;
+        for segment in line {
+            let width = u16::try_from(unicode_width::UnicodeWidthStr::width(segment.text.as_str()))
+                .unwrap_or(u16::MAX);
+            let fits = width.min(area.right().saturating_sub(x));
+            if let Some(link) = segment.link_data.as_ref().filter(|_| fits > 0) {
+                hits.add(
+                    Rect::new(x, y, fits, 1),
+                    Target::Link {
+                        seat: seen.seat,
+                        link: super::text::run_link(link),
+                    },
+                );
+            }
+            x = x.saturating_add(width);
+        }
+    }
 }
 
 /// An experience window drawn: the level, the mind and the experience.

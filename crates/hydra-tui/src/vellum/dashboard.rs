@@ -148,8 +148,8 @@ impl Dashboard {
 
     /// It drawn into `area`.
     pub fn render(&self, area: Rect, buf: &mut Buffer) {
-        // Clear area first
-        ratatui::widgets::Clear.render(area, buf);
+        // Only what it draws is painted: a window it lies over shows
+        // through where it has no indicator.
 
         // Fill background if not transparent (covers borders + content)
         if !self.transparent_background

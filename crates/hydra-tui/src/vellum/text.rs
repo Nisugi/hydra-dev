@@ -131,18 +131,12 @@ impl Texts {
                 view.render_with_focus(area, buf, drawn, &theme);
                 let bar = view.tab_bar_rect(area);
                 tab_hits(view, (at, bar), hits);
-                view.get_visible_lines_info(usize::from(area.height.saturating_sub(1)))
-                    .1
+                let lines = view.lines_rect(area);
+                view.get_visible_lines_info(usize::from(lines.height)).1
             }
         };
         let text_area = match &feed.view {
-            View::Tabs(view) if view.tab_bar_at_top() => Rect::new(
-                area.x,
-                area.y + 1,
-                area.width,
-                area.height.saturating_sub(1),
-            ),
-            View::Tabs(_) => Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1)),
+            View::Tabs(view) => view.lines_rect(area),
             View::One(_) => area,
         };
         link_hits(&content, text_area, seen, hits);
@@ -211,10 +205,10 @@ fn configure(feed: &mut Feed, window: &Window, seen: &Seen<'_>) {
             view.set_tab_colors(
                 data.tab_active_color
                     .clone()
-                    .or_else(|| Some(hex(seen.colors.color(Token::TabShown)))),
+                    .or_else(|| Some(hex(seen.colors.color(Token::Accent)))),
                 data.tab_inactive_color
                     .clone()
-                    .or_else(|| Some(hex(seen.colors.color(Token::Tab)))),
+                    .or_else(|| Some(hex(seen.colors.color(Token::Muted)))),
                 data.tab_unread_color
                     .clone()
                     .or_else(|| Some(hex(seen.colors.color(Token::Warning)))),

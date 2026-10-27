@@ -1108,7 +1108,7 @@ impl SeatScreen {
             self.finding = None;
         }
         let mut find_cursor = None;
-        for (at, (window, rect)) in layout.windows.iter().zip(&placed).enumerate() {
+        for (at, (window, rect)) in layout.drawn().into_iter().zip(&placed).enumerate() {
             if !window.drawn() {
                 continue;
             }
@@ -1285,7 +1285,15 @@ impl SeatScreen {
         (seen, hits): (&Seen<'_>, &mut Hits),
     ) -> Rect {
         let colors = seen.colors;
-        let focused = at == self.focus;
+        // Only the windows keys go to show it: lit on any other, a window
+        // drawn without some of its edges to join its neighbours would light
+        // in part.
+        let focused = at == self.focus
+            && matches!(
+                window.def,
+                crate::layout::vellum_schema::WindowDef::Text { .. }
+                    | crate::layout::vellum_schema::WindowDef::TabbedText { .. }
+            );
         let base = window.base();
         // A room window is titled by the room it shows.
         let room = matches!(

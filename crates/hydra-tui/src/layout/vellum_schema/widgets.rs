@@ -2274,3 +2274,14 @@ pub struct HydraWidgetData {
     /// The widget.
     pub widget: hydra_ui::widget::Widget,
 }
+
+/// Hydra's own: one window holding several, each in a cell placed from the
+/// window's inside top left, so pieces that belong together share one frame
+/// and never lie over one another.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CustomWidgetData {
+    /// Its cells: each a window of any kind, its `row` and `col` counted
+    /// from the inside's top left.
+    #[serde(default)]
+    pub cells: Vec<super::WindowDef>,
+}

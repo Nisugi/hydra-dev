@@ -74,7 +74,7 @@ pub fn draw(
             true
         }
         WindowDef::Room { base, data } => {
-            super::lists::room((base, data), buf, area, seen);
+            super::lists::room((base, data), buf, area, (seen, hits));
             true
         }
         WindowDef::GS4Experience { base, data } => {

@@ -240,13 +240,32 @@ visible = true
 icon = "S:"
 
 [[windows]]
-widget_type = "injury_doll"
-name = "injuries"
+widget_type = "custom"
+name = "status"
 row = 54
 col = 0
 rows = 8
-cols = 10
+cols = 22
 show_border = true
+border_style = "single"
+border_color = "-"
+show_title = false
+title = "Status"
+title_position = "top-left"
+background_color = "-"
+text_color = "-"
+transparent_background = false
+locked = false
+visible = true
+
+[[windows.cells]]
+widget_type = "injury_doll"
+name = "injuries"
+row = 0
+col = 0
+rows = 6
+cols = 9
+show_border = false
 border_style = "single"
 border_sides = [
     "top",
@@ -272,43 +291,14 @@ scar1_color = "#999999"
 scar2_color = "#777777"
 scar3_color = "#555555"
 
-[[windows]]
-widget_type = "compass"
-name = "compass"
-row = 57
-col = 12
-rows = 5
-cols = 10
-show_border = true
-border_style = "single"
-border_sides = [
-    "bottom",
-    "right",
-]
-border_color = "-"
-show_title = false
-title = "Compass"
-title_position = "top-left"
-background_color = "-"
-text_color = "-"
-transparent_background = false
-locked = false
-min_rows = 2
-max_rows = 5
-min_cols = 6
-visible = true
-content_align = "bottom-center"
-active_color = "#00FF00"
-inactive_color = "#333333"
-
-[[windows]]
+[[windows.cells]]
 widget_type = "dashboard"
 name = "dashboard"
-row = 54
-col = 10
-rows = 8
-cols = 10
-show_border = true
+row = 0
+col = 9
+rows = 6
+cols = 2
+show_border = false
 border_style = "single"
 border_sides = [
     "top",
@@ -330,7 +320,7 @@ dashboard_layout = "vertical"
 dashboard_spacing = 0
 dashboard_hide_inactive = false
 
-[[windows.dashboard_indicators]]
+[[windows.cells.dashboard_indicators]]
 id = "BLEEDING"
 icon = ""
 colors = [
@@ -338,7 +328,7 @@ colors = [
     "#ff0000",
 ]
 
-[[windows.dashboard_indicators]]
+[[windows.cells.dashboard_indicators]]
 id = "DISEASED"
 icon = ""
 colors = [
@@ -346,7 +336,7 @@ colors = [
     "#8b4513",
 ]
 
-[[windows.dashboard_indicators]]
+[[windows.cells.dashboard_indicators]]
 id = "POISONED"
 icon = ""
 colors = [
@@ -354,7 +344,7 @@ colors = [
     "#00ff00",
 ]
 
-[[windows.dashboard_indicators]]
+[[windows.cells.dashboard_indicators]]
 id = "STUNNED"
 icon = "󱐌"
 colors = [
@@ -362,7 +352,7 @@ colors = [
     "#ffff00",
 ]
 
-[[windows.dashboard_indicators]]
+[[windows.cells.dashboard_indicators]]
 id = "WEBBED"
 icon = "󰯊"
 colors = [
@@ -370,14 +360,14 @@ colors = [
     "#cccccc",
 ]
 
-[[windows]]
+[[windows.cells]]
 widget_type = "countdown"
 name = "roundtime"
-row = 54
-col = 12
-rows = 2
-cols = 10
-show_border = true
+row = 0
+col = 11
+rows = 1
+cols = 9
+show_border = false
 border_style = "single"
 border_sides = [
     "top",
@@ -391,21 +381,19 @@ background_color = "-"
 text_color = "#FF0000"
 transparent_background = false
 locked = false
-min_rows = 2
-max_rows = 2
 visible = true
 id = "roundtime"
 icon = ""
 color = "#FF0000"
 
-[[windows]]
+[[windows.cells]]
 widget_type = "countdown"
 name = "casttime"
-row = 56
-col = 12
+row = 1
+col = 11
 rows = 1
-cols = 10
-show_border = true
+cols = 9
+show_border = false
 border_style = "single"
 border_sides = ["right"]
 border_color = "-"
@@ -420,6 +408,35 @@ visible = true
 id = "casttime"
 icon = ""
 color = "#00BFFF"
+
+[[windows.cells]]
+widget_type = "compass"
+name = "compass"
+row = 3
+col = 11
+rows = 3
+cols = 9
+show_border = false
+border_style = "single"
+border_sides = [
+    "bottom",
+    "right",
+]
+border_color = "-"
+show_title = false
+title = "Compass"
+title_position = "top-left"
+background_color = "-"
+text_color = "-"
+transparent_background = false
+locked = false
+min_rows = 2
+max_rows = 5
+min_cols = 6
+visible = true
+content_align = "bottom-center"
+active_color = "#00FF00"
+inactive_color = "#333333"
 
 [[windows]]
 widget_type = "progress"

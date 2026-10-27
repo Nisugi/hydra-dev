@@ -727,6 +727,17 @@ what the review said, to be confirmed first:
   terminal much smaller than a layout's minimum sizes overlaps windows, as
   Vellum's does.
 
+  A custom window (`widget_type = "custom"`, Hydra's own): one frame
+  holding several windows as `[[windows.cells]]`, each placed from the
+  inside's top left and cut to it, drawn after every window of the layout's
+  own. Fitted as one window, never smaller than its cells reach; it grows
+  only where a cell on its right or bottom edge grows with it (not a
+  compass, the doll, a bar or a countdown), and that cell takes the room.
+  The default layout's doll, dashboard, countdowns and compass are one.
+  Still to come: a cell taking keys (focus, scroll by keys, find,
+  arranging reach only the layout's own windows); a design read from the
+  windows' custom window, its pixels scaled to cells; and an editor for it.
+
   Vellum's own widgets (V2): bars, countdowns, hands, the compass,
   indicators, the dashboard, the injury doll, minivitals, encumbrance and
   spacers are Vellum's widget files, filled from the character's state

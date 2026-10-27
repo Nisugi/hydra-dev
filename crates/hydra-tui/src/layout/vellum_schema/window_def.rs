@@ -7,14 +7,14 @@
 use super::{
     ActiveEffectsWidgetData, BestiaryViewWidgetData, BetrayerWidgetData, CommandInputWidgetData,
     CompassWidgetData, ContainerWidgetData, ContainersWidgetData, CountdownWidgetData,
-    CreatureFieldWidgetData, DashboardWidgetData, Deserialize, DialogPanelWidgetData,
-    EncumbranceWidgetData, ExperienceWidgetData, GS4ExperienceWidgetData, HandWidgetData,
-    HotkeybarWidgetData, HydraWidgetData, IndicatorWidgetData, InjuryDollWidgetData,
-    InventoryWidgetData, ItemsWidgetData, MapWidgetData, MiniVitalsWidgetData,
-    MissingSpellsWidgetData, MultiAccountWidgetData, PerceptionWidgetData, PerformanceWidgetData,
-    PlayersWidgetData, ProgressWidgetData, QuickbarWidgetData, RoomWidgetData, Serialize,
-    SortDirection, SpacerWidgetData, SpellsWidgetData, TabbedTextWidgetData, TargetsWidgetData,
-    TextWidgetData, WebUiWidgetData, WindowBase,
+    CreatureFieldWidgetData, CustomWidgetData, DashboardWidgetData, Deserialize,
+    DialogPanelWidgetData, EncumbranceWidgetData, ExperienceWidgetData, GS4ExperienceWidgetData,
+    HandWidgetData, HotkeybarWidgetData, HydraWidgetData, IndicatorWidgetData,
+    InjuryDollWidgetData, InventoryWidgetData, ItemsWidgetData, MapWidgetData,
+    MiniVitalsWidgetData, MissingSpellsWidgetData, MultiAccountWidgetData, PerceptionWidgetData,
+    PerformanceWidgetData, PlayersWidgetData, ProgressWidgetData, QuickbarWidgetData,
+    RoomWidgetData, Serialize, SortDirection, SpacerWidgetData, SpellsWidgetData,
+    TabbedTextWidgetData, TargetsWidgetData, TextWidgetData, WebUiWidgetData, WindowBase,
 };
 
 /// The lines a blank text window keeps: what a text window read from a file
@@ -451,6 +451,16 @@ pub enum WindowDef {
         #[serde(flatten)]
         data: HydraWidgetData,
     },
+    /// Hydra's own: several windows in one, each in a cell of it.
+    #[serde(rename = "custom")]
+    Custom {
+        /// Its place and chrome.
+        #[serde(flatten)]
+        base: WindowBase,
+        /// Its cells.
+        #[serde(flatten)]
+        data: CustomWidgetData,
+    },
 }
 
 impl WindowDef {
@@ -758,6 +768,10 @@ impl WindowDef {
                 base,
                 data: DialogPanelWidgetData::default(),
             },
+            "custom" => WindowDef::Custom {
+                base,
+                data: CustomWidgetData::default(),
+            },
             _ => return None,
         };
         Some(def)
@@ -812,6 +826,7 @@ impl WindowDef {
             WindowDef::Betrayer { .. } => "betrayer",
             WindowDef::WebUi { .. } => "webui",
             WindowDef::Hydra { .. } => "hydra",
+            WindowDef::Custom { .. } => "custom",
         }
     }
 
@@ -857,7 +872,8 @@ impl WindowDef {
             | WindowDef::MiniVitals { base, .. }
             | WindowDef::Betrayer { base, .. }
             | WindowDef::WebUi { base, .. }
-            | WindowDef::Hydra { base, .. } => base,
+            | WindowDef::Hydra { base, .. }
+            | WindowDef::Custom { base, .. } => base,
         }
     }
 
@@ -902,7 +918,8 @@ impl WindowDef {
             | WindowDef::MiniVitals { base, .. }
             | WindowDef::Betrayer { base, .. }
             | WindowDef::WebUi { base, .. }
-            | WindowDef::Hydra { base, .. } => base,
+            | WindowDef::Hydra { base, .. }
+            | WindowDef::Custom { base, .. } => base,
         }
     }
 }

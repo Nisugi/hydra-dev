@@ -688,17 +688,10 @@ impl TabbedTextWindow {
         }
     }
 
-    fn parse_color(hex: &str) -> Color {
-        let hex = hex.trim_start_matches('#');
-        if hex.len() != 6 {
-            return Color::White;
-        }
-
-        let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(255);
-        let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(255);
-        let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(255);
-
-        Color::Rgb(r, g, b)
+    /// A colour as a setting writes it, `#rrggbb` or a colour's name; none
+    /// for `-`, which means unset, or one that does not read.
+    fn parse_color(written: &str) -> Option<Color> {
+        crate::vellum::support::parse_color_to_ratatui(written)
     }
 
     /// The colour behind it: its own, else the theme's; none when what is
@@ -707,18 +700,22 @@ impl TabbedTextWindow {
         if self.transparent_background {
             return None;
         }
-        Some(self.background_color.as_deref().map_or_else(
-            || crate::vellum::support::to_ratatui_color(theme.window_background),
-            Self::parse_color,
-        ))
+        Some(
+            self.background_color
+                .as_deref()
+                .and_then(Self::parse_color)
+                .unwrap_or_else(|| {
+                    crate::vellum::support::to_ratatui_color(theme.window_background)
+                }),
+        )
     }
 
     /// Its border's look: its own colour, or, while it has the keyboard,
     /// `focused_border` in bold; over its background.
     fn border_look(&self, drawn: Drawn<'_>, background: Option<Color>) -> Style {
         let mut style = Style::default();
-        if let Some(color) = self.border_color.as_deref() {
-            style = style.fg(Self::parse_color(color));
+        if let Some(color) = self.border_color.as_deref().and_then(Self::parse_color) {
+            style = style.fg(color);
         }
         if drawn.focused {
             style = style
@@ -731,6 +728,13 @@ impl TabbedTextWindow {
             style = style.bg(background);
         }
         style
+    }
+
+    /// Where the shown tab's lines are drawn in `area`, a window with no
+    /// border of its own: below or above the tab bar and its line.
+    #[must_use]
+    pub fn lines_rect(&self, area: Rect) -> Rect {
+        self.split(area).1
     }
 
     /// The inside split into the tab bar, the shown tab's lines, and the
@@ -791,8 +795,13 @@ impl TabbedTextWindow {
         let color = self
             .border_color
             .as_deref()
-            .or(self.tab_inactive_color.as_deref())
-            .map_or(Color::DarkGray, Self::parse_color);
+            .and_then(Self::parse_color)
+            .or_else(|| {
+                self.tab_inactive_color
+                    .as_deref()
+                    .and_then(Self::parse_color)
+            })
+            .unwrap_or(Color::DarkGray);
         let style = Style::default().fg(color);
         let right = line.right().min(buf.area().width);
         for x in line.x..right {
@@ -864,16 +873,19 @@ impl TabbedTextWindow {
     fn render_tab_bar(&self, area: Rect, buf: &mut Buffer) {
         let active_color = self
             .tab_active_color
-            .as_ref()
-            .map_or(Color::Yellow, |c| Self::parse_color(c));
+            .as_deref()
+            .and_then(Self::parse_color)
+            .unwrap_or(Color::Yellow);
         let inactive_color = self
             .tab_inactive_color
-            .as_ref()
-            .map_or(Color::DarkGray, |c| Self::parse_color(c));
+            .as_deref()
+            .and_then(Self::parse_color)
+            .unwrap_or(Color::DarkGray);
         let unread_color = self
             .tab_unread_color
-            .as_ref()
-            .map_or(Color::White, |c| Self::parse_color(c));
+            .as_deref()
+            .and_then(Self::parse_color)
+            .unwrap_or(Color::White);
 
         let mut x = area.x;
         let divider = " | ";

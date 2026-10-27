@@ -98,16 +98,23 @@ pub struct Window {
     pub tabs: Vec<Widget>,
     /// The tab shown.
     pub showing: usize,
+    /// A custom window's cells, each a window placed inside it.
+    pub cells: Vec<Window>,
 }
 
 impl Window {
     /// The window `def` defines.
     #[must_use]
     pub fn of(def: WindowDef) -> Self {
+        let cells = match &def {
+            WindowDef::Custom { data, .. } => data.cells.iter().cloned().map(Self::of).collect(),
+            _ => Vec::new(),
+        };
         Self {
             tabs: widgets_of(&def),
             def,
             showing: 0,
+            cells,
         }
     }
 
@@ -141,9 +148,24 @@ impl Window {
 
     /// Whether it is drawn: neither hidden nor a window with nothing a
     /// terminal draws (a spacer, the command line, which is at the foot).
+    /// A custom window is drawn for its frame, its cells after it.
     #[must_use]
     pub fn drawn(&self) -> bool {
-        self.base().visibility != WindowVisibility::Hidden && !self.tabs.is_empty()
+        self.base().visibility != WindowVisibility::Hidden
+            && (!self.tabs.is_empty() || matches!(self.def, WindowDef::Custom { .. }))
+    }
+
+    /// Where its widgets go when it is at `rect`: inside its frame.
+    #[must_use]
+    pub fn inside(&self, rect: Rect) -> Rect {
+        let base = self.base();
+        if base.show_border {
+            ratatui::widgets::Block::default()
+                .borders(crate::chrome::borders(&base.border_sides))
+                .inner(rect)
+        } else {
+            rect
+        }
     }
 
     /// Whether its widgets are drawn side by side, each its share: a
@@ -611,11 +633,45 @@ struct File<'a> {
 }
 
 impl Layout {
-    /// Each window's place in an area `cols` by `rows`, in order: fitted
-    /// from what it was arranged for as Vellum fits it, the difference
-    /// shared out (`resize.rs`), and none outside the area.
+    /// Every window drawn, in order: the layout's own, then each custom
+    /// window's cells. A window's number in [`Self::placed`] is its place
+    /// here; a cell's is past the layout's own.
     #[must_use]
-    pub fn placed(&self, (cols, rows): (u16, u16)) -> Vec<Rect> {
+    pub fn drawn(&self) -> Vec<&Window> {
+        self.windows
+            .iter()
+            .chain(self.windows.iter().flat_map(|window| &window.cells))
+            .collect()
+    }
+
+    /// Each window's place in an area `cols` by `rows`, as [`Self::drawn`]
+    /// orders them: the layout's own fitted ([`Self::fitted`]), then each
+    /// custom window's cells where they sit inside it, cut to it.
+    #[must_use]
+    pub fn placed(&self, size: (u16, u16)) -> Vec<Rect> {
+        let mut placed = self.fitted(size);
+        let cells: Vec<Rect> = self
+            .windows
+            .iter()
+            .zip(&placed)
+            .flat_map(|(window, rect)| {
+                let inside = window.inside(*rect);
+                let arranged = window.inside(window.rect());
+                window
+                    .cells
+                    .iter()
+                    .map(move |cell| cell_placed(cell, arranged, inside))
+            })
+            .collect();
+        placed.extend(cells);
+        placed
+    }
+
+    /// Each of the layout's own windows' place in an area `cols` by `rows`,
+    /// in order: fitted from what it was arranged for as Vellum fits it,
+    /// the difference shared out (`resize.rs`), and none outside the area.
+    #[must_use]
+    pub fn fitted(&self, (cols, rows): (u16, u16)) -> Vec<Rect> {
         let mut defs: Vec<WindowDef> = self
             .windows
             .iter()
@@ -640,7 +696,7 @@ impl Layout {
     /// The layout fitted to an area `cols` by `rows`: every window placed
     /// as it is drawn there, and that size taken as what it is arranged for.
     pub fn fit(&mut self, (cols, rows): (u16, u16)) {
-        let placed = self.placed((cols, rows));
+        let placed = self.fitted((cols, rows));
         for (window, rect) in self.windows.iter_mut().zip(placed) {
             window.place(rect);
         }
@@ -745,6 +801,29 @@ impl Layout {
         }
         toml::to_string(&value).unwrap_or_default()
     }
+}
+
+/// Where `cell` of a custom window goes, the window's inside `arranged` as
+/// the layout has it and `inside` as drawn: from the inside's top left, a
+/// cell that reaches the inside's right or bottom edge and grows
+/// (`resize::stretches`) kept to it, and none outside it.
+fn cell_placed(cell: &Window, arranged: Rect, inside: Rect) -> Rect {
+    let at = cell.rect();
+    let grows = resize::stretches(&cell.def);
+    let kept = |start: u16, size: u16, was: u16, now: u16| {
+        if grows && start.saturating_add(size) >= was {
+            now.saturating_sub(start).max(1)
+        } else {
+            size
+        }
+    };
+    Rect::new(
+        inside.x.saturating_add(at.x),
+        inside.y.saturating_add(at.y),
+        kept(at.x, at.width, arranged.width, inside.width),
+        kept(at.y, at.height, arranged.height, inside.height),
+    )
+    .intersection(inside)
 }
 
 /// A text field of `table`, when it has one.
