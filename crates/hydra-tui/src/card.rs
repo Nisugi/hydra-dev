@@ -241,6 +241,7 @@ pub fn draw(
                     open: &[],
                     hydra: false,
                     seated: Some((seat, data)),
+                    times: crate::layout::vellum_schema::TimeFormat::default(),
                 };
                 // Each card's widget keeps its own, by its seat and its id.
                 let keyed = (

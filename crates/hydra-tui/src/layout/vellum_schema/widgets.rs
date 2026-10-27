@@ -933,11 +933,43 @@ pub struct HandIconState {
     pub icon_color: Option<String>,
 }
 
+/// How an effect's time left is written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimeFormat {
+    /// `[HH:MM]` from an hour, `[MM:SS]` under.
+    #[default]
+    Vellum,
+    /// `[2h39]` from an hour, `[2m39]` under.
+    Units,
+    /// `2:39:12` from an hour, `39:12` under.
+    Clock,
+}
+
+impl TimeFormat {
+    /// `seconds` left, written so.
+    #[must_use]
+    pub fn left(self, seconds: u32) -> String {
+        let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+        match (self, hours > 0) {
+            (Self::Vellum, true) => format!("[{hours:02}:{minutes:02}]"),
+            (Self::Vellum, false) => format!("[{minutes:02}:{seconds:02}]"),
+            (Self::Units, true) => format!("[{hours}h{minutes:02}]"),
+            (Self::Units, false) => format!("[{minutes}m{seconds:02}]"),
+            (Self::Clock, true) => format!("{hours}:{minutes:02}:{seconds:02}"),
+            (Self::Clock, false) => format!("{minutes}:{seconds:02}"),
+        }
+    }
+}
+
 /// Active effects widget specific data
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActiveEffectsWidgetData {
     /// The list it shows: `Buffs`, `Debuffs`, `Cooldowns` or `ActiveSpells`.
     pub category: String,
+    /// How each effect's time left is written. Hydra's own.
+    #[serde(default)]
+    pub time_format: TimeFormat,
 }
 
 /// Performance widget specific data
@@ -1964,6 +1996,36 @@ mod dashboard_layout_tests {
         };
         // Three afflictions collapse to one cell; two singletons = 3 cells.
         assert_eq!(data.cell_count(), 3);
+    }
+}
+
+#[cfg(test)]
+mod time_format_tests {
+    use super::*;
+
+    /// Each way of writing a time left, from an hour and under.
+    #[test]
+    fn a_time_left_is_written_each_way() {
+        let (long, short) = (2 * 3600 + 39 * 60 + 12, 2 * 60 + 39);
+        assert_eq!(TimeFormat::Vellum.left(long), "[02:39]");
+        assert_eq!(TimeFormat::Vellum.left(short), "[02:39]");
+        assert_eq!(TimeFormat::Units.left(long), "[2h39]");
+        assert_eq!(TimeFormat::Units.left(short), "[2m39]");
+        assert_eq!(TimeFormat::Clock.left(long), "2:39:12");
+        assert_eq!(TimeFormat::Clock.left(short), "2:39");
+    }
+
+    /// An effects window reads its choice, the default when it has none.
+    #[test]
+    fn an_effects_window_keeps_its_choice() {
+        let data: ActiveEffectsWidgetData = toml::from_str(
+            "category = \"Buffs\"
+time_format = \"units\"",
+        )
+        .expect("reads");
+        assert_eq!(data.time_format, TimeFormat::Units);
+        let plain: ActiveEffectsWidgetData = toml::from_str("category = \"Buffs\"").expect("reads");
+        assert_eq!(plain.time_format, TimeFormat::Vellum);
     }
 }
 

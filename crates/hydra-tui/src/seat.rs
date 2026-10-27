@@ -113,6 +113,9 @@ pub struct SeatScreen {
     /// The catalog asked for by a command, to add a window (`false`) or a
     /// tab (`true`): opened by the app, then let go.
     pub wants_catalog: Option<bool>,
+    /// The layouts kept by name, and when they were read: for finishing
+    /// what is typed.
+    layout_names: Option<(Instant, Vec<String>)>,
     /// The window a command or a key asked to edit: opened by the app,
     /// then let go.
     pub wants_editor: Option<crate::layout::vellum_schema::WindowDef>,
@@ -163,6 +166,7 @@ impl SeatScreen {
             drag: None,
             wants_catalog: None,
             wants_editor: None,
+            layout_names: None,
             scrolls: HashMap::new(),
             seen: HashMap::new(),
             placed: Vec::new(),
@@ -275,6 +279,7 @@ impl SeatScreen {
             open: &open,
             hydra,
             seated: None,
+            times: crate::layout::vellum_schema::TimeFormat::default(),
         };
         let lines = text_lines(&widget, &seen)?;
         Some((
@@ -1342,13 +1347,7 @@ impl SeatScreen {
         let own_snapshot = seat.snapshot();
         let (open, hydra) = self.opened();
         self.drawn_text.clear();
-        if self
-            .finding
-            .as_ref()
-            .is_some_and(|find| find.window >= placed.len())
-        {
-            self.finding = None;
-        }
+        self.forget_lost_find(placed.len());
         let mut find_cursor = None;
         for (at, (window, rect)) in layout.drawn().into_iter().zip(&placed).enumerate() {
             if !window.drawn() {
@@ -1366,6 +1365,7 @@ impl SeatScreen {
                 open: &open,
                 hydra,
                 seated: Some((followed.map_or(seat, |other| other.as_ref()), data)),
+                times: window.times(),
             };
             hits.add(*rect, Target::Window(at));
             let inside = self.frame(buf, *rect, (at, window), (&seen, hits));
@@ -1410,20 +1410,84 @@ impl SeatScreen {
         Some(find_cursor.unwrap_or(typing))
     }
 
+    /// The find line let go when the window it looks through is no longer
+    /// one of the `count` drawn.
+    fn forget_lost_find(&mut self, count: usize) {
+        if self
+            .finding
+            .as_ref()
+            .is_some_and(|find| find.window >= count)
+        {
+            self.finding = None;
+        }
+    }
+
     /// Made ready to draw `seat` in `area`: its history and completions
     /// read, its layout loaded. Where the windows go: all of `area` when a
     /// command line window holds the line, else all but its foot.
     fn ready(&mut self, seat: &Seat, data: &Path, area: Rect) -> Rect {
         self.read_history(seat, data);
         self.completing.symbol = seat.symbol();
-        let words = seat.command_words();
+        let mut words = seat.command_words();
+        for own in SCREEN_WORDS {
+            if !words.iter().any(|word| word.eq_ignore_ascii_case(own)) {
+                words.push((*own).to_owned());
+            }
+        }
         if self.completing.words != words {
             self.completing.words = words;
         }
-        let lined = self
-            .layout(seat, data, (area.width, area.height))
-            .has_command_line();
+        let layout = self.layout(seat, data, (area.width, area.height));
+        let lined = layout.has_command_line();
+        let windows: Vec<String> = layout
+            .windows
+            .iter()
+            .map(|window| window.def.name().to_owned())
+            .collect();
+        let arguments = self.arguments(&windows, data);
+        if self.completing.arguments != arguments {
+            self.completing.arguments = arguments;
+        }
         Rect::new(area.x, area.y, area.width, area.height - u16::from(!lined))
+    }
+
+    /// The words that may follow the screen's commands: `windows`, the
+    /// layout's window names, after those that take one; the layouts kept
+    /// by name, read from `data` at most every few seconds; and the choices
+    /// of `sharededges` and `border`.
+    fn arguments(&mut self, windows: &[String], data: &Path) -> Vec<(String, usize, Vec<String>)> {
+        let now = Instant::now();
+        if self
+            .layout_names
+            .as_ref()
+            .is_none_or(|(read, _)| now.saturating_duration_since(*read) > NAMES_READ)
+        {
+            self.layout_names = Some((now, crate::layout::named(data)));
+        }
+        let layouts = self
+            .layout_names
+            .as_ref()
+            .map(|(_, names)| names.clone())
+            .unwrap_or_default();
+        let one = |command: &str, at: usize, words: Vec<String>| (command.to_owned(), at, words);
+        let mut arguments: Vec<(String, usize, Vec<String>)> = WINDOW_TAKERS
+            .iter()
+            .map(|command| one(command, 0, windows.to_vec()))
+            .collect();
+        arguments.push(one("loadlayout", 0, layouts));
+        arguments.push(one(
+            "sharededges",
+            0,
+            vec!["on".to_owned(), "off".to_owned()],
+        ));
+        arguments.push(one(
+            "border",
+            1,
+            ["none", "single", "rounded", "double", "thick"]
+                .map(str::to_owned)
+                .to_vec(),
+        ));
+        arguments
     }
 
     /// Window `at` drawn whole in `inside` when Vellum's own widget draws
@@ -1675,7 +1739,7 @@ impl SeatScreen {
             None,
         );
         if self.input.at_end()
-            && let Some(rest) = hydra_ui::complete::ghost(self.input.text(), &self.history)
+            && let Some(rest) = self.completing.ghost(self.input.text(), &self.history)
         {
             draw_row(
                 buf,
@@ -1882,6 +1946,51 @@ fn border(layout: &mut Layout, words: &[&str]) -> String {
     }
     format!("{name}'s border is {}.", frame.said())
 }
+
+/// The screen's own commands, finished by Tab as the session's are.
+const SCREEN_WORDS: &[&str] = &[
+    "arrange",
+    "savelayout",
+    "loadlayout",
+    "layout",
+    "layouts",
+    "keys",
+    "windows",
+    "addwindow",
+    "deletewindow",
+    "delwindow",
+    "hidewindow",
+    "hidewin",
+    "editwindow",
+    "editwin",
+    "resize",
+    "rename",
+    "border",
+    "lockwindows",
+    "lockall",
+    "unlockwindows",
+    "unlockall",
+    "lock",
+    "unlock",
+    "sharededges",
+];
+
+/// The screen's commands whose first word after them is a window's name.
+const WINDOW_TAKERS: &[&str] = &[
+    "editwindow",
+    "editwin",
+    "hidewindow",
+    "hidewin",
+    "deletewindow",
+    "delwindow",
+    "lock",
+    "unlock",
+    "rename",
+    "border",
+];
+
+/// How long the layouts kept by name are taken as read.
+const NAMES_READ: Duration = Duration::from_secs(3);
 
 /// Where the command line goes in its window at `rect`, `inside` its
 /// frame: the inside's top row, or the window's foot when squeezed to its
@@ -2145,6 +2254,40 @@ mod tests {
         screen.send(".addwindow", &seat, &dir);
         assert_eq!(screen.wants_catalog, Some(false));
         assert!(typed.try_recv().is_err(), "the screen's own, not sent");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What is typed is finished with the screen's own commands and, after
+    /// those that take one, the layout's window names.
+    #[test]
+    fn the_screens_commands_and_window_names_are_finished() {
+        let dir = folder("finishing");
+        let (seat, _typed) = Seat::idle(1, "Ashryn");
+        let mut screen = SeatScreen::new(1);
+        screen.use_layout(Layout::default_for((122, 69)));
+        let _ = drawn(&mut screen, &seat, &dir);
+        assert!(
+            screen
+                .completing
+                .words
+                .iter()
+                .any(|word| word == "editwindow")
+        );
+        let windows = screen
+            .completing
+            .arguments
+            .iter()
+            .find(|(command, at, _)| command == "editwindow" && *at == 0)
+            .map(|(_, _, words)| words.clone())
+            .expect("window names");
+        assert!(windows.iter().any(|name| name == "room"));
+        let mut completing = screen.completing.clone();
+        completing.symbol = Some('.');
+        let history = hydra_ui::History::default();
+        assert_eq!(
+            completing.ghost(".editwindow roo", &history).as_deref(),
+            Some("m")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

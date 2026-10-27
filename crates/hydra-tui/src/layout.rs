@@ -181,6 +181,16 @@ impl Window {
         }
     }
 
+    /// How it writes an effect's time left: an effects window's choice,
+    /// else the default.
+    #[must_use]
+    pub fn times(&self) -> vellum_schema::TimeFormat {
+        match &self.def {
+            WindowDef::ActiveEffects { data, .. } => data.time_format,
+            _ => vellum_schema::TimeFormat::default(),
+        }
+    }
+
     /// Where its widgets go when it is at `rect`: inside its frame.
     #[must_use]
     pub fn inside(&self, rect: Rect) -> Rect {

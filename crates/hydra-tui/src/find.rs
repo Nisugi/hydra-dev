@@ -402,6 +402,7 @@ mod tests {
             open: &[],
             hydra: false,
             seated: None,
+            times: crate::layout::vellum_schema::TimeFormat::default(),
         };
         let area = Rect::new(0, 0, 30, 6);
         let mut buf = Buffer::empty(area);

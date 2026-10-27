@@ -87,6 +87,8 @@ pub struct Seen<'a> {
     /// widgets that read its files, its trainer and its place on the map
     /// draw from. `None` where only the text widgets' lines are asked for.
     pub seated: Option<(&'a Seat, &'a Path)>,
+    /// How an effect's time left is written, as the window sets it.
+    pub times: crate::layout::vellum_schema::TimeFormat,
 }
 
 impl Seen<'_> {
@@ -515,18 +517,6 @@ fn luminance(color: Color) -> f64 {
         }
     };
     0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
-}
-
-/// An effect's time left as an effects list shows it: `[HH:MM]` from an
-/// hour, `[MM:SS]` under.
-#[must_use]
-pub fn time_left(seconds: u32) -> String {
-    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if hours > 0 {
-        format!("[{hours:02}:{minutes:02}]")
-    } else {
-        format!("[{minutes:02}:{seconds:02}]")
-    }
 }
 
 /// A gauge on one row of `area`, in `token`'s colour.
@@ -969,6 +959,7 @@ pub(crate) mod tests {
             open: &[],
             hydra: false,
             seated: None,
+            times: crate::layout::vellum_schema::TimeFormat::default(),
         }
     }
 

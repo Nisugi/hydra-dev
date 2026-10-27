@@ -744,6 +744,11 @@ what the review said, to be confirmed first:
   values. Not yet on it: what the file holds as lists of tables (tabs, a
   dashboard's indicators, a custom window's cells).
 
+  An effects window's `time_format` (Hydra's own) writes each time left
+  as `vellum` (`[HH:MM]` from an hour, `[MM:SS]` under, the default),
+  `units` (`[2h39]`, `[2m39]`) or `clock` (`2:39:12`); `.editwindow`
+  offers it. Not yet seen live. The Timers panel keeps the default.
+
   The command line is drawn in the layout's `command_input` window, with
   its prompt icon and colours and Hydra's own `completion_color` for the
   rest of a command offered; with none, at the screen's foot. Its

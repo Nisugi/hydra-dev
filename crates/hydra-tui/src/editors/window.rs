@@ -153,7 +153,12 @@ impl WindowEditor {
         if !own.is_empty() {
             rows.push(Row::heading("This widget's own"));
             for (key, value) in own {
-                if let Some(kind) = own_kind(value) {
+                let kind = if key == "time_format" {
+                    Some(RowKind::Choice(choices(&["vellum", "units", "clock"])))
+                } else {
+                    own_kind(value)
+                };
+                if let Some(kind) = kind {
                     rows.push(self.row(key, key, kind));
                 }
             }

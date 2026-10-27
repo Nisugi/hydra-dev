@@ -23,7 +23,7 @@ use hydra_ui::theme::Token;
 use hydra_ui::widget::Category;
 use ratatui::style::Color;
 
-use super::{Row, Seen, button, effect_bar, note, time_left, tinted, word};
+use super::{Row, Seen, button, effect_bar, note, tinted, word};
 use crate::theme::rgb;
 
 /// The character's tracked effects, read from its file in `data` off the
@@ -55,7 +55,9 @@ fn effect_row(
     let name = entry
         .and_then(|entry| entry.label.as_deref())
         .unwrap_or(&row.effect.text);
-    let said = row.left.map_or_else(String::new, time_left);
+    let said = row
+        .left
+        .map_or_else(String::new, |left| seen.times.left(left));
     let fill = entry
         .and_then(|entry| entry.color)
         .or_else(|| circle_color(&circle_palette(), &row.effect.text))
@@ -186,7 +188,7 @@ pub(super) fn timers(seen: &Seen<'_>, width: u16) -> Vec<Row> {
         let mut row = vec![word("◆ ", tinted(accent, colors))];
         row.extend(effect_bar(
             width.saturating_sub(2),
-            (&effect.text, &time_left(left)),
+            (&effect.text, &seen.times.left(left)),
             effect.percent,
             (accent, colors),
         ));

@@ -14,7 +14,8 @@ use super::{
     MiniVitalsWidgetData, MissingSpellsWidgetData, MultiAccountWidgetData, PerceptionWidgetData,
     PerformanceWidgetData, PlayersWidgetData, ProgressWidgetData, QuickbarWidgetData,
     RoomWidgetData, Serialize, SortDirection, SpacerWidgetData, SpellsWidgetData,
-    TabbedTextWidgetData, TargetsWidgetData, TextWidgetData, WebUiWidgetData, WindowBase,
+    TabbedTextWidgetData, TargetsWidgetData, TextWidgetData, TimeFormat, WebUiWidgetData,
+    WindowBase,
 };
 
 /// The lines a blank text window keeps: what a text window read from a file
@@ -619,6 +620,7 @@ impl WindowDef {
                 base,
                 data: ActiveEffectsWidgetData {
                     category: "Buffs".to_string(),
+                    time_format: TimeFormat::default(),
                 },
             },
             "performance" => WindowDef::Performance {
