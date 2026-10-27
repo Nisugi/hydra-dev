@@ -730,11 +730,15 @@ what the review said, to be confirmed first:
   drawn sizes a window, its top edge moves it, the layout kept when let
   go; `.lockwindows`/`.unlockwindows` (`.lockall`/`.unlockall`), `.lock`
   and `.unlock <window>`; `.sharededges on|off` sizes the windows an edge
-  met with it; `.arrange` is F2. Not yet seen live. Still to come: a
-  window drawn without borders can be sized only by arranging; Vellum's
-  window commands (`.windows`, `.addwindow`, `.deletewindow`,
-  `.hidewindow`, `.resize`, `.rename`, `.border`, `.layouts`) and its
-  window editor (`.editwindow`).
+  met with it; `.arrange` is F2. Vellum's window commands, each keeping
+  the layout: `.windows`, `.addwindow` (alone, the catalog; or `<name>
+  <kind> <col> <row> <width> [height]`), `.deletewindow`/`.delwindow`
+  (kept in `deleted_windows`), `.hidewindow`/`.hidewin` (shown again the
+  same way), `.resize`, `.rename <window> <title>`, `.border <window>
+  <style> [colour]`, `.layouts`. Not yet seen live. Still to come: a
+  window drawn without borders can be sized only by arranging; `.resize
+  <name>` taking a saved layout's places; putting back a deleted window;
+  Vellum's window editor (`.editwindow`).
 
   The command line is drawn in the layout's `command_input` window, with
   its prompt icon and colours and Hydra's own `completion_color` for the

@@ -415,11 +415,18 @@ impl App {
                 }
                 made => self.seat_screen(id).macro_done(&made, &seat, &data),
             }
+            self.catalog_asked(id, &seat, None);
             return;
         }
         let asked = self.seat_screen(id).key(key, &seat, &data);
-        if let Some(tab) = asked.and_then(|asked| asked.catalog) {
-            let entries = crate::arrange::catalog(&SeatScreen::streams(&seat));
+        self.catalog_asked(id, &seat, asked.and_then(|asked| asked.catalog));
+    }
+
+    /// The catalog opened when a key asked for it (`asked`) or a command
+    /// did: to add a window, or a tab (`true`).
+    fn catalog_asked(&mut self, id: u32, seat: &Seat, asked: Option<bool>) {
+        if let Some(tab) = asked.or_else(|| self.seat_screen(id).wants_catalog.take()) {
+            let entries = crate::arrange::catalog(&SeatScreen::streams(seat));
             let title = if tab { "Add a tab" } else { "Add a window" };
             self.menu = Some(Showing::Catalog {
                 seat: id,

@@ -134,6 +134,14 @@ impl Window {
         Self::of(def_of(tabs, base))
     }
 
+    /// A new window of the kind the layout file names `kind` (`text`,
+    /// `compass`, `progress`...), named `name`, at `rect`, with that kind's
+    /// defaults; none for a kind there is none of.
+    #[must_use]
+    pub fn of_kind(kind: &str, name: &str, rect: Rect) -> Option<Self> {
+        WindowDef::blank(kind, base(name, rect)).map(Self::of)
+    }
+
     /// Its place and chrome.
     #[must_use]
     pub fn base(&self) -> &WindowBase {

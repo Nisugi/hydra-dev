@@ -24,6 +24,7 @@
 //! `layout import <Vellum layout file>`, `layout fit`, `layout default`.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -46,7 +47,8 @@ use crate::arrange::{self, Drag};
 use crate::edit::{Edited, LineEdit};
 use crate::find::{Find, Keyed};
 use crate::hits::{Hits, Target};
-use crate::layout::{Border, Layout};
+use crate::layout::vellum_schema::WindowVisibility;
+use crate::layout::{Border, Layout, Window};
 use crate::menu::{Entry, Menu};
 use crate::select::{self, Selection};
 use crate::text::{Piece, Scroll, draw_row};
@@ -108,6 +110,9 @@ pub struct SeatScreen {
     pub arranging: bool,
     /// A window dragged by the mouse.
     drag: Option<Drag>,
+    /// The catalog asked for by a command, to add a window (`false`) or a
+    /// tab (`true`): opened by the app, then let go.
+    pub wants_catalog: Option<bool>,
     /// Where each window's tab is scrolled, by window and tab.
     scrolls: HashMap<(usize, usize), Scroll>,
     /// The lines each window's tab had heard when last shown.
@@ -153,6 +158,7 @@ impl SeatScreen {
             focus: 0,
             arranging: false,
             drag: None,
+            wants_catalog: None,
             scrolls: HashMap::new(),
             seen: HashMap::new(),
             placed: Vec::new(),
@@ -389,6 +395,8 @@ impl SeatScreen {
             "Arranging: the keys are at the foot; Enter or Escape is done.".to_owned()
         } else if let Some(said) = self.lock_command(word, rest, seat, data) {
             said
+        } else if let Some(said) = self.window_command(word, rest, seat, data) {
+            said
         } else if word.eq_ignore_ascii_case("layout") {
             return Some(self.layout_command(rest, seat, data));
         } else if word.eq_ignore_ascii_case("keys") {
@@ -450,6 +458,84 @@ impl SeatScreen {
             }
             _ => return None,
         };
+        self.keep_layout(seat, data);
+        Some(said)
+    }
+
+    /// The window commands: `windows`, `addwindow`, `deletewindow`
+    /// (`delwindow`), `hidewindow` (`hidewin`), `resize`, `rename`,
+    /// `border` and `layouts`, the layout kept when changed: what was done;
+    /// none for another word.
+    fn window_command(
+        &mut self,
+        word: &str,
+        rest: &str,
+        seat: &Seat,
+        data: &Path,
+    ) -> Option<String> {
+        let word = word.to_ascii_lowercase();
+        let (area, focus) = (self.area, self.focus);
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let layout = self.layout(seat, data, area);
+        let said = match word.as_str() {
+            "windows" => return Some(windows_said(layout)),
+            "layouts" => {
+                let names = crate::layout::named(data);
+                return Some(if names.is_empty() {
+                    "No layouts are kept by name; savelayout <name> keeps this one.".to_owned()
+                } else {
+                    format!("Layouts kept: {}.", names.join(", "))
+                });
+            }
+            "addwindow" if words.is_empty() => {
+                self.wants_catalog = Some(false);
+                return Some("Choose the window to add.".to_owned());
+            }
+            "addwindow" => add_window(layout, &words, area),
+            "deletewindow" | "delwindow" => {
+                let Some(at) = window_named(layout, rest) else {
+                    return Some(format!(
+                        "deletewindow <window>: no window is named {rest:?}."
+                    ));
+                };
+                let gone = layout.windows.remove(at);
+                layout.kept.deleted_windows.push(gone.def);
+                format!("{rest} is taken away.")
+            }
+            "hidewindow" | "hidewin" => {
+                let at = if rest.is_empty() {
+                    Some(focus)
+                } else {
+                    window_named(layout, rest)
+                };
+                let Some(window) = at.and_then(|at| layout.windows.get_mut(at)) else {
+                    return Some(format!("hidewindow <window>: no window is named {rest:?}."));
+                };
+                let base = window.def.base_mut();
+                let hidden = base.visibility == WindowVisibility::Hidden;
+                base.visibility = if hidden {
+                    WindowVisibility::Shown
+                } else {
+                    WindowVisibility::Hidden
+                };
+                let name = base.name.clone();
+                format!("{name} is {}.", if hidden { "shown" } else { "hidden" })
+            }
+            "resize" => {
+                layout.fit(area);
+                format!(
+                    "The layout is fitted to this terminal, {} by {}.",
+                    area.0, area.1
+                )
+            }
+            "rename" => rename(layout, &words),
+            "border" => border(layout, &words),
+            _ => return None,
+        };
+        self.focus = self.focus.min(
+            self.layout_now()
+                .map_or(0, |layout| layout.windows.len().saturating_sub(1)),
+        );
         self.keep_layout(seat, data);
         Some(said)
     }
@@ -792,7 +878,16 @@ impl SeatScreen {
     /// `widget`, chosen from the catalog: a tab of the window in use
     /// (`tab`), when both are text, which alone has tabs; else a window of
     /// its own beside it.
+    /// Out of arranging, the layout is kept at once.
     pub fn add(&mut self, widget: Widget, tab: bool, seat: &Seat, data: &Path) {
+        self.add_to_layout(widget, tab, seat, data);
+        if !self.arranging {
+            self.keep_layout(seat, data);
+        }
+    }
+
+    /// [`Self::add`], the layout not yet kept.
+    fn add_to_layout(&mut self, widget: Widget, tab: bool, seat: &Seat, data: &Path) {
         let area = self.area;
         let focus = self.focus;
         let layout = self.layout(seat, data, area);
@@ -1627,6 +1722,120 @@ fn alerts_bar(buf: &mut Buffer, area: Rect, alerts: &[String], colors: &Colors) 
     }
 }
 
+/// The window of `layout` named `name`, by its place.
+fn window_named(layout: &Layout, name: &str) -> Option<usize> {
+    (!name.is_empty())
+        .then(|| {
+            layout
+                .windows
+                .iter()
+                .position(|window| window.def.name().eq_ignore_ascii_case(name))
+        })
+        .flatten()
+}
+
+/// Every window of `layout`: its name, kind, place and size, and whether
+/// it is hidden or locked.
+fn windows_said(layout: &Layout) -> String {
+    let mut said = format!("{} windows:", layout.windows.len());
+    for window in &layout.windows {
+        let base = window.base();
+        let rect = window.rect();
+        let _ = write!(
+            said,
+            "\n  {} ({}) at {},{} {}x{}",
+            base.name,
+            window.def.widget_type(),
+            rect.x,
+            rect.y,
+            rect.width,
+            rect.height
+        );
+        if base.visibility == WindowVisibility::Hidden {
+            said.push_str(", hidden");
+        }
+        if base.locked {
+            said.push_str(", locked");
+        }
+    }
+    said
+}
+
+/// `addwindow <name> <kind> <col> <row> <width> [height]`: the window
+/// added, said; a word on how, when it is not that.
+fn add_window(layout: &mut Layout, words: &[&str], (cols, rows): (u16, u16)) -> String {
+    let number = |at: usize, or: u16| {
+        words
+            .get(at)
+            .and_then(|word| word.parse().ok())
+            .unwrap_or(or)
+    };
+    let (Some(name), Some(kind)) = (words.first(), words.get(1)) else {
+        return "addwindow <name> <kind> <col> <row> <width> [height], or addwindow \
+                alone to choose from the catalog."
+            .to_owned();
+    };
+    if window_named(layout, name).is_some() {
+        return format!("A window is named {name} already.");
+    }
+    let (col, row) = (
+        number(2, 0).min(cols.saturating_sub(1)),
+        number(3, 0).min(rows.saturating_sub(1)),
+    );
+    let width = number(4, 40).clamp(1, cols.saturating_sub(col).max(1));
+    let height = number(5, 10).clamp(1, rows.saturating_sub(row).max(1));
+    let Some(window) = Window::of_kind(kind, name, Rect::new(col, row, width, height)) else {
+        return format!(
+            "No window is of the kind {kind}: text, tabbedtext, progress, countdown, compass, \
+             hand, room, indicator, dashboard, targets, players, items, quickbar, and more."
+        );
+    };
+    layout.windows.push(window);
+    format!("{name} is added at {col},{row}, {width} by {height}.")
+}
+
+/// `rename <window> <title>`: its title set and shown, said.
+fn rename(layout: &mut Layout, words: &[&str]) -> String {
+    let (Some(name), true) = (words.first(), words.len() > 1) else {
+        return "rename <window> <title>".to_owned();
+    };
+    let Some(at) = window_named(layout, name) else {
+        return format!("No window is named {name}.");
+    };
+    let title = words[1..].join(" ");
+    let base = layout.windows[at].def.base_mut();
+    base.title = Some(title.clone());
+    base.show_title = true;
+    format!("{name} is titled {title}.")
+}
+
+/// `border <window> <style> [colour]`: its frame set, said. The styles are
+/// none, single (plain), rounded, double and thick; the colour `#rrggbb`.
+fn border(layout: &mut Layout, words: &[&str]) -> String {
+    let (Some(name), Some(style)) = (words.first(), words.get(1)) else {
+        return "border <window> <none|single|rounded|double|thick> [#rrggbb]".to_owned();
+    };
+    let Some(at) = window_named(layout, name) else {
+        return format!("No window is named {name}.");
+    };
+    let frame = match style.to_ascii_lowercase().as_str() {
+        "none" => crate::layout::Border::None,
+        "single" | "plain" => crate::layout::Border::Plain,
+        "rounded" => crate::layout::Border::Rounded,
+        "double" => crate::layout::Border::Double,
+        "thick" => crate::layout::Border::Thick,
+        _ => {
+            return format!("No border is {style}: none, single, rounded, double, thick.");
+        }
+    };
+    let window = &mut layout.windows[at];
+    window.set_border(frame);
+    if let Some(color) = words.get(2) {
+        window.def.base_mut().border_color = Some((*color).to_owned());
+    }
+    format!("{name}'s border is {}.", frame.said())
+}
+
 /// Where the command line goes in its window at `rect`, `inside` its
 /// frame: the inside's top row, or the window's foot when squeezed to its
 /// frame.
@@ -1832,6 +2041,62 @@ mod tests {
         assert_eq!(locked(&screen), 0);
         screen.send(".sharededges on", &seat, &dir);
         assert!(screen.layout_now().expect("laid out").kept.shared_edges);
+        assert!(typed.try_recv().is_err(), "the screen's own, not sent");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The window commands add, hide, rename, frame and take away windows,
+    /// and `addwindow` alone asks for the catalog; none is sent.
+    #[test]
+    fn windows_are_changed_by_command() {
+        let dir = folder("window-commands");
+        let (seat, mut typed) = Seat::idle(1, "Ashryn");
+        let mut screen = SeatScreen::new(1);
+        screen.use_layout(Layout::default_for((122, 69)));
+        let count = |screen: &SeatScreen| screen.layout_now().expect("laid out").windows.len();
+        let named = |screen: &SeatScreen, name: &str| {
+            screen
+                .layout_now()
+                .expect("laid out")
+                .windows
+                .iter()
+                .find(|window| window.def.name() == name)
+                .cloned()
+        };
+        let before = count(&screen);
+        screen.send(".addwindow notes text 30 10 40 12", &seat, &dir);
+        assert_eq!(count(&screen), before + 1);
+        assert_eq!(
+            named(&screen, "notes").expect("added").rect(),
+            Rect::new(30, 10, 40, 12)
+        );
+        screen.send(".rename notes My Notes", &seat, &dir);
+        assert_eq!(
+            named(&screen, "notes").expect("kept").title(),
+            Some("My Notes")
+        );
+        screen.send(".border notes double", &seat, &dir);
+        assert_eq!(
+            named(&screen, "notes").expect("kept").border(),
+            Border::Double
+        );
+        screen.send(".hidewindow notes", &seat, &dir);
+        assert!(!named(&screen, "notes").expect("kept").drawn());
+        screen.send(".hidewin notes", &seat, &dir);
+        assert!(named(&screen, "notes").expect("kept").drawn());
+        screen.send(".delwindow notes", &seat, &dir);
+        assert_eq!(count(&screen), before);
+        assert_eq!(
+            screen
+                .layout_now()
+                .expect("laid out")
+                .kept
+                .deleted_windows
+                .len(),
+            1
+        );
+        screen.send(".addwindow", &seat, &dir);
+        assert_eq!(screen.wants_catalog, Some(false));
         assert!(typed.try_recv().is_err(), "the screen's own, not sent");
         let _ = std::fs::remove_dir_all(&dir);
     }
