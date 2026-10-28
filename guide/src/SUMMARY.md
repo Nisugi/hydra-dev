@@ -33,6 +33,7 @@
   - [Keybinds and hotbars](macros/hotbars.md)
 - [Reports](reports.md)
 - [Login rewards and store Simucoins](rewards.md)
+- [Silver and bounty points](silver.md)
 
 # Reference
 

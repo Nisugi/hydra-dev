@@ -23,7 +23,10 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 pub use reader::Reader;
-pub use row::{Pulse, Reward, Row, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Who};
+pub use row::{
+    Pulse, Reward, Row, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Transaction,
+    TransactionKind, Who,
+};
 pub use writer::Writer;
 
 /// Why the ledger could not be opened, written or read: `SQLite`'s word for it.
@@ -314,6 +317,22 @@ const MIGRATIONS: &[&str] = &[
         next_at INTEGER
     );
     CREATE INDEX store_visits_account ON store_visits(account, game, at);",
+    // 4: silver and bounty points as the bank and the bounty office state
+    // them, one row a line: a deposit, a withdrawal, a fee or a tip paid, or
+    // bounty points earned. `day` is the game's day, Eastern, so a day's
+    // sums are one query.
+    "CREATE TABLE transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        game_time INTEGER,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        day TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        line TEXT NOT NULL
+    );
+    CREATE INDEX transactions_who_day ON transactions(instance, character, day, id);",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the

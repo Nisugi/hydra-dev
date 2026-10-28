@@ -37,6 +37,7 @@ pub mod reward_claim;
 mod rewards_command;
 pub mod roster;
 pub mod session;
+mod silver_command;
 mod sorter_command;
 pub mod store_claim;
 mod survey_command;

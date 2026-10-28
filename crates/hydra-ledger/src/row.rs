@@ -224,6 +224,75 @@ pub struct StoreVisit {
     pub next_at: Option<i64>,
 }
 
+/// What a transaction was: silver banked or taken, paid away, or bounty
+/// points earned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransactionKind {
+    /// Silver put in the bank: coins or notes handed to the teller.
+    Deposit,
+    /// Silver taken from the bank: coins handed over, or a note written.
+    Withdrawal,
+    /// Silver paid for a service: a note's surcharge, a locksmith's fee, a
+    /// creditor's bill.
+    Fee,
+    /// Silver given on top of a fee.
+    Tip,
+    /// Bounty points earned for a task done.
+    Bounty,
+}
+
+impl TransactionKind {
+    /// As the table stores it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Deposit => "deposit",
+            Self::Withdrawal => "withdrawal",
+            Self::Fee => "fee",
+            Self::Tip => "tip",
+            Self::Bounty => "bounty",
+        }
+    }
+
+    /// From the table's word; an unknown word reads as a fee.
+    #[must_use]
+    pub fn parse(word: &str) -> Self {
+        match word {
+            "deposit" => Self::Deposit,
+            "withdrawal" => Self::Withdrawal,
+            "tip" => Self::Tip,
+            "bounty" => Self::Bounty,
+            _ => Self::Fee,
+        }
+    }
+
+    /// Every kind, in the order a report lists them.
+    pub const ALL: [Self; 5] = [
+        Self::Deposit,
+        Self::Withdrawal,
+        Self::Fee,
+        Self::Tip,
+        Self::Bounty,
+    ];
+}
+
+/// One line's worth of silver or bounty points, as the game stated it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transaction {
+    /// Whose.
+    pub who: Who,
+    /// When the line was heard.
+    pub stamp: Stamp,
+    /// The game's day, Eastern, as `YYYY-MM-DD`.
+    pub day: String,
+    /// What it was.
+    pub kind: TransactionKind,
+    /// How much: silver, or bounty points.
+    pub amount: i64,
+    /// The line, whole.
+    pub line: String,
+}
+
 /// A row for the writer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
@@ -235,4 +304,6 @@ pub enum Row {
     Reward(Reward),
     /// Into `store_visits`.
     Store(StoreVisit),
+    /// Into `transactions`.
+    Transaction(Transaction),
 }

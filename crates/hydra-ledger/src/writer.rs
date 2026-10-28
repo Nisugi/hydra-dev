@@ -9,7 +9,7 @@
 use rusqlite::{Connection, params};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::row::{Pulse, Reward, Row, Snapshot, StoreVisit};
+use crate::row::{Pulse, Reward, Row, Snapshot, StoreVisit, Transaction};
 use crate::{Error, Ledger};
 
 /// How many rows may wait in the channel before a recorder waits too.
@@ -149,6 +149,7 @@ fn write(conn: &mut Connection, batch: &[Row]) -> Result<(), Error> {
             Row::Snapshot(snapshot) => insert_snapshot(&tx, snapshot)?,
             Row::Reward(reward) => insert_reward(&tx, reward)?,
             Row::Store(visit) => insert_store(&tx, visit)?,
+            Row::Transaction(transaction) => insert_transaction(&tx, transaction)?,
         }
     }
     tx.commit()
@@ -208,6 +209,24 @@ fn insert_snapshot(conn: &Connection, s: &Snapshot) -> Result<(), Error> {
 /// heard again (a replay, an import), and is let go. The exception is a day
 /// noted only as given before (an empty reward): the real reward, when it
 /// comes, takes its place.
+fn insert_transaction(conn: &Connection, t: &Transaction) -> Result<(), Error> {
+    conn.execute(
+        "INSERT INTO transactions (at, game_time, instance, character, day, kind, amount, line)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            t.stamp.at,
+            t.stamp.game_time,
+            t.who.instance,
+            t.who.character,
+            t.day,
+            t.kind.as_str(),
+            t.amount,
+            t.line,
+        ],
+    )?;
+    Ok(())
+}
+
 fn insert_reward(conn: &Connection, r: &Reward) -> Result<(), Error> {
     conn.execute(
         "INSERT INTO login_rewards (at, game_time, instance, character, day, streak,

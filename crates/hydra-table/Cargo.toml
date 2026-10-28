@@ -28,6 +28,8 @@ hydra-ledger = { path = "../hydra-ledger" }
 hydra-exp = { path = "../hydra-exp" }
 # The daily login reward recorded, and reported on.
 hydra-rewards = { path = "../hydra-rewards" }
+# Silver and bounty points recorded, and reported on.
+hydra-silver = { path = "../hydra-silver" }
 # Combat recorded as hunts, and reported on.
 hydra-combat-log = { path = "../hydra-combat-log" }
 # The lookout: `.lookout`.

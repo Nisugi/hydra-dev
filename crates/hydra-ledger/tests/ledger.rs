@@ -1,6 +1,8 @@
 //! The ledger opened, written and read back, on a file of the test's own.
 
-use hydra_ledger::{Ledger, Pulse, Row, Snapshot, SnapshotKind, Source, Stamp, Who};
+use hydra_ledger::{
+    Ledger, Pulse, Row, Snapshot, SnapshotKind, Source, Stamp, Transaction, TransactionKind, Who,
+};
 
 struct Scratch(std::path::PathBuf);
 
@@ -54,10 +56,58 @@ fn pulse(at: i64, exp: u64, gained: i64, source: Source) -> Pulse {
 fn opening_creates_the_folder_and_the_schema_once() {
     let scratch = Scratch::new("open");
     let ledger = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(ledger.version().unwrap(), 3);
+    assert_eq!(ledger.version().unwrap(), 4);
     // Opening again finds the version and applies nothing.
     let again = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(again.version().unwrap(), 3);
+    assert_eq!(again.version().unwrap(), 4);
+}
+
+#[tokio::test]
+async fn transactions_sum_by_day_and_kind() {
+    let scratch = Scratch::new("transactions");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let writer = ledger.writer().unwrap();
+    let who = Who::new("prime", "Nisugi");
+    let row = |day: &str, kind: TransactionKind, amount: i64| {
+        Row::Transaction(Transaction {
+            who: who.clone(),
+            stamp: Stamp {
+                at: 1_760_000_001,
+                game_time: None,
+            },
+            day: day.to_owned(),
+            kind,
+            amount,
+            line: "a line".to_owned(),
+        })
+    };
+    for r in [
+        row("2026-10-28", TransactionKind::Deposit, 10_000),
+        row("2026-10-28", TransactionKind::Deposit, 5_000),
+        row("2026-10-28", TransactionKind::Withdrawal, 2_500),
+        row("2026-10-27", TransactionKind::Bounty, 1609),
+    ] {
+        writer.record(r).await.unwrap();
+    }
+    writer.flush().await.unwrap();
+    let reader = ledger.reader().unwrap();
+    let sums = reader.transaction_sums(&who, "2026-10-28").unwrap();
+    assert_eq!(
+        sums,
+        vec![
+            (TransactionKind::Deposit, 15_000),
+            (TransactionKind::Withdrawal, 2_500)
+        ]
+    );
+    let everyone = reader.transaction_sums_everyone("2026-10-27").unwrap();
+    assert_eq!(
+        everyone,
+        vec![(who.clone(), vec![(TransactionKind::Bounty, 1609)])]
+    );
+    let recent = reader.transactions(&who, 2).unwrap();
+    assert_eq!(recent.len(), 2);
+    assert_eq!(recent[0].kind, TransactionKind::Bounty);
+    assert_eq!(recent[1].amount, 2_500);
 }
 
 #[tokio::test]

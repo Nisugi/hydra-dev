@@ -10,8 +10,8 @@
 //!
 //! The families so far: `help`, `version`, `history`, `theme`, `targetid`,
 //! `sorter`, `alias`, `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
-//! (`travel_command`), `quick`, `timer`, `inventory`, `bestiary`, `exp`, `rewards`, `cstats`,
-//! `lookout`, and `stop`.
+//! (`travel_command`), `quick`, `timer`, `inventory`, `bestiary`, `exp`, `rewards`, `silver`,
+//! `cstats`, `lookout`, and `stop`.
 
 use std::sync::Arc;
 
@@ -123,6 +123,11 @@ pub const HELP: &[(&str, &[Entry])] = &[
                 "rewards help",
                 Some("rewards help"),
                 "the daily login reward",
+            ),
+            (
+                "silver help",
+                Some("silver help"),
+                "silver banked and bounty points earned",
             ),
             (
                 "lookout help",
@@ -258,6 +263,7 @@ pub fn install(
         crate::bestiary_command::family(handle.clone()),
         crate::exp_command::family(handle.clone(), roster_name.clone()),
         crate::rewards_command::family(handle.clone(), roster_name.clone()),
+        crate::silver_command::family(handle.clone(), roster_name.clone()),
         crate::sync::family(handle.clone(), crate::account::data_dir()),
         crate::cstats_command::family(handle.clone(), roster_name.clone()),
         crate::lookout_command::family(handle.clone(), roster_name.clone()),

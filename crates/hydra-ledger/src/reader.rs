@@ -5,7 +5,10 @@
 
 use rusqlite::{Connection, Row as Sql, params};
 
-use crate::row::{Pulse, Reward, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Who};
+use crate::row::{
+    Pulse, Reward, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Transaction, TransactionKind,
+    Who,
+};
 use crate::{Error, Ledger};
 
 /// A read-only connection to the ledger.
@@ -44,6 +47,10 @@ const SNAPSHOT_COLUMNS: &str =
 /// The columns every login-reward query selects, in the order [`reward`] reads them.
 const REWARD_COLUMNS: &str =
     "at, game_time, instance, character, day, streak, bridges, reward, thanks, line";
+const TRANSACTION_COLUMNS: &str = "at, game_time, instance, character, day, kind, amount, line";
+
+/// A day's transactions summed by kind: each kind that has a row, with its sum.
+pub type Sums = Vec<(TransactionKind, i64)>;
 
 impl Reader {
     /// The connection itself, for a report whose queries live with its
@@ -202,6 +209,74 @@ impl Reader {
         rows.collect()
     }
 
+    /// The character's newest transactions, newest first, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn transactions(&self, who: &Who, limit: usize) -> Result<Vec<Transaction>, Error> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {TRANSACTION_COLUMNS} FROM transactions
+             WHERE instance = ?1 AND character = ?2
+             ORDER BY id DESC LIMIT ?3"
+        ))?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![who.instance, who.character, limit], transaction)?;
+        rows.collect()
+    }
+
+    /// The character's transactions on the Eastern day `day`, summed by
+    /// kind: each kind that has a row, with its sum.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn transaction_sums(&self, who: &Who, day: &str) -> Result<Sums, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT kind, SUM(amount) FROM transactions
+             WHERE instance = ?1 AND character = ?2 AND day = ?3
+             GROUP BY kind",
+        )?;
+        let rows = stmt.query_map(params![who.instance, who.character, day], |row| {
+            Ok((
+                TransactionKind::parse(&row.get::<_, String>(0)?),
+                row.get::<_, i64>(1)?,
+            ))
+        })?;
+        rows.collect()
+    }
+
+    /// Every character with a transaction on the Eastern day `day`, each
+    /// with that day's sums by kind, characters in order.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn transaction_sums_everyone(&self, day: &str) -> Result<Vec<(Who, Sums)>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT instance, character, kind, SUM(amount) FROM transactions
+             WHERE day = ?1
+             GROUP BY instance, character, kind
+             ORDER BY instance, character, kind",
+        )?;
+        let rows = stmt.query_map(params![day], |row| {
+            Ok((
+                Who::new(row.get::<_, String>(0)?, row.get::<_, String>(1)?),
+                TransactionKind::parse(&row.get::<_, String>(2)?),
+                row.get::<_, i64>(3)?,
+            ))
+        })?;
+        let mut everyone: Vec<(Who, Sums)> = Vec::new();
+        for row in rows {
+            let (who, kind, sum) = row?;
+            match everyone.last_mut() {
+                Some((last, sums)) if *last == who => sums.push((kind, sum)),
+                _ => everyone.push((who, vec![(kind, sum)])),
+            }
+        }
+        Ok(everyone)
+    }
+
     /// Every character's newest login reward, characters in order.
     ///
     /// # Errors
@@ -332,6 +407,20 @@ fn reward(row: &Sql<'_>) -> Result<Reward, Error> {
         reward: row.get(7)?,
         thanks: row.get(8)?,
         line: row.get(9)?,
+    })
+}
+
+fn transaction(row: &Sql<'_>) -> Result<Transaction, Error> {
+    Ok(Transaction {
+        stamp: Stamp {
+            at: row.get(0)?,
+            game_time: row.get(1)?,
+        },
+        who: Who::new(row.get::<_, String>(2)?, row.get::<_, String>(3)?),
+        day: row.get(4)?,
+        kind: TransactionKind::parse(&row.get::<_, String>(5)?),
+        amount: row.get(6)?,
+        line: row.get(7)?,
     })
 }
 

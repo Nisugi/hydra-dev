@@ -390,6 +390,19 @@ heading held in it, not over rooms alone. Open with it:
   Wanted: archive on the weekly reset by default, keep the current and
   the previous month by default, a setting for how many; `hydra import`
   reads plain and gzipped alike.
+- **Silver and bounty points** (`hydra-silver`): run live 2026-10-28 (coin
+  and note deposits, a coin withdrawal, a note withdrawal off the typed
+  `withdraw`). `deposit note` states no amount (`You deposit your note into
+  your account.`) where `deposit all` states it (`They add up to N
+  silvers`): everything Hydra itself banks uses `deposit all`, and any
+  `deposit ...` typed at a bank is to be sent as `deposit all`, so the row
+  is never lost (the author's rule, 2026-10-28; not built yet). Otherwise the gap closes by keeping note values by exist id
+  (the withdraw-note line hands the note as a link, the jeweler's line and a
+  look state a note's value) and reading a `deposit note` off them. Left
+  for later: `hydra import` reading transactions out of a
+  recording (a note withdrawal's amount is the `withdraw` typed, which a
+  recording holds among its sent bytes); silver picked up or sold, which
+  the model does not yet read.
 - **Loot tracked** (`loottracker.lic`'s tables): held until the model
   reads what is picked up, sold and found; the ledger file has room for
   it, and the Reports window lists a family as it lists the others.
