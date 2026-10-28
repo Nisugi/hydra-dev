@@ -18,36 +18,87 @@
 //! The teller purses her lips and says, "Hmm, we will have to give you a Northwatch bond note for that amount."  The teller makes some marks on a blank note and hands it to you, saying "That is a 50 silver surcharge.  Have a nice day."
 //! ```
 //!
-//! A locksmith's attendant, on a box left in the pool; and the bounty
-//! office, on a task done:
+//! Silver found: a search or a mug of your own, the fossil charm's flies,
+//! a box's coins gathered, and a bounty's reward, which also pays points:
 //!
 //! ```text
-//! The attendant takes your strongbox and says, "Your tip of 300 silvers has been recorded, and the 2,536 silver fee has been collected.  We'll get someone on that right away."
+//! He had 686 silvers on him.
+//! You rifle her pockets and discover 311 silvers!
+//! You summon a swarm of corpse flies from your silvery fossil charm, which takes off in search of silvers.  They locate a stack of 153 coins on the ground, reclaiming them and returning to you.  The corpse flies retreat back inside the charm.
+//! You gather the remaining 412 coins.
 //! [You have earned 1609 bounty points, 770 experience points, and 1983 silver.]
 //! ```
+//!
+//! Silver from a sale, the shop named; silver paid for a purchase or handed
+//! to someone; a locksmith's attendant, on a box left in the pool:
+//!
+//! ```text
+//! Cendadric takes your small statue, glances at it briefly, then hands you 1,021 silver coins.
+//! The jeweler Etaenia takes the gold ingot, gives it a careful examination and hands you 4,500 silver for it.
+//! The jeweler Etaenia removes the gems and hands you a Mist Harbor promissory note for 25,312 silvers.
+//! The jeweler Etaenia takes the leather satchel, inspects the contents carefully, and removes the gems she is interested in.  She hands it back to you, along with 7,250 silver.
+//! Poxy Pell takes the 2,000 silvers you offer in payment.
+//! You hand Kilvath 500 silvers.
+//! The attendant takes your strongbox and says, "Your tip of 300 silvers has been recorded, and the 2,536 silver fee has been collected.  We'll get someone on that right away."
+//! ```
+//!
+//! Only your own lines are read: another character's search or charm is
+//! told without an amount, or as theirs, and is theirs to record.
 
 use hydra_ledger::TransactionKind;
 
-/// What one line stated: a kind and its amount. A line can state two
-/// (a tip and a fee; a scrip's amount and its fee).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What one line stated: a kind, its amount, and who was on the other
+/// side when the line names them. A line can state two (a tip and a fee; a
+/// bounty's points and its silver).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stated {
     /// What moved.
     pub kind: TransactionKind,
     /// How much.
     pub amount: i64,
+    /// The shop or person on the other side, as the line names them.
+    pub party: Option<String>,
+    /// Whether the silver went to the ground as a pile of coins, as a
+    /// search's or a mug's does, for the room to show next.
+    pub drops_pile: bool,
 }
 
-const fn stated(kind: TransactionKind, amount: i64) -> Stated {
-    Stated { kind, amount }
+/// The party named for silver the fossil charm's flies brought.
+pub const CHARM: &str = "charm";
+
+fn stated(kind: TransactionKind, amount: i64) -> Stated {
+    Stated {
+        kind,
+        amount,
+        party: None,
+        drops_pile: false,
+    }
 }
 
-/// What a teller's, an attendant's or the bounty office's line stated;
-/// nothing for any other line. A note withdrawal states only its
+fn with(kind: TransactionKind, amount: i64, party: &str) -> Stated {
+    Stated {
+        kind,
+        amount,
+        party: Some(party.trim().to_owned()),
+        drops_pile: false,
+    }
+}
+
+fn dropped(amount: i64, party: Option<&str>) -> Stated {
+    Stated {
+        kind: TransactionKind::Found,
+        amount,
+        party: party.map(str::to_owned),
+        drops_pile: true,
+    }
+}
+
+/// What a teller's, a shop's, an attendant's or the bounty office's line
+/// stated; nothing for any other line. A note withdrawal states only its
 /// surcharge: its amount is the `withdraw` typed, [`withdraw_typed`].
 #[must_use]
 pub fn line(line: &str) -> Vec<Stated> {
-    use TransactionKind::{Bounty, Deposit, Fee, Tip, Withdrawal};
+    use TransactionKind::{Bought, Bounty, Deposit, Fee, Found, Paid, Sold, Tip, Withdrawal};
     let line = line.trim();
     let mut found = Vec::new();
     if line.starts_with("You deposit ") {
@@ -86,13 +137,71 @@ pub fn line(line: &str) -> Vec<Stated> {
         && line.contains(" bounty point")
     {
         found.push(stated(Bounty, n));
+        if let Some(silver) = number_before(line, " silver.]") {
+            found.push(with(Found, silver, "bounty"));
+        }
     } else if let Some(fee) = number_before(line, " silver fee has been collected") {
         if let Some(tip) = number_after(line, "Your tip of ") {
             found.push(stated(Tip, tip));
         }
         found.push(stated(Fee, fee));
+    } else if (line.starts_with("He had ")
+        || line.starts_with("She had ")
+        || line.starts_with("It had "))
+        && let Some(n) = number_after(line, " had ")
+        && line.contains(" silvers on ")
+    {
+        found.push(dropped(n, None));
+    } else if line.starts_with("You rifle ")
+        && let Some(n) = number_after(line, "pockets and discover ")
+    {
+        found.push(dropped(n, Some("mug")));
+    } else if line.starts_with("You summon a swarm of corpse flies")
+        && let Some(n) = number_before(line, " coins on the ")
+    {
+        found.push(with(Found, n, CHARM));
+    } else if let Some(n) = number_after(line, "You gather the remaining ")
+        && line.contains(" coins")
+    {
+        found.push(with(Found, n, "box"));
+    } else if let Some((party, _)) = line.split_once(" takes your ")
+        && line.contains("glances at it briefly")
+        && let Some(n) = number_after(line, "hands you ")
+    {
+        found.push(with(Sold, n, party));
+    } else if let Some((party, _)) = line.split_once(" takes the ")
+        && let Some(n) = number_after(line, "hands you ").filter(|_| line.contains(" for it."))
+    {
+        found.push(with(Sold, n, party));
+    } else if let Some((party, _)) = line.split_once(" removes the gems and hands you a ")
+        && let Some(n) = number_after(line, " for ")
+    {
+        found.push(with(Sold, n, party));
+    } else if let Some((party, _)) = line.split_once(" takes the ")
+        && let Some(n) = number_after(line, "along with ")
+    {
+        found.push(with(Sold, n, party));
+    } else if let Some((party, rest)) = line.split_once(" takes the ")
+        && rest.contains("you offer in payment")
+        && let Some(n) = number_after(rest, "")
+    {
+        found.push(with(Bought, n, party));
+    } else if let Some(rest) = line.strip_prefix("You hand ")
+        && let Some((party, amount)) = rest.rsplit_once(' ')
+        && amount.starts_with("silver")
+        && let Some((party, digits)) = party.rsplit_once(' ')
+        && let Some(n) = number(digits)
+    {
+        found.push(with(Paid, n, party));
     }
     found
+}
+
+/// Whether `line` is a pile of coins picked up by hand, which states no
+/// amount: the pile's id, linked in the line, says whose it was.
+#[must_use]
+pub fn is_hand_pickup(line: &str) -> bool {
+    line.trim() == "You pick up some silver coins."
 }
 
 /// Whether `line` is a note withdrawal: the teller writing a note for the
@@ -144,7 +253,7 @@ fn number(digits: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use TransactionKind::{Bounty, Deposit, Fee, Tip, Withdrawal};
+    use TransactionKind::{Bought, Bounty, Deposit, Fee, Found, Paid, Sold, Tip, Withdrawal};
 
     use super::*;
 
@@ -189,16 +298,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pawnbroker_s_coins_are_not_a_withdrawal() {
-        assert!(
-            line(
-                "The pawnbroker takes your ayanad crystal, glances at it briefly, then hands you 81 silver coins."
-            )
-            .is_empty()
-        );
-    }
-
-    #[test]
     fn a_note_states_only_its_surcharge() {
         let mist = "The teller taps her quill thoughtfully on the counter and says, \"I'll have to give you a Mist Harbor promissory note for that amount.\"  She scribbles something onto a blank note and hands it to you, saying, \"There's a 0 silver surcharge in addition to that.  Your remaining balance is 620,394,399.  Have fun spending it!\"";
         assert!(line(mist).is_empty());
@@ -239,10 +338,109 @@ mod tests {
     }
 
     #[test]
-    fn bounty_points_earned() {
+    fn a_bounty_pays_points_and_silver() {
         assert_eq!(
             line("[You have earned 1609 bounty points, 770 experience points, and 1983 silver.]"),
-            vec![stated(Bounty, 1609)]
+            vec![stated(Bounty, 1609), with(Found, 1983, "bounty")]
+        );
+    }
+
+    #[test]
+    fn silver_found_on_a_search_a_charm_and_in_a_box() {
+        assert_eq!(line("He had 686 silvers on him."), vec![dropped(686, None)]);
+        assert_eq!(
+            line("You rifle her pockets and discover 311 silvers!"),
+            vec![dropped(311, Some("mug"))]
+        );
+        assert!(line("In your hasty search, you don't find anything worth taking.").is_empty());
+        assert_eq!(
+            line("She had 450 silvers on her."),
+            vec![dropped(450, None)]
+        );
+        assert_eq!(line("It had 61 silvers on it."), vec![dropped(61, None)]);
+        assert_eq!(
+            line(
+                "You summon a swarm of corpse flies from your silvery fossil charm, which takes off in search of silvers.  They locate a stack of 153 coins on the ground, reclaiming them and returning to you.  The corpse flies retreat back inside the charm."
+            ),
+            vec![with(Found, 153, CHARM)]
+        );
+        assert_eq!(
+            line(
+                "You summon a swarm of corpse flies from your silvery fossil charm, which takes off in search of silvers.  They locate some loose 1,204 coins on the floor, reclaiming them and returning to you.  The corpse flies retreat back inside the charm."
+            ),
+            vec![with(Found, 1204, CHARM)]
+        );
+        assert_eq!(
+            line("You gather the remaining 412 coins."),
+            vec![with(Found, 412, "box")]
+        );
+    }
+
+    #[test]
+    fn another_s_search_or_charm_is_not_yours() {
+        assert!(line("Zoleta searches a bloody halfling cannibal.").is_empty());
+        assert!(
+            line(
+                "Nisugi summons a swarm of corpse flies from his silvery fossil charm, which takes off in search of silvers.  They locate a stack of 153 coins on the ground, reclaiming them and returning to him.  The corpse flies retreat back inside the charm."
+            )
+            .is_empty()
+        );
+        assert!(line("Nisugi picks up some silver coins.").is_empty());
+    }
+
+    #[test]
+    fn a_sale_names_the_shop() {
+        assert_eq!(
+            line(
+                "Cendadric takes your small statue, glances at it briefly, then hands you 1,021 silver coins."
+            ),
+            vec![with(Sold, 1021, "Cendadric")]
+        );
+        assert_eq!(
+            line(
+                "The pawnbroker takes your ayanad crystal, glances at it briefly, then hands you 81 silver coins."
+            ),
+            vec![with(Sold, 81, "The pawnbroker")]
+        );
+        assert_eq!(
+            line(
+                "The jeweler Etaenia takes the gold ingot, gives it a careful examination and hands you 4,500 silver for it."
+            ),
+            vec![with(Sold, 4500, "The jeweler Etaenia")]
+        );
+        assert_eq!(
+            line(
+                "The jeweler Etaenia removes the gems and hands you a Mist Harbor promissory note for 25,312 silvers."
+            ),
+            vec![with(Sold, 25_312, "The jeweler Etaenia")]
+        );
+        assert_eq!(
+            line(
+                "The jeweler Etaenia takes the leather satchel, inspects the contents carefully, and removes the gems she is interested in.  She hands it back to you, along with 7,250 silver."
+            ),
+            vec![with(Sold, 7250, "The jeweler Etaenia")]
+        );
+    }
+
+    #[test]
+    fn an_offer_is_not_a_sale() {
+        assert!(
+            line(
+                "The jeweler Etaenia takes the platinum nugget and inspects it carefully before saying, \"I'll give you 2,000 silvers for it if you want to sell.\""
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_purchase_and_silver_handed_over() {
+        assert_eq!(
+            line("Poxy Pell takes the 2,000 silvers you offer in payment."),
+            vec![with(Bought, 2000, "Poxy Pell")]
+        );
+        assert_eq!(
+            line("You hand Kilvath 500 silvers."),
+            vec![with(Paid, 500, "Kilvath")]
         );
     }
 
@@ -257,8 +455,13 @@ mod tests {
     #[test]
     fn other_lines_state_nothing() {
         assert!(line("You have no acceptable notes to deposit here.").is_empty());
+        assert!(line("You have 1,500 silver with you.").is_empty());
         assert!(
             line("Halfwhistle says, \"Very well, Nisugi.  I'll expedite your task reassignment.\"")
+                .is_empty()
+        );
+        assert!(
+            line("You hand your silver flakes over to the attendant.  The attendant examines it and says, \"Very good sir, I shall add this to your collection immediately.\"")
                 .is_empty()
         );
     }

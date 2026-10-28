@@ -2950,6 +2950,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydra-loot"
+version = "0.1.0-beta.8"
+dependencies = [
+ "hydra-ledger",
+ "rusqlite",
+]
+
+[[package]]
 name = "hydra-map"
 version = "0.1.0-beta.8"
 dependencies = [

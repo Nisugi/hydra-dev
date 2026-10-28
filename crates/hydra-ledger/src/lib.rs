@@ -333,6 +333,33 @@ const MIGRATIONS: &[&str] = &[
         line TEXT NOT NULL
     );
     CREATE INDEX transactions_who_day ON transactions(instance, character, day, id);",
+    // 5: who was on the other side of a transaction (the shop, the person),
+    // and whose action produced what this character holds (the searcher
+    // whose coins were picked up); null, the character's own.
+    "ALTER TABLE transactions ADD COLUMN party TEXT;
+    ALTER TABLE transactions ADD COLUMN found_by TEXT;",
+    // 6: items as things, not as ids: an item is one row for as long as it
+    // is the same thing, and the ids the game gave it, one a session, are
+    // its `item_ids`. A relog or the locksmith pool gives an item a new id;
+    // the row stays.
+    "CREATE TABLE items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        name TEXT NOT NULL,
+        noun TEXT NOT NULL,
+        first_seen INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL
+    );
+    CREATE INDEX items_who ON items(instance, character, id);
+    CREATE TABLE item_ids (
+        item_id INTEGER NOT NULL REFERENCES items(id),
+        exist_id TEXT NOT NULL,
+        first_seen INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL,
+        PRIMARY KEY (item_id, exist_id)
+    );
+    CREATE INDEX item_ids_exist ON item_ids(exist_id, last_seen);",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the

@@ -398,16 +398,29 @@ heading held in it, not over rooms alone. Open with it:
   deposited by name at a bank (`deposit note|scrip|chit`) is sent as
   `deposit all`
   (`hydra-table`'s `deposit_rule`, built, not yet run live; a bank is a
-  room the map tags `bank`). Otherwise the gap closes by keeping note values by exist id
-  (the withdraw-note line hands the note as a link, the jeweler's line and a
-  look state a note's value) and reading a `deposit note` off them. Left
-  for later: `hydra import` reading transactions out of a
+  room the map tags `bank`). Silver found (own search or mug, charm, box, bounty), sold (shop
+  named), bought and paid are recorded too, with `party` and `found_by`
+  columns. Coin piles are followed by exist id across the household
+  (`hydra_silver::Piles`, one table a process): a search or mug states its
+  silver to the one who did it, the room then shows the pile, and whoever
+  of the household picks it up, by hand or charm, records it as `picked`
+  with the finder in `found_by`, not as new silver; a pile nobody here
+  dropped counts for the charm's stated amount and for nothing by hand.
+  Not yet run live. Left for later: silver handed to you by a player
+  (`X hands you N silvers`); `hydra import` reading transactions out of a
   recording (a note withdrawal's amount is the `withdraw` typed, which a
   recording holds among its sent bytes); silver picked up or sold, which
   the model does not yet read.
-- **Loot tracked** (`loottracker.lic`'s tables): held until the model
-  reads what is picked up, sold and found; the ledger file has room for
-  it, and the Reports window lists a family as it lists the others.
+- **Loot tracked**: `hydra-loot` holds item identity (an item row and
+  the ids it has worn: `items`, `item_ids`; the relog walk of two
+  inventories; the pool link by short name and order), tested, wired to
+  nothing yet. Next: the model reads searches, mugs, box contents and
+  appraisals; a recorder writes item rows and events and links sales; the
+  reports by finder and by household, the monthly cap. Open: the relog
+  walk needs the inventory at login, which only `_inventory manager`
+  gives, so a quiet ask at login is wanted (the author's call); the
+  snapshot lists a container's items by id, not the game's order, so two
+  of one name match in id order.
 - **The experience baseline across sessions** (`hydra-exp`'s `Tracker`):
   the first bar of a session sets the baseline, so a gain between a
   session's end and the next's first bar is not counted; seeding it from

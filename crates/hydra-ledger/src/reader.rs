@@ -47,7 +47,8 @@ const SNAPSHOT_COLUMNS: &str =
 /// The columns every login-reward query selects, in the order [`reward`] reads them.
 const REWARD_COLUMNS: &str =
     "at, game_time, instance, character, day, streak, bridges, reward, thanks, line";
-const TRANSACTION_COLUMNS: &str = "at, game_time, instance, character, day, kind, amount, line";
+const TRANSACTION_COLUMNS: &str =
+    "at, game_time, instance, character, day, kind, amount, line, party, found_by";
 
 /// A day's transactions summed by kind: each kind that has a row, with its sum.
 pub type Sums = Vec<(TransactionKind, i64)>;
@@ -421,6 +422,8 @@ fn transaction(row: &Sql<'_>) -> Result<Transaction, Error> {
         kind: TransactionKind::parse(&row.get::<_, String>(5)?),
         amount: row.get(6)?,
         line: row.get(7)?,
+        party: row.get(8)?,
+        found_by: row.get(9)?,
     })
 }
 

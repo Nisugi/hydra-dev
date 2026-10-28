@@ -211,8 +211,9 @@ fn insert_snapshot(conn: &Connection, s: &Snapshot) -> Result<(), Error> {
 /// comes, takes its place.
 fn insert_transaction(conn: &Connection, t: &Transaction) -> Result<(), Error> {
     conn.execute(
-        "INSERT INTO transactions (at, game_time, instance, character, day, kind, amount, line)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO transactions (at, game_time, instance, character, day, kind, amount, line,
+            party, found_by)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             t.stamp.at,
             t.stamp.game_time,
@@ -222,6 +223,8 @@ fn insert_transaction(conn: &Connection, t: &Transaction) -> Result<(), Error> {
             t.kind.as_str(),
             t.amount,
             t.line,
+            t.party,
+            t.found_by,
         ],
     )?;
     Ok(())

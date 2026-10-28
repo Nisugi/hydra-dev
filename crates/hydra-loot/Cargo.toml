@@ -1,0 +1,15 @@
+[package]
+name = "hydra-loot"
+description = "Items as things across sessions: one row for an item however many ids the game gives it, across a relog and the locksmith pool"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The rows written, and the file they go to.
+hydra-ledger = { path = "../hydra-ledger" }
+# The item rows, written as they are resolved, so an id's item is known at once.
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[lints]
+workspace = true

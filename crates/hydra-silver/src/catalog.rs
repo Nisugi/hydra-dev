@@ -17,12 +17,12 @@ pub const CATALOG: &[Entry] = &[
     Entry {
         name: "Silver today",
         words: "",
-        blurb: "Today's deposits, withdrawals, fees and bounty points, and the last ten lines",
+        blurb: "Today's silver in and out: found, sold, bought, paid, fees, banked, bounty points, and the last ten lines",
     },
     Entry {
         name: "Silver today, everyone",
         words: "all",
-        blurb: "Every character's deposits, withdrawals, fees and bounty points today",
+        blurb: "Every character's silver in and out today",
     },
 ];
 

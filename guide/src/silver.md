@@ -1,10 +1,12 @@
 # Silver and bounty points
 
-Hydra keeps what the bank's teller, a locksmith's attendant and the bounty
-office say about your silver and bounty points, one row a line in the
-ledger: every deposit and withdrawal, a note's surcharge, a locksmith's fee
-and tip, and the bounty points a task earned. Nothing is ever sent to the
-game to learn this; the rows come from the lines you would have read anyway.
+Hydra keeps what the game says about your silver and bounty points, one row
+a line in the ledger: silver found on your own searches, by the fossil
+charm, out of a box or with a bounty's reward; silver a shop paid you, with
+the shop named; silver you paid a shop or handed to someone; a locksmith's
+fee and tip; every deposit and withdrawal and a note's surcharge; and the
+bounty points a task earned. Nothing is ever sent to the game to learn
+this; the rows come from the lines you would have read anyway.
 
 A note withdrawal is the one line that never states its amount. Hydra takes
 it from the `withdraw` you typed just before, so a note written for a
@@ -18,13 +20,20 @@ A bank is a room the map knows as one.
 
 Ask for it on the command line:
 
-- `.silver` shows today's sums for this character: what was banked
-  (deposits less withdrawals), then each kind, and the last ten lines.
+- `.silver` shows today's sums for this character: silver in (found and
+  sold), out (bought, paid, fees and tips), the net, what was banked
+  (deposits less withdrawals), then each kind, picked up from a companion
+  among them, and the last ten lines.
 - `.silver all` shows every character's sums today.
 
 The game's day turns at midnight Eastern. Both are in **Menu → Reports**,
 under **Silver and bounty points**.
 
-Silver picked up in the field, or paid by a pawnbroker, is not yet
-recorded: the sums are what passed through the bank, the fees you paid, and
-the points you earned.
+Silver found is credited to whoever found it. When one of your characters
+searches or mugs, the game tells only that character what the pile holds,
+and the pile on the ground gets one id everyone sees. Hydra follows the
+pile by that id: when another of your characters picks it up, by hand or
+by the fossil charm, that is recorded as *picked*, with the finder named,
+and not as new silver, so a household's total counts it once. A pile
+nobody of yours dropped counts for what the charm says it held, and for
+nothing when picked up by hand, since that line states no amount.

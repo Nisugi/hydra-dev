@@ -239,6 +239,18 @@ pub enum TransactionKind {
     Tip,
     /// Bounty points earned for a task done.
     Bounty,
+    /// Silver that came to you without a sale: on a search of your own, by
+    /// the fossil charm, out of a box, with a bounty's reward.
+    Found,
+    /// Silver a shop paid for something sold.
+    Sold,
+    /// Silver a shop took for something bought.
+    Bought,
+    /// Silver handed to someone.
+    Paid,
+    /// A pile another character of the household dropped, picked up: theirs
+    /// by `found_by`, in this character's hands now; not new silver.
+    Picked,
 }
 
 impl TransactionKind {
@@ -251,6 +263,11 @@ impl TransactionKind {
             Self::Fee => "fee",
             Self::Tip => "tip",
             Self::Bounty => "bounty",
+            Self::Found => "found",
+            Self::Sold => "sold",
+            Self::Bought => "bought",
+            Self::Paid => "paid",
+            Self::Picked => "picked",
         }
     }
 
@@ -262,18 +279,40 @@ impl TransactionKind {
             "withdrawal" => Self::Withdrawal,
             "tip" => Self::Tip,
             "bounty" => Self::Bounty,
+            "found" => Self::Found,
+            "sold" => Self::Sold,
+            "bought" => Self::Bought,
+            "paid" => Self::Paid,
+            "picked" => Self::Picked,
             _ => Self::Fee,
         }
     }
 
     /// Every kind, in the order a report lists them.
-    pub const ALL: [Self; 5] = [
-        Self::Deposit,
-        Self::Withdrawal,
+    pub const ALL: [Self; 10] = [
+        Self::Found,
+        Self::Picked,
+        Self::Sold,
+        Self::Bought,
+        Self::Paid,
         Self::Fee,
         Self::Tip,
+        Self::Deposit,
+        Self::Withdrawal,
         Self::Bounty,
     ];
+
+    /// Whether the kind is silver coming in.
+    #[must_use]
+    pub const fn is_income(self) -> bool {
+        matches!(self, Self::Found | Self::Sold)
+    }
+
+    /// Whether the kind is silver going out, the bank aside.
+    #[must_use]
+    pub const fn is_outgo(self) -> bool {
+        matches!(self, Self::Bought | Self::Paid | Self::Fee | Self::Tip)
+    }
 }
 
 /// One line's worth of silver or bounty points, as the game stated it.
@@ -289,6 +328,12 @@ pub struct Transaction {
     pub kind: TransactionKind,
     /// How much: silver, or bounty points.
     pub amount: i64,
+    /// The shop or person on the other side, when the line names them.
+    pub party: Option<String>,
+    /// Whose action produced it, when not the character's own: the
+    /// searcher whose coins this character picked up. `None`, the
+    /// character's.
+    pub found_by: Option<String>,
     /// The line, whole.
     pub line: String,
 }

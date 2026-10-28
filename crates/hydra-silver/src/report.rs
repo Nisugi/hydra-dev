@@ -6,9 +6,9 @@ use hydra_net::eastern;
 
 /// What `.silver help` says.
 pub const HELP: &[&str] = &[
-    "silver           this character: today's deposits, withdrawals, fees and bounty points, and the last ten lines",
-    "silver all       every character's deposits, withdrawals, fees and bounty points today",
-    "The game's day turns at midnight Eastern. Nothing is ever sent to the game: the amounts are read off what the teller, the locksmith and the bounty office say.",
+    "silver           this character today: silver in (found, sold) and out (bought, paid, fees, tips), banked, each kind, and the last ten lines",
+    "silver all       every character's silver in and out today",
+    "The game's day turns at midnight Eastern. Nothing is ever sent to the game: the amounts are read off what the teller, the shops, the locksmith and the bounty office say.",
 ];
 
 /// How many transactions the character's own list shows.
@@ -73,12 +73,19 @@ pub fn own(
         lines.push("No transaction is on file.".to_owned());
     }
     for t in recent {
+        let party = match (t.party.as_deref(), t.found_by.as_deref()) {
+            (Some(party), Some(finder)) => format!(" ({party}, {finder}'s)"),
+            (Some(party), None) => format!(" ({party})"),
+            (None, Some(finder)) => format!(" ({finder}'s)"),
+            (None, None) => String::new(),
+        };
         lines.push(format!(
-            "{} {}  {:<10} {:>12}  {}",
+            "{} {}  {:<10} {:>12}{}  {}",
             t.day,
             clock(t.stamp.at),
             t.kind.as_str(),
             commas(t.amount),
+            party,
             t.line
         ));
     }
@@ -99,16 +106,32 @@ pub fn all(today: &str, everyone: &[(Who, Sums)]) -> Vec<String> {
     lines
 }
 
-/// A day's sums as lines: banked (deposits less withdrawals), then each
-/// kind that has a row.
+/// A day's sums as lines: in (found and sold), out (bought, paid, fees and
+/// tips), net, banked (deposits less withdrawals), then each kind that has
+/// a row.
 fn summed(sums: &[(TransactionKind, i64)]) -> Vec<String> {
     let of = |kind: TransactionKind| {
         sums.iter()
             .find(|(k, _)| *k == kind)
             .map_or(0, |(_, sum)| *sum)
     };
+    let total = |pick: fn(TransactionKind) -> bool| {
+        sums.iter()
+            .filter(|(k, _)| pick(*k))
+            .map(|(_, sum)| *sum)
+            .sum::<i64>()
+    };
+    let (came, went) = (
+        total(TransactionKind::is_income),
+        total(TransactionKind::is_outgo),
+    );
     let banked = of(TransactionKind::Deposit) - of(TransactionKind::Withdrawal);
-    let mut lines = vec![format!("{:<12} {:>12}", "banked", commas(banked))];
+    let mut lines = vec![
+        format!("{:<12} {:>12}", "in", commas(came)),
+        format!("{:<12} {:>12}", "out", commas(went)),
+        format!("{:<12} {:>12}", "net", commas(came - went)),
+        format!("{:<12} {:>12}", "banked", commas(banked)),
+    ];
     for kind in TransactionKind::ALL {
         if sums.iter().any(|(k, _)| *k == kind) {
             lines.push(format!("{:<12} {:>12}", kind.as_str(), commas(of(kind))));
@@ -147,14 +170,24 @@ mod tests {
             (TransactionKind::Deposit, 10_000),
             (TransactionKind::Withdrawal, 2_500),
             (TransactionKind::Bounty, 1609),
+            (TransactionKind::Found, 3_000),
+            (TransactionKind::Sold, 5_000),
+            (TransactionKind::Fee, 1_200),
         ];
         let lines = own(&who, "2026-10-28", &sums, &[]);
+        let row = |name: &str, value: &str| format!("{name:<12} {value:>12}");
         assert_eq!(lines[0], "Nisugi, today (2026-10-28):");
-        assert_eq!(lines[1], format!("{:<12} {:>12}", "banked", "7,500"));
-        assert_eq!(lines[2], format!("{:<12} {:>12}", "deposit", "10,000"));
-        assert_eq!(lines[3], format!("{:<12} {:>12}", "withdrawal", "2,500"));
-        assert_eq!(lines[4], format!("{:<12} {:>12}", "bounty", "1,609"));
-        assert_eq!(lines[5], "No transaction is on file.");
+        assert_eq!(lines[1], row("in", "8,000"));
+        assert_eq!(lines[2], row("out", "1,200"));
+        assert_eq!(lines[3], row("net", "6,800"));
+        assert_eq!(lines[4], row("banked", "7,500"));
+        assert_eq!(lines[5], row("found", "3,000"));
+        assert_eq!(lines[6], row("sold", "5,000"));
+        assert_eq!(lines[7], row("fee", "1,200"));
+        assert_eq!(lines[8], row("deposit", "10,000"));
+        assert_eq!(lines[9], row("withdrawal", "2,500"));
+        assert_eq!(lines[10], row("bounty", "1,609"));
+        assert_eq!(lines[11], "No transaction is on file.");
     }
 
     #[test]

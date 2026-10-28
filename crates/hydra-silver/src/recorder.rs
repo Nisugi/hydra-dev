@@ -1,11 +1,12 @@
-//! The recorder: a task on a session that hears the game's lines, and the
-//! lines typed, and writes each transaction stated.
+//! The recorder: a task on a session that hears the game's lines, the room's
+//! objects and the lines typed, and writes each transaction stated.
 
 use hydra_ledger::{Row, Stamp, Who, Writer};
 use hydra_protocol::Frame;
 use hydra_session::{Event, SessionHandle};
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::piles::Piles;
 use crate::watcher::Watcher;
 
 /// Start recording `who`'s silver and bounty points on `handle`, writing to
@@ -22,16 +23,22 @@ async fn run(handle: &SessionHandle, writer: &Writer, who: &Who) {
     let Some((_, mut events)) = handle.join().await else {
         return;
     };
-    let mut watcher = Watcher::new();
+    let mut watcher = Watcher::new(who.clone(), Piles::shared());
     loop {
         match events.recv().await {
             Ok(Event::Frame(frame)) => {
-                if let Frame::Text(text) = &*frame {
-                    for heard in watcher.hear(text) {
-                        let row = heard.at(who, Stamp::now(None));
-                        if writer.record(Row::Transaction(row)).await.is_err() {
-                            return;
-                        }
+                let heard = match &*frame {
+                    Frame::Text(text) => watcher.hear(text),
+                    Frame::Component { id, body } if id == "room objs" => {
+                        watcher.room_objects(body);
+                        Vec::new()
+                    }
+                    _ => Vec::new(),
+                };
+                for heard in heard {
+                    let row = heard.at(who, Stamp::now(None));
+                    if writer.record(Row::Transaction(row)).await.is_err() {
+                        return;
                     }
                 }
             }
