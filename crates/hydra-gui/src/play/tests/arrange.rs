@@ -335,7 +335,7 @@ fn a_widget_dragged_out_shows_where_it_goes() {
     scene.snapshot.state.roundtime_ends = None;
     let mut harness = Harness::builder()
         .with_size((1000.0, 700.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
     harness.run();
     harness.state_mut().play.arranging = true;

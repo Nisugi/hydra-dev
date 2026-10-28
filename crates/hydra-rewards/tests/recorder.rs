@@ -48,6 +48,22 @@ async fn until(mut done: impl FnMut() -> bool) -> bool {
     false
 }
 
+/// Until the session's state satisfies `done`, or a while.
+async fn state_until(
+    handle: &SessionHandle,
+    mut done: impl FnMut(&hydra_session::Snapshot) -> bool,
+) -> bool {
+    for _ in 0..600 {
+        if let Some(snapshot) = handle.snapshot().await
+            && done(&snapshot)
+        {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
 fn rewards(ledger: &Ledger) -> Vec<Reward> {
     ledger
         .reader()
@@ -91,4 +107,20 @@ async fn the_login_lines_become_one_row_a_day() {
     game.say(LOGIN);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(rewards(&ledger).len(), 1);
+}
+
+/// The recorder lets go of the session as it ends: with the game hung up,
+/// the test's handle is the last one held, so the session's log, events
+/// and state go with it.
+#[tokio::test]
+async fn the_recorder_lets_go_of_a_session_that_ended() {
+    let (handle, game, _ledger, _scratch) = session("ended");
+    assert!(state_until(&handle, |s| s.lifecycle == State::Ready).await);
+    assert!(handle.holders() > 1, "the recorder holds the session");
+    game.hang_up();
+    assert!(
+        until(|| handle.holders() == 1).await,
+        "still held by {} more",
+        handle.holders() - 1
+    );
 }

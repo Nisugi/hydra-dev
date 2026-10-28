@@ -3,6 +3,10 @@
 //! saying any mix of label, numbers and percent. The last test renders every
 //! kind at once and compares it with `tests/snapshots/bars.png`.
 
+#[cfg(test)]
+#[path = "../src/test_gpu.rs"]
+mod test_gpu;
+
 use hydra_gui::bar::{Amount, Bar, Fills, Overlay, Place, Says};
 use hydra_ui::theme::Token;
 
@@ -203,7 +207,7 @@ fn a_bar_is_the_size_it_was_given() {
 fn the_bars_as_drawn() {
     let mut harness = Harness::builder()
         .with_size((460.0, 280.0))
-        .wgpu()
+        .renderer(test_gpu::renderer())
         .build_ui_state(gallery, Drawn::default());
     harness.run();
     picture(&mut harness, "bars");
@@ -225,7 +229,7 @@ fn a_bars_end_is_at_its_right_and_its_name_cut_short_before_it() {
     ];
     let mut harness = Harness::builder()
         .with_size((220.0, 80.0))
-        .wgpu()
+        .renderer(test_gpu::renderer())
         .build_ui(move |ui| {
             for (name, end, percent) in rows {
                 ui.add(
@@ -480,7 +484,7 @@ type RoundArt = (hydra_gui::bar::Kit, [egui::TextureHandle; 7]);
 fn the_orbs_and_rings_as_drawn() {
     let mut harness = Harness::builder()
         .with_size((300.0, 220.0))
-        .wgpu()
+        .renderer(test_gpu::renderer())
         .build_ui_state(round_gallery, None);
     harness.run();
     picture(&mut harness, "orbs");

@@ -420,11 +420,11 @@ pub struct TargetListConfig {
     pub status_abbrev: HashMap<String, String>,
     /// Nouns to exclude from room objs parsing (e.g., "arm", "coal")
     pub excluded_nouns: Vec<String>,
-    /// Text color for AscensionBoss/MiniBoss creatures (from <crtrStatus>)
+    /// Text color for AscensionBoss/MiniBoss creatures (from `<crtrStatus>`)
     pub boss_color: Option<String>,
-    /// Text color for "challenging" creatures (from <crtrStatus>)
+    /// Text color for "challenging" creatures (from `<crtrStatus>`)
     pub challenging_color: Option<String>,
-    /// Text color for dead players (room roster "the body of <name>") and,
+    /// Text color for dead players (room roster `the body of <name>`) and,
     /// by extension, any entry flagged dead. Dim by default so corpses read
     /// as faded rather than competing with living players.
     pub dead_color: Option<String>,

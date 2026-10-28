@@ -24,6 +24,8 @@ tokio = { version = "1", features = ["rt", "sync", "time"] }
 [dev-dependencies]
 # The fixtures' frames, for a hunt replayed without a game.
 hydra-protocol = { path = "../hydra-protocol" }
+# A session over a stand-in for the game, for the listener's test.
+hydra-net = { path = "../hydra-net" }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 [lints]

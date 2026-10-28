@@ -101,7 +101,7 @@ fn needs(widget: &Widget) -> u16 {
 /// Each of `design`'s cells' place, from the card's inside's top left --
 /// none for a cell that shows nothing -- and the card's inside, in columns
 /// and rows: each cell as scaled, at least as wide as its words
-/// ([`needs`]), and pushed along past those before it on its rows, a cell
+/// (`needs`), and pushed along past those before it on its rows, a cell
 /// between them at the least; the inside the design's, as wide as its
 /// cells reach, never smaller than [`NARROWEST`] by [`SHORTEST`].
 #[must_use]

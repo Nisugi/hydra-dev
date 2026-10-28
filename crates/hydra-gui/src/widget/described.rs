@@ -606,7 +606,7 @@ mod tests {
         let snapshot = watering_hole();
         let mut harness = Harness::builder()
             .with_size((420.0, 220.0))
-            .wgpu()
+            .renderer(crate::test_gpu::renderer())
             .build_ui(move |ui| {
                 let _ = room(ui, Some(&snapshot), parts, (true, None));
             });

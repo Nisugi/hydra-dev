@@ -5,7 +5,7 @@
 //! it; one bound to nothing types, or moves the line, as keys do.
 //!
 //! The files are read again when they change, looked at no oftener than
-//! every [`LOOK_EVERY`]: a key changed on the windows' Keys page, or by
+//! every `LOOK_EVERY`: a key changed on the windows' Keys page, or by
 //! hand, works here a moment later.
 //!
 //! A terminal names the key that typed a character, not always the key: a

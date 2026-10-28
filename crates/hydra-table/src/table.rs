@@ -190,7 +190,7 @@ impl Table {
     /// Start `login` with `password` and seat it; its password kept in the
     /// keyring once proven when `keep`. Started with a `team`, its windows
     /// go where that team keeps them. It is shown as the team's mode says,
-    /// or on its own as its settings say ([`shown_as`]): no play window
+    /// or on its own as its settings say (`shown_as`): no play window
     /// kept unless it is shown in one, the web page served for it, or a
     /// terminal opened on it.
     ///

@@ -240,7 +240,7 @@ mod tests {
         let kept = merchants();
         let mut harness = Harness::builder()
             .with_size((320.0, 200.0))
-            .wgpu()
+            .renderer(crate::test_gpu::renderer())
             .build_ui(move |ui| {
                 let refs: Vec<&Merchant> = kept.iter().collect();
                 let _ = listed(ui, Id::new("merchants"), &refs, Some(1_000), true);

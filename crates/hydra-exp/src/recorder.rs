@@ -66,6 +66,7 @@ async fn run(handle: &SessionHandle, writer: &Writer, tracker: &mut Tracker) {
                 _ => false,
             },
             Ok(Event::Prompt(_)) => std::mem::take(&mut marked),
+            Ok(event) if event.ends() => return,
             Ok(_) | Err(RecvError::Lagged(_)) => false,
             Err(RecvError::Closed) => return,
         };

@@ -1222,7 +1222,7 @@ impl TextWindow {
     }
 
     /// Get the last N wrapped lines for saving to widget state
-    /// Returns lines as Vec of Vec<TextSegment> (line segments)
+    /// Returns lines as `Vec<Vec<TextSegment>>` (line segments)
     #[must_use]
     pub fn get_lines_for_save(&self, max: usize) -> Vec<Vec<TextSegment>> {
         let start_idx = self.wrapped_lines.len().saturating_sub(max);

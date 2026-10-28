@@ -69,6 +69,7 @@ async fn listen(handle: &SessionHandle, tx: mpsc::Sender<Sent>) {
         let sent = tokio::select! {
             event = events.recv() => match event {
                 Ok(Event::Combat(facts)) => Sent::Facts(Arc::clone(&facts.0)),
+                Ok(event) if event.ends() => return,
                 Ok(_) | Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => return,
             },

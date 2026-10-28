@@ -655,7 +655,7 @@ pub(crate) fn pictured() -> Harness<'static, Scene> {
     scene.snapshot.state.roundtime_ends = None;
     let mut harness = Harness::builder()
         .with_size((1000.0, 700.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
     harness.run();
     harness
@@ -747,7 +747,7 @@ fn a_framed_window_wears_the_kit_as_its_border() {
     made_kit(&crate::frames::frames_in(&dir));
     let mut harness = Harness::builder()
         .with_size((1000.0, 700.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), Scene::new());
     let plain = hydra_ui::theme::Outfit::default();
     let outfit = hydra_ui::theme::Outfit {

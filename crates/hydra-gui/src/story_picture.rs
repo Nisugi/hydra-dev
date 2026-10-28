@@ -603,7 +603,7 @@ mod tests {
         let shown = placed(&data_uri(), Some(48));
         let mut harness = Harness::builder()
             .with_size((240.0, 120.0))
-            .wgpu()
+            .renderer(crate::test_gpu::renderer())
             .build_ui(move |ui| {
                 ui.label("A gnomish tinker sets out her wares.");
                 draw(ui, &shown);

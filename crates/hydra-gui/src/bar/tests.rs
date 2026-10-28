@@ -340,7 +340,7 @@ fn a_bars_words_as_coloured() {
 fn an_orb_wears_the_shipped_glass_and_fills_by_area() {
     let mut harness = egui_kittest::Harness::builder()
         .with_size((400.0, 140.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui(move |ui| {
             ui.horizontal(|ui| {
                 for percent in [0, 40, 100] {
@@ -461,7 +461,7 @@ fn the_vitals_stack_as_drawn() {
     use super::stack::{Art, Part, Stack};
     let mut harness = egui_kittest::Harness::builder()
         .with_size((220.0, 220.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui(move |ui| {
             let part = |percent, color| Part {
                 amount: Some(amount(percent)),
@@ -532,7 +532,7 @@ fn a_vessel_fills_by_its_glass_as_drawn() {
     let mut kept = None;
     let mut harness = egui_kittest::Harness::builder()
         .with_size((300.0, 110.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui(move |ui| {
             let (vessel, _) = kept.get_or_insert_with(|| made(ui.ctx())).clone();
             ui.horizontal(|ui| {
@@ -588,7 +588,7 @@ fn an_emblem_panel_as_drawn() {
     let mut kept = None;
     let mut harness = egui_kittest::Harness::builder()
         .with_size((330.0, 150.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui(move |ui| {
             let emblem = kept.get_or_insert_with(|| made(ui.ctx())).clone();
             ui.horizontal(|ui| {

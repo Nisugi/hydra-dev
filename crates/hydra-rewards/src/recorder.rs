@@ -39,6 +39,7 @@ async fn run(handle: &SessionHandle, writer: &Writer, who: &Who) {
                     }
                 }
             }
+            Ok(event) if event.ends() => return,
             Ok(_) | Err(RecvError::Lagged(_)) => {}
             Err(RecvError::Closed) => return,
         }

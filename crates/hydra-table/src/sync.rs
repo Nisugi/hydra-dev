@@ -119,6 +119,7 @@ pub(crate) fn start(handle: &SessionHandle, dir: PathBuf) {
         // Seated before the login burst named the character: wait for it.
         while named.is_none() {
             match events.recv().await {
+                Ok(event) if event.ends() => return,
                 Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
             }

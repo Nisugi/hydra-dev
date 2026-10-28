@@ -239,7 +239,7 @@ fn the_split_as_drawn() {
     }
     let mut harness = Harness::builder()
         .with_size((400.0, 300.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui_state(
             |ui, story: &mut Story| {
                 let seen = Seen {

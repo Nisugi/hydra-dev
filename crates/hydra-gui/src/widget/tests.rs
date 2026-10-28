@@ -384,7 +384,7 @@ fn indicators_and_effects_as_drawn() {
     let story = story();
     let mut harness = Harness::builder()
         .with_size((340.0, 220.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui(move |ui| {
             let seen = Seen {
                 snapshot: Some(&ashryn),
@@ -622,7 +622,7 @@ fn the_compass_and_combat_as_drawn() {
     }];
     let mut harness = Harness::builder()
         .with_size((420.0, 150.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui(move |ui| {
             let seen = Seen {
                 snapshot: Some(&ashryn),

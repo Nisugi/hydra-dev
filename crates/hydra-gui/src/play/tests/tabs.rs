@@ -618,7 +618,7 @@ fn a_tab_stack_as_drawn() {
     scene.snapshot.state.roundtime_ends = None;
     let mut harness = Harness::builder()
         .with_size((1000.0, 700.0))
-        .wgpu()
+        .renderer(crate::test_gpu::renderer())
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
     harness.run();
     hydra_and_thoughts(&mut harness);

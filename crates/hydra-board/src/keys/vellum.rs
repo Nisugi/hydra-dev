@@ -8,7 +8,7 @@
 //! | `[app]`'s `start_search`, `next_search_match`, `prev_search_match` | Find, Find next, Find previous |
 //! | a key, `ctrl+alt+f5`, `num_8`, `page_up`, `[` | its winit name: `Ctrl+Alt+F5`, `Numpad8`, `PageUp`, `BracketLeft` |
 //! | `{ macro_text = "..." }` | a send macro: `\r` between commands and `s2` a wait, as in Vellum; sent with or without a last `\r`, as Vellum sends it |
-//! | an action | Hydra's action for the same ([`ACTIONS`]) |
+//! | an action | Hydra's action for the same (`ACTIONS`) |
 //!
 //! **Vellum's own defaults are left.** Vellum writes its shipped keys into
 //! every player's global file, so a key found at one of them is Vellum's,

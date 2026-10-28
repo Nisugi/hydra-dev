@@ -163,3 +163,19 @@ fn every_catalogued_report_parses_and_a_run_never_writes() {
     assert!(refused.contains("never clicked"), "{refused}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The recorder lets go of the session as it ends: with the game hung up,
+/// the test's handle is the last one held, so the session's log, events
+/// and state go with it.
+#[tokio::test]
+async fn the_recorder_lets_go_of_a_session_that_ended() {
+    let (handle, game, _ledger, _scratch) = session("ended");
+    assert!(state_until(&handle, |s| s.lifecycle == State::Ready).await);
+    assert!(handle.holders() > 1, "the recorder holds the session");
+    game.hang_up();
+    assert!(
+        until(|| handle.holders() == 1).await,
+        "still held by {} more",
+        handle.holders() - 1
+    );
+}

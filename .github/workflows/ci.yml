@@ -99,7 +99,9 @@ jobs:
         if: runner.os == 'Linux'
         env:
           RUSTDOCFLAGS: -D warnings
-      - run: cargo test --workspace
+      # Every crate's tests run whatever fails before them, so one run shows
+      # every failure rather than the first.
+      - run: cargo test --workspace --no-fail-fast
 
       # A snapshot that no longer matches leaves its new picture and the
       # difference beside it; both are kept so the failure can be seen.

@@ -5,7 +5,7 @@
 //! **Hydra's defaults live in the code** (`defaults.rs`); the keybinds file
 //! holds only what the player added or changed, a key written `""` unbinding
 //! a default. A character's own keys file goes over it, and each holds ten
-//! macro sets ([`file`]).
+//! macro sets ([`mod@file`]).
 //!
 //! **A key is named by its winit code** -- `Numpad8`, `F13`, `KeyA`,
 //! `ArrowUp` -- with `ctrl+`, `shift+`, `alt+` or `cmd+` before it. The

@@ -172,6 +172,8 @@ pub struct SessionHandle {
     /// What the player last copied in the story, with its links, for
     /// `.note clip`: a window or the page puts it here as the copy is made.
     clip: std::sync::Arc<std::sync::Mutex<Option<crate::notes::Clip>>>,
+    /// Shared by every clone, to count them ([`Self::holders`]).
+    held: std::sync::Arc<()>,
 }
 
 /// What takes a typed line, by its text: `true` when it was taken, and the
@@ -274,6 +276,7 @@ impl SessionHandle {
             aliases: std::sync::Arc::default(),
             alias_waits: std::sync::Arc::default(),
             clip: std::sync::Arc::default(),
+            held: std::sync::Arc::default(),
             taker: std::sync::Arc::default(),
         }
     }
@@ -345,6 +348,14 @@ impl SessionHandle {
     pub(crate) fn let_go(&self) {
         self.desk.let_go();
         self.taker.let_go();
+    }
+
+    /// How many handles on this session are held, this one among them.
+    /// Once the session has ended, each beyond the caller's keeps its log,
+    /// its events and what it holds alive.
+    #[must_use]
+    pub fn holders(&self) -> usize {
+        std::sync::Arc::strong_count(&self.held)
     }
 
     /// What stops work a typed line set going: cancelled when the player

@@ -2,7 +2,7 @@
 //!
 //! Renders GameState.objectives as a scrollable list: quest name with
 //! cadence, location, description, rewards, and a clickable action line
-//! (e.g. [Accept]) that sends the feed's verbatim command.
+//! (e.g. `[Accept]`) that sends the feed's verbatim command.
 
 use crate::vellum::data::{LinkData, ObjectivesContent};
 use ratatui::{buffer::Buffer, layout::Rect};
@@ -158,7 +158,7 @@ impl QuestsWindow {
     }
 
     /// Handle a click; returns the game command to send when an action line
-    /// (e.g. [accept]) was clicked.
+    /// (e.g. `[accept]`) was clicked.
     #[must_use]
     pub fn handle_click(&self, y: u16, area: Rect) -> Option<String> {
         let link = self.widget.handle_click(0, y, area)?;

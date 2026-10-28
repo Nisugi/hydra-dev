@@ -68,7 +68,8 @@ mod tests {
     /// A child started through [`command`] has Hydra's environment, less its
     /// password. Rust 2024 makes setting a variable in this process unsafe,
     /// so this test runs itself again in a process that has one, and that
-    /// process starts Ruby and asks what it sees.
+    /// process starts the system's own lister of the environment, which
+    /// every machine has, and reads what it sees.
     #[tokio::test]
     async fn a_child_is_never_handed_a_password() {
         if std::env::var_os(PROBE).is_none() {
@@ -89,14 +90,21 @@ mod tests {
             assert!(said.contains("1 passed"), "the inner run ran: {said}");
             return;
         }
-        let ruby = crate::find_ruby().expect("Ruby, which the CI runners have");
-        let seen = command(ruby)
-            .args(["-e", "print ENV.keys.join(\"\\n\")"])
-            .output()
-            .await
-            .unwrap();
-        let names = String::from_utf8_lossy(&seen.stdout);
-        let names: Vec<&str> = names.lines().collect();
+        let mut lister = if cfg!(windows) {
+            command("cmd")
+        } else {
+            command("env")
+        };
+        if cfg!(windows) {
+            lister.args(["/c", "set"]);
+        }
+        let seen = lister.output().await.unwrap();
+        assert!(seen.status.success(), "the environment was listed");
+        let printed = String::from_utf8_lossy(&seen.stdout);
+        let names: Vec<&str> = printed
+            .lines()
+            .filter_map(|line| line.split_once('=').map(|(name, _)| name))
+            .collect();
         assert!(names.contains(&KEPT), "the rest is inherited: {names:?}");
         assert!(
             !names.iter().any(|name| is_password(OsStr::new(name))),

@@ -109,3 +109,13 @@ pub enum Event {
         detail: String,
     },
 }
+
+impl Event {
+    /// Whether it says the session has ended: nothing follows it, so a
+    /// listener holding the session's handle stops here rather than
+    /// waiting for a stream its own handle keeps open.
+    #[must_use]
+    pub const fn ends(&self) -> bool {
+        matches!(self, Self::StateChanged(State::Closed))
+    }
+}

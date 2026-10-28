@@ -324,7 +324,7 @@ impl Trip {
     }
 
     /// Whether the crossing under way is waiting on the game to carry the
-    /// walker or answer it ([`Run::awaiting`]): a room the map does not
+    /// walker or answer it (`Run::awaiting`): a room the map does not
     /// know is then the ride, not the walker lost.
     #[must_use]
     pub fn awaiting(&self) -> bool {

@@ -51,6 +51,8 @@ mod story_picture;
 mod stream_editor;
 mod surveyor;
 mod teams;
+#[cfg(test)]
+mod test_gpu;
 mod text;
 mod theme;
 mod theme_editor;
