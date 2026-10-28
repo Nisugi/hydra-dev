@@ -1350,10 +1350,13 @@ input:focus-visible {
   border: 0;
 }
 
-@media (max-width: 1050px) {
-  /* Too narrow for every zone at once: the wide layout scrolls in its own
-     box, the height of what is shown, rather than the page scrolling, which
-     the app holds still so the keyboard cannot push it off the screen. */
+@media (max-width: 819px) {
+  /* Too narrow for every zone at once -- a phone, a small tablet upright;
+     a larger tablet upright keeps the three columns: the wide layout
+     scrolls in its own box, the height of what is shown, rather than the
+     page scrolling, which the app holds still so the keyboard cannot push
+     it off the screen. The centre goes first across the whole width, the
+     left and right side by side under it. */
   .desktop-shell {
     height: var(--vvh, 100dvh);
     min-height: 0;
@@ -1378,9 +1381,9 @@ input:focus-visible {
     min-height: 980px;
     flex: 1 0 980px;
     grid-template-areas:
-      "left center"
-      "right right";
-    grid-template-columns: minmax(180px, 0.8fr) minmax(0, 2.2fr);
+      "center center"
+      "left right";
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: 560px 420px;
   }
 
