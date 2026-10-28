@@ -84,6 +84,9 @@ pub const WEB_PORT: u16 = 8040;
 /// after something has, before it starts fresh, unless chosen: a minute.
 pub const FRESH_AFTER: u32 = 60;
 
+/// The most seconds idle before a terminal covers itself: a day.
+pub const WORK_IDLE_MOST: u32 = 86_400;
+
 /// The most seconds the setting takes: a day.
 const FRESH_MOST: u32 = 24 * 60 * 60;
 
@@ -144,6 +147,14 @@ struct File {
     own_terminals: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     terminal_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    work_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    work_scene: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    work_on_focus_lost: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    work_after_idle: Option<u32>,
 }
 
 /// How the windows are drawn on Windows: the graphics API wgpu opens.
@@ -288,6 +299,38 @@ impl Own {
             .terminal_title
             .as_deref()
             .unwrap_or(TERMINAL_TITLE)
+    }
+
+    /// The prompt work mode draws the command line after, over the scene's
+    /// own: `None` unless chosen.
+    #[must_use]
+    pub fn work_prompt(&self) -> Option<&str> {
+        self.file
+            .work_prompt
+            .as_deref()
+            .filter(|prompt| !prompt.is_empty())
+    }
+
+    /// The scene work mode plays and keeps to, by name; `None`, one at
+    /// random each time round.
+    #[must_use]
+    pub fn work_scene(&self) -> Option<&str> {
+        self.file
+            .work_scene
+            .as_deref()
+            .filter(|scene| !scene.is_empty())
+    }
+
+    /// Whether a terminal covers itself when its window loses the focus.
+    #[must_use]
+    pub fn work_on_focus_lost(&self) -> bool {
+        self.file.work_on_focus_lost.unwrap_or(false)
+    }
+
+    /// Seconds without a key before a terminal covers itself; 0, never.
+    #[must_use]
+    pub fn work_after_idle(&self) -> u32 {
+        self.file.work_after_idle.unwrap_or(0)
     }
 
     /// How loud every sound plays, a percent: 100 unless chosen.
@@ -496,6 +539,18 @@ impl Own {
                 self.hub_row(),
                 self.own_terminals_row(),
                 self.terminal_title_row(),
+                heading("Work mode"),
+                self.work_prompt_row(),
+                self.work_scene_row(),
+                toggle(
+                    "work_on_focus_lost",
+                    "Cover on focus lost",
+                    "A terminal covers itself with work mode (.work) when its window loses \
+                     the focus, as you click away; .work lifts it.",
+                    self.work_on_focus_lost(),
+                    self.file.work_on_focus_lost,
+                ),
+                self.work_after_idle_row(),
                 heading("Sound"),
                 self.volume_row(),
                 heading("Merchants"),
@@ -630,6 +685,58 @@ impl Own {
             kind: RowKind::Text,
             value: Value::Text(self.terminal_title().to_owned()),
             here: self.file.terminal_title.is_some(),
+            from: None,
+            needs: None,
+        }
+    }
+
+    /// The *Work mode prompt* row of the page.
+    fn work_prompt_row(&self) -> Row {
+        Row {
+            key: "work_prompt".to_owned(),
+            label: "Work mode prompt".to_owned(),
+            help: "What the command line is drawn after while a terminal is covered by \
+                   work mode (.work): PS C:\\src{dir}> or ops@web-03:~{dir}$ , where {dir} \
+                   is where the scene has gone, with a space after it. Empty, each scene's own."
+                .to_owned(),
+            kind: RowKind::Text,
+            value: Value::Text(self.work_prompt().unwrap_or("").to_owned()),
+            here: self.file.work_prompt.is_some(),
+            from: None,
+            needs: None,
+        }
+    }
+
+    /// The *Work mode scene* row of the page.
+    fn work_scene_row(&self) -> Row {
+        Row {
+            key: "work_scene".to_owned(),
+            label: "Work mode scene".to_owned(),
+            help: "The scene work mode plays and keeps to: curl, build, tail or ssh, or a \
+                   file of your own in global/work. Empty, one at random each time round."
+                .to_owned(),
+            kind: RowKind::Text,
+            value: Value::Text(self.work_scene().unwrap_or("").to_owned()),
+            here: self.file.work_scene.is_some(),
+            from: None,
+            needs: None,
+        }
+    }
+
+    /// The *Cover after idle* row of the page.
+    fn work_after_idle_row(&self) -> Row {
+        Row {
+            key: "work_after_idle".to_owned(),
+            label: "Cover after idle".to_owned(),
+            help: "Seconds without a key before a terminal covers itself with work mode; \
+                   0 never."
+                .to_owned(),
+            kind: RowKind::Whole {
+                min: 0,
+                max: WORK_IDLE_MOST,
+            },
+            value: Value::Text(self.work_after_idle().to_string()),
+            here: self.file.work_after_idle.is_some(),
             from: None,
             needs: None,
         }
@@ -793,6 +900,18 @@ impl Own {
     /// The switch for characters in terminals of their own turned to `on`,
     /// or back to its own; `None` for another key.
     fn terminals_change(&mut self, key: &str, on: Option<bool>) -> Option<Result<String, String>> {
+        if key == "work_on_focus_lost" {
+            let mut file = self.file.clone();
+            file.work_on_focus_lost = on.filter(|on| *on);
+            if let Err(why) = self.keep(file) {
+                return Some(Err(why));
+            }
+            return Some(Ok(if self.work_on_focus_lost() {
+                "A terminal covers itself as its window loses the focus.".to_owned()
+            } else {
+                "A terminal is covered by .work alone.".to_owned()
+            }));
+        }
         if key != "own_terminals" {
             return None;
         }
@@ -971,10 +1090,63 @@ impl Own {
             "volume" => Some(self.set_volume_named(named)),
             "zoom" => Some(self.set_zoom_named(named)),
             "fresh_after" => Some(self.set_fresh_named(named)),
+            "work_prompt" => Some(self.set_work_text(named, true)),
+            "work_scene" => Some(self.set_work_text(named, false)),
+            "work_after_idle" => Some(self.set_work_after_idle(named)),
             "pictures_folder" => Some(self.set_pictures_folder(named)),
             "graphics" => Some(self.set_graphics_named(named)),
             _ => None,
         }
+    }
+
+    /// Work mode's prompt (`prompt`) or its scene, as the page writes it,
+    /// or back to the scene's own. What was done.
+    fn set_work_text(&mut self, named: Option<&str>, prompt: bool) -> Result<String, String> {
+        let named = named.map(|word| word.trim_matches('"').to_owned());
+        let mut file = self.file.clone();
+        if prompt {
+            file.work_prompt = named;
+        } else {
+            file.work_scene = named;
+        }
+        self.keep(file)?;
+        Ok(if prompt {
+            match self.work_prompt() {
+                Some(prompt) => format!("Work mode's prompt is {prompt}"),
+                None => "Work mode's prompt is each scene's own.".to_owned(),
+            }
+        } else {
+            match self.work_scene() {
+                Some(scene) => format!("Work mode plays {scene}."),
+                None => "Work mode plays a scene at random each time round.".to_owned(),
+            }
+        })
+    }
+
+    /// Seconds idle before a terminal covers itself, as the page writes
+    /// it, or back to never. What was done.
+    fn set_work_after_idle(&mut self, named: Option<&str>) -> Result<String, String> {
+        let seconds = match named {
+            None => None,
+            Some(typed) => Some(
+                typed
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|seconds| *seconds <= WORK_IDLE_MOST)
+                    .ok_or_else(|| {
+                        format!(
+                            "Covering is after 0 to {WORK_IDLE_MOST} seconds idle, not {typed}."
+                        )
+                    })?,
+            ),
+        };
+        let mut file = self.file.clone();
+        file.work_after_idle = seconds.filter(|seconds| *seconds != 0);
+        self.keep(file)?;
+        Ok(match self.work_after_idle() {
+            0 => "A terminal never covers itself for idling.".to_owned(),
+            n => format!("A terminal covers itself after {n} seconds without a key."),
+        })
     }
 
     /// The hub the windows' or a terminal's, as the page writes it, or back
@@ -1377,6 +1549,36 @@ mod tests {
 
     /// A terminal's title is the default until chosen; chosen empty, it is
     /// kept empty, which leaves the title alone; put back, the default.
+    #[test]
+    fn work_mode_settings_are_kept() {
+        let data = std::env::temp_dir().join(format!("hydra-own-work-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mut own = Own::load(&data);
+        assert_eq!(own.work_prompt(), None);
+        assert_eq!(own.work_scene(), None);
+        assert!(!own.work_on_focus_lost());
+        assert_eq!(own.work_after_idle(), 0);
+        assert!(own.change("work_prompt", Some("PS C:\\> ")).is_ok());
+        assert!(own.change("work_scene", Some("\"curl\"")).is_ok());
+        assert!(own.change("work_on_focus_lost", Some("on")).is_ok());
+        assert!(own.change("work_after_idle", Some("120")).is_ok());
+        let kept = Own::load(&data);
+        assert_eq!(
+            kept.work_prompt(),
+            Some("PS C:\\>"),
+            "trimmed as kept; a space is drawn after it"
+        );
+        assert_eq!(kept.work_scene(), Some("curl"));
+        assert!(kept.work_on_focus_lost());
+        assert_eq!(kept.work_after_idle(), 120);
+        assert!(own.change("work_after_idle", Some("day")).is_err());
+        assert!(own.change("work_after_idle", Some("0")).is_ok());
+        assert!(own.change("work_prompt", Some("")).is_ok());
+        assert_eq!(Own::load(&data).work_after_idle(), 0);
+        assert_eq!(Own::load(&data).work_prompt(), None);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
     #[test]
     fn the_terminal_title_is_kept_even_empty() {
         let data = std::env::temp_dir().join(format!("hydra-own-title-{}", std::process::id()));

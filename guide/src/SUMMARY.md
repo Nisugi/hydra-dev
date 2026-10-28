@@ -21,6 +21,7 @@
   - [Examples](triggers/examples.md)
 - [Streams](streams.md)
 - [The lookout](lookout.md)
+- [Work mode](work-mode.md)
 - [Push to phone](push.md)
 - [Themes](themes/index.md)
   - [Making the colours](themes/colours.md)

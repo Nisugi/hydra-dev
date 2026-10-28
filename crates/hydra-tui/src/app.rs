@@ -68,6 +68,13 @@ enum Showing {
     Screen { seat: u32, menu: Menu<String> },
 }
 
+impl Drop for App {
+    /// A terminal gone while covered: the cover goes with it.
+    fn drop(&mut self) {
+        self.lift();
+    }
+}
+
 /// One terminal's screen and everything it keeps.
 #[derive(Debug)]
 pub struct App {
@@ -99,8 +106,13 @@ pub struct App {
     told: Option<(Instant, String)>,
     /// The terminal's title as last set; empty, never set.
     titled: String,
-    /// Work mode is on: the screen is covered.
-    covered: bool,
+    /// Work mode: the cover and the scene it plays, while it is on.
+    work: Option<crate::work::Work>,
+    /// The title before the cover went up, to give back when it lifts.
+    title_before: Option<String>,
+    /// The last key pressed: a terminal left alone covers itself, when the
+    /// settings say.
+    last_key: Instant,
     /// The colours drawn in.
     colors: Colors,
     /// The character whose screen the last frame drew, and how long its
@@ -132,7 +144,9 @@ impl App {
             told_seen: 0,
             told: None,
             titled: String::new(),
-            covered: false,
+            work: None,
+            title_before: None,
+            last_key: Instant::now(),
             colors: Colors::default(),
             painted: None,
         };
@@ -211,9 +225,12 @@ impl App {
     /// What the terminal said, done.
     pub fn up(&mut self, up: Up) {
         match up {
-            Up::Key(key) => self.key(&key),
+            Up::Key(key) => {
+                self.last_key = Instant::now();
+                self.key(&key);
+            }
             Up::Paste(text) => {
-                if self.covered {
+                if self.work.is_some() {
                     if let Screen::Seat(id) = self.screen {
                         self.seat_screen(id).paste(&text);
                     }
@@ -227,8 +244,16 @@ impl App {
                     self.hub.paste(&text, &glance);
                 }
             }
-            Up::Mouse(mouse) => self.mouse(mouse),
+            Up::Mouse(mouse) => {
+                // Covered, the mouse does nothing.
+                if self.work.is_none() {
+                    self.mouse(mouse);
+                }
+            }
             Up::Bye => self.leaving = true,
+            Up::Focus(false) if self.context.sessions.own().work_on_focus_lost() => {
+                self.cover_of_itself();
+            }
             Up::Hello { .. } | Up::Resize { .. } | Up::Focus(_) => {}
         }
     }
@@ -491,13 +516,13 @@ impl App {
             self.leaving = true;
             return;
         }
-        if self.covered {
+        if self.work.is_some() {
             // Only the character's keybinds and command line: whatever they
             // open stays shut.
             if let Screen::Seat(id) = self.screen {
                 self.seat_key(key, id);
             }
-            if self.covered {
+            if self.work.is_some() {
                 self.overlays.clear();
                 self.menu = None;
             }
@@ -632,24 +657,89 @@ impl App {
     /// Work mode as `.work` asked on `seat`'s screen: covered, every menu
     /// and overlay shut; the character told, for when the cover lifts.
     fn cover(&mut self, asked: crate::work::Asked, seat: &Seat) {
-        use crate::work::Asked;
-        let on = match asked {
-            Asked::On => true,
-            Asked::Off => false,
-            Asked::Toggle => !self.covered,
+        use crate::work::{Asked, Work};
+        let (on, scene) = match asked {
+            Asked::On => (true, None),
+            Asked::Off => (false, None),
+            Asked::Toggle => (self.work.is_none(), None),
+            Asked::Scene(name) => (true, Some(name)),
         };
-        if on == self.covered {
+        let same_scene = self
+            .work
+            .as_ref()
+            .is_some_and(|work| work.chosen() == scene.as_deref());
+        if on == self.work.is_some() && (!on || scene.is_none() || same_scene) {
             return;
         }
-        self.covered = on;
         let said = if on {
-            self.overlays.clear();
-            self.menu = None;
-            "Work mode is on: the screen shows a shell and nothing of the game until .work off."
+            let heard = seat
+                .story()
+                .streams
+                .get(hydra_lookout::STREAM)
+                .map_or(0, |kept| kept.heard);
+            let (prompt, kept_scene) = {
+                let own = self.context.sessions.own();
+                (
+                    own.work_prompt().map(str::to_owned),
+                    own.work_scene().map(str::to_owned),
+                )
+            };
+            let scene = scene.or(kept_scene);
+            match Work::start(&self.context.data, scene.as_deref(), Instant::now(), heard) {
+                Ok(work) => {
+                    let work = work.with_prompt(prompt.as_deref());
+                    if self.work.is_none() {
+                        self.title_before = Some(self.titled.clone());
+                        self.context.sessions.highlights().cover();
+                    }
+                    self.work = Some(work);
+                    self.overlays.clear();
+                    self.menu = None;
+                    "Work mode is on: the screen shows a shell and nothing of the game until \
+                     .work off."
+                        .to_owned()
+                }
+                Err(why) => why,
+            }
         } else {
-            "Work mode is off."
+            self.lift();
+            "Work mode is off.".to_owned()
         };
-        SeatScreen::tell(seat, vec![said.to_owned()]);
+        SeatScreen::tell(seat, vec![said]);
+    }
+
+    /// The screen covered of itself, as the settings asked: on a
+    /// character's screen, when it is not already.
+    fn cover_of_itself(&mut self) {
+        if self.work.is_some() {
+            return;
+        }
+        if let Screen::Seat(id) = self.screen
+            && let Some(seat) = self.seat(id)
+        {
+            self.cover(crate::work::Asked::On, &seat);
+        }
+    }
+
+    /// How long until the screen covers itself for idling; `None`, never.
+    fn idle_due(&self) -> Option<Duration> {
+        if self.work.is_some() || !matches!(self.screen, Screen::Seat(_)) {
+            return None;
+        }
+        let after = self.context.sessions.own().work_after_idle();
+        if after == 0 {
+            return None;
+        }
+        let after = Duration::from_secs(u64::from(after));
+        Some(after.saturating_sub(self.last_key.elapsed()))
+    }
+
+    /// The cover lifted, if it was up: the highlights' desk and the tray
+    /// told.
+    fn lift(&mut self) {
+        if self.work.take().is_some() {
+            self.context.sessions.highlights().uncover();
+        }
     }
 
     /// The catalog opened when a key asked for it (`asked`) or a command
@@ -694,9 +784,6 @@ impl App {
 
     /// The mouse.
     fn mouse(&mut self, mouse: Mouse) {
-        if self.covered {
-            return;
-        }
         let (col, row) = (mouse.col, mouse.row);
         if let Some((overlay, place)) = self.overlays.last_mut() {
             let inside = (col >= place.x
@@ -807,17 +894,18 @@ impl App {
     /// in, or the hub's.
     fn retitle(&mut self) {
         let template = self.context.sessions.own().terminal_title().to_owned();
-        let title = if self.covered {
-            crate::work::TITLE.to_owned()
+        let title = if let Some(work) = &self.work {
+            work.title().to_owned()
         } else if template.is_empty() {
-            // The title is the terminal's own, but for one the cover set:
-            // that one cannot be given back, so it is this program's.
-            if self.titled == crate::work::TITLE {
-                "hydra-tui".to_owned()
-            } else {
-                return;
+            // The title is the terminal's own: given back as it was before
+            // the cover, or this program's when it was never set.
+            match self.title_before.take() {
+                Some(before) if before.is_empty() => "hydra-tui".to_owned(),
+                Some(before) => before,
+                None => return,
             }
         } else {
+            self.title_before = None;
             let (character, values) = match self.screen {
                 Screen::Hub => ("Hub".to_owned(), Vec::new()),
                 Screen::Seat(id) => {
@@ -1033,6 +1121,9 @@ impl App {
             self.colors = Colors::of(palette);
         }
         self.hits.clear();
+        if self.idle_due() == Some(Duration::ZERO) {
+            self.cover_of_itself();
+        }
         let area = frame.area();
         let colors = self.colors.clone();
         let buf = frame.buffer_mut();
@@ -1040,20 +1131,8 @@ impl App {
         if area.height < 2 {
             return;
         }
-        if self.covered {
-            // The cover lifts of itself once the character it covered is
-            // gone: nothing is left to hide, and no command line to lift
-            // it from.
-            let Screen::Seat(id) = self.screen else {
-                self.covered = false;
-                return;
-            };
-            let screen = self.seats.entry(id).or_insert_with(|| SeatScreen::new(id));
-            let cursor = crate::work::draw(buf, area, &screen.input);
-            self.retitle();
-            if let Some((x, y)) = cursor {
-                frame.set_cursor_position((x, y));
-            }
+        if self.work.is_some() {
+            self.draw_covered(frame, area, now);
             return;
         }
         let body = Rect::new(area.x, area.y, area.width, area.height - 1);
@@ -1108,6 +1187,32 @@ impl App {
             *place = drawn;
             cursor = inside;
         }
+        if let Some((x, y)) = cursor {
+            frame.set_cursor_position((x, y));
+        }
+    }
+
+    /// The cover drawn in place of the screen: the scene played up to
+    /// `now`, the lookout's lines let through, the title the scene's. The
+    /// cover lifts of itself once the character it covered is gone:
+    /// nothing is left to hide, and no command line to lift it from.
+    fn draw_covered(&mut self, frame: &mut Frame<'_>, area: Rect, now: Instant) {
+        let seat = match self.screen {
+            Screen::Seat(id) => self.seat(id),
+            Screen::Hub => None,
+        };
+        let (Screen::Seat(id), Some(seat)) = (self.screen, seat) else {
+            self.lift();
+            return;
+        };
+        let screen = self.seats.entry(id).or_insert_with(|| SeatScreen::new(id));
+        let buf = frame.buffer_mut();
+        let cursor = self.work.as_mut().and_then(|work| {
+            work.tick(now);
+            work.hear_lookout(&seat.story().streams);
+            work.draw(buf, area, &screen.input)
+        });
+        self.retitle();
         if let Some((x, y)) = cursor {
             frame.set_cursor_position((x, y));
         }
@@ -1200,6 +1305,12 @@ impl App {
     /// How long until the screen needs drawing again with nothing new.
     #[must_use]
     pub fn due(&self) -> Duration {
+        if let Some(work) = &self.work {
+            return work.due(Instant::now()).min(Duration::from_secs(1));
+        }
+        if let Some(idle) = self.idle_due() {
+            return idle.min(Duration::from_secs(1));
+        }
         let soonest = match self.screen {
             Screen::Hub => Duration::from_secs(1),
             Screen::Seat(id) => self

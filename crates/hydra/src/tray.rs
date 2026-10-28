@@ -184,6 +184,10 @@ fn run(
     }));
     let mut icon: Option<TrayIcon> = None;
     let mut offered: Option<Offer> = None;
+    // Hidden while a terminal is covered by work mode and no window is
+    // open: the icon says Hydra on hover. Back as the cover lifts, or the
+    // terminal goes.
+    let mut hidden = false;
     let mut entries: HashMap<MenuId, Does> = HashMap::new();
     event_loop.run_return(|event, _, flow| {
         *flow = ControlFlow::WaitUntil(Instant::now() + LOOK_EVERY);
@@ -223,6 +227,11 @@ fn run(
             _ => {}
         }
         let Some(icon) = &icon else { return };
+        let covered = sessions.highlights().covered() > 0 && !sessions.wake().is_open();
+        if covered != hidden {
+            let _ = icon.set_visible(!covered);
+            hidden = covered;
+        }
         let now = Offer::of(sessions);
         if offered.as_ref() != Some(&now) {
             let (menu, built) = menu(&now);

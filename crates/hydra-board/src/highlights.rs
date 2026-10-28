@@ -8,7 +8,7 @@
 //! character nobody is watching still sounds.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -48,6 +48,10 @@ struct Shared {
     /// Until when what the highlights call for is let go of rather than
     /// done: the text a phone catches up on as it wakes.
     hushed_until: Mutex<Option<Instant>>,
+    /// How many terminals are covered by work mode: above none, and with
+    /// no window open, a sound or a notification would give the game away
+    /// at a desk, so the desk is not called.
+    covered: AtomicUsize,
     /// Whether an Ebon Gate merchant opening shows a banner in each
     /// character's window: Hydra's General page's.
     merchant_banners: AtomicBool,
@@ -73,6 +77,7 @@ impl Default for Shared {
             desk: OnceLock::new(),
             volume: AtomicU8::new(100),
             hushed_until: Mutex::default(),
+            covered: AtomicUsize::new(0),
             merchant_banners: AtomicBool::new(true),
             merchant_notices: AtomicBool::new(true),
             once: Mutex::default(),
@@ -197,6 +202,27 @@ impl Highlights {
             .hushed_until
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + long);
+    }
+
+    /// A terminal is covered by work mode.
+    pub fn cover(&self) {
+        self.0.covered.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// A terminal covered by work mode is uncovered, or gone.
+    pub fn uncover(&self) {
+        let _ = self
+            .0
+            .covered
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                Some(n.saturating_sub(1))
+            });
+    }
+
+    /// How many terminals are covered by work mode.
+    #[must_use]
+    pub fn covered(&self) -> usize {
+        self.0.covered.load(Ordering::Relaxed)
     }
 
     /// Whether what the highlights call for is let go of now.
@@ -337,6 +363,20 @@ fn set_read(read: Result<HighlightFile, String>, highlights: &Highlights) -> Opt
 
 #[cfg(test)]
 mod tests {
+    /// Terminals covered are counted up and down, never below none.
+    #[test]
+    fn covered_terminals_are_counted() {
+        let highlights = super::Highlights::default();
+        assert_eq!(highlights.covered(), 0);
+        highlights.cover();
+        highlights.cover();
+        assert_eq!(highlights.covered(), 2);
+        highlights.uncover();
+        highlights.uncover();
+        highlights.uncover();
+        assert_eq!(highlights.covered(), 0);
+    }
+
     use super::*;
 
     /// Changes made at once from two places each keep the other's: the

@@ -403,9 +403,15 @@ fn answer(
 fn board(runtime: &tokio::runtime::Runtime, data: &Path) -> Sessions {
     let sessions = Sessions::new(Wake::default());
     sessions.load_own(data);
+    let (quiet_highlights, quiet_wake) = (sessions.highlights(), sessions.wake());
     sessions.highlights().start_desk(|| {
         let desk = crate::attention::start(data);
         Arc::new(move |called| {
+            // A terminal covered by work mode, and no window open: a sound
+            // or a notification would give the game away at a desk.
+            if quiet_highlights.covered() > 0 && !quiet_wake.is_open() {
+                return;
+            }
             let _ = desk.send(called);
         })
     });

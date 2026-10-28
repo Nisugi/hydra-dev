@@ -1,0 +1,211 @@
+# Repositories fetched and cloned, one after another. Nothing here is
+# fetched: the meters are formulas and the names are the lists below.
+title = "curl"
+prompt = "PS C:\\src{dir}> "
+rest = 25
+
+[names]
+user = ["mkdev", "lindqvist", "tomasz-k", "rbuilds", "anneke", "dpalmer", "octoray", "hsu-lab", "veldt", "jmorrow"]
+repo = ["fast-json-rs", "kube-rollout", "pydantic-cache", "tracer-core", "envoy-shim", "lockstep", "tinyparse", "gridfmt", "shardlog", "quic-bench", "mdlint-go", "s3-mirror"]
+branch = ["main", "main", "main", "master", "develop"]
+file = ["README.md", "Cargo.toml", "package.json", "pyproject.toml", "Makefile", "LICENSE", "go.mod", ".github/workflows/ci.yml", "src/lib.rs", "src/main.rs", "docs/index.md", "tests/integration.rs"]
+word = ["Fix", "Add", "Remove", "Bump", "Refactor", "Update", "Tidy", "Handle", "Document", "Rename"]
+thing = ["retry logic", "the CI matrix", "a flaky test", "dependency pins", "error messages", "the README", "config parsing", "the release script", "a race in the pool", "logging"]
+
+[[lines]]
+text = "curl -sSL https://api.github.com/repos/{user}/{repo} | jq .stargazers_count,.default_branch"
+wait = 0.5
+
+[[lines]]
+text = "{n:512-4100}"
+wait = 1.2
+jitter = 0.5
+
+[[lines]]
+text = "\"{branch}\""
+
+[[lines]]
+text = "curl -L https://github.com/{user}/{repo}/archive/refs/heads/{branch}.tar.gz -o {repo}.tar.gz"
+wait = 2.5
+jitter = 1.5
+
+[[lines]]
+text = "  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current"
+wait = 0.4
+
+[[lines]]
+text = "                                 Dload  Upload   Total   Spent    Left  Speed"
+
+[[lines]]
+meter = "curl"
+lasts = 7
+wait = 0.1
+
+[[lines]]
+text = "tar -xzf {repo}.tar.gz"
+wait = 2.5
+jitter = 1
+
+[[lines]]
+text = "git clone https://github.com/{user}/{repo}.git"
+wait = 4
+jitter = 2
+
+[[lines]]
+text = "Cloning into '{repo}'..."
+wait = 0.8
+
+[[lines]]
+text = "remote: Enumerating objects: {n:900-9000}, done."
+wait = 1.5
+jitter = 0.8
+
+[[lines]]
+text = "remote: Counting objects: 100% ({n:300-900}/{n:300-900}), done."
+wait = 0.5
+
+[[lines]]
+text = "remote: Compressing objects: 100% ({n:100-400}/{n:100-400}), done."
+wait = 0.6
+
+[[lines]]
+meter = "git"
+lasts = 9
+wait = 0.3
+
+[[lines]]
+text = "Resolving deltas: 100% ({n:400-5000}/{n:400-5000}), done."
+wait = 1.2
+
+[[lines]]
+text = "cd {repo}"
+dir = "\\{repo}"
+wait = 3
+jitter = 1.5
+
+[[lines]]
+text = "git log --oneline -8"
+wait = 2
+jitter = 1
+
+[[lines]]
+text = "{hash} {word} {thing}"
+color = "yellow"
+times = 8
+wait = 0.05
+
+[[lines]]
+text = "ls"
+wait = 3
+jitter = 2
+
+[[lines]]
+text = "{file}"
+times = 7
+wait = 0.02
+
+[[lines]]
+text = "cat README.md | head -40"
+wait = 2.5
+jitter = 1
+
+[[lines]]
+text = "# {repo}"
+wait = 0.3
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "[![CI](https://github.com/{user}/{repo}/actions/workflows/ci.yml/badge.svg)](https://github.com/{user}/{repo}/actions)"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "A small, dependency-light library with a focus on predictable performance and a"
+
+[[lines]]
+text = "boring, well-documented API. Used in production since 2023."
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "## Installation"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "    cargo add {repo}"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "## Usage"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "See `examples/` for a complete walkthrough. The short version:"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "    let client = Client::builder().timeout(Duration::from_secs(5)).build()?;"
+
+[[lines]]
+text = "    let out = client.run(&input).await?;"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "## Configuration"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "All options are read from the environment first, then from `config.toml` in the"
+
+[[lines]]
+text = "working directory. Every option has a sensible default; none are required."
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "## Contributing"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "Issues and pull requests are welcome. Please run `make check` before pushing."
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "## License"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "MIT OR Apache-2.0, at your option."
+
+[[lines]]
+text = "cd .."
+dir = ""
+wait = 12
+jitter = 6
+
+[[lines]]
+text = "rm -r -fo {repo}.tar.gz"
+wait = 1.5

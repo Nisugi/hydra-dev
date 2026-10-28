@@ -2322,7 +2322,7 @@ mod tests {
         assert_eq!(screen.wants_work.take(), Some(crate::work::Asked::On));
         screen.command(".work OFF", &seat, &dir);
         assert_eq!(screen.wants_work.take(), Some(crate::work::Asked::Off));
-        screen.command(".work please", &seat, &dir);
+        screen.command(".work two words", &seat, &dir);
         assert_eq!(screen.wants_work, None);
         assert!(typed.try_recv().is_err(), "nothing was sent to the game");
         let _ = std::fs::remove_dir_all(&dir);

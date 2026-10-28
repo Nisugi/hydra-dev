@@ -1,0 +1,158 @@
+# A remote Linux host: its journal followed, a service looked at, a
+# package list refreshed. The host names are nobody's.
+title = "ssh web-03"
+prompt = "ops@web-03:~{dir}$ "
+rest = 20
+
+[names]
+host = ["web-03", "web-03", "web-03"]
+unit = ["nginx.service", "app.service", "redis-server.service", "cron.service"]
+worker = ["worker-1", "worker-2", "worker-3", "worker-4"]
+job = ["rebuild-index", "send-digests", "expire-sessions", "sync-mirror", "rotate-logs"]
+level = ["INFO", "INFO", "INFO", "INFO", "WARN", "DEBUG"]
+msg = ["request completed in {n:4-180}ms", "cache hit ratio {n:80-99}.{n:0-9}%", "pool: {n:2-24} idle, {n:0-6} busy", "queue depth {n:0-40}", "GC pause {n:2-30}ms", "heartbeat ok", "scheduled {job} at :{n:10-59}", "reconnecting to upstream (attempt {n:1-3})", "flushed {n:10-900} rows"]
+pkg = ["libssl3", "openssh-server", "curl", "tzdata", "ca-certificates", "nginx-common", "python3-minimal", "libc6"]
+
+[[lines]]
+text = "ssh ops@web-03"
+wait = 0.5
+
+[[lines]]
+text = "Welcome to Ubuntu 24.04.2 LTS (GNU/Linux 6.8.0-{n:40-60}-generic x86_64)"
+wait = 2
+jitter = 0.8
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "  System load:  0.{n:10-80}             Processes:             {n:120-260}"
+
+[[lines]]
+text = "  Usage of /:   {n:30-70}.{n:0-9}% of 78.70GB   Users logged in:       1"
+
+[[lines]]
+text = "  Memory usage: {n:30-70}%               IPv4 address for eth0: 198.51.100.{n:10-90}"
+
+[[lines]]
+text = "  Swap usage:   0%"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "Last login: {day} {clock} 2026 from 203.0.113.{n:10-90}"
+dir = ""
+
+[[lines]]
+text = "systemctl status {unit}"
+wait = 4
+jitter = 2
+
+[[lines]]
+text = "● {unit} - A high performance web server and a reverse proxy server"
+color = "green"
+wait = 0.4
+
+[[lines]]
+text = "     Loaded: loaded (/usr/lib/systemd/system/{unit}; enabled; preset: enabled)"
+
+[[lines]]
+text = "     Active: active (running) since Mon 2026-10-27 03:{n:10-59}:{n:10-59} UTC; 1 day {n:1-11}h ago"
+color = "green"
+
+[[lines]]
+text = "       Docs: man:nginx(8)"
+
+[[lines]]
+text = "   Main PID: {n:800-3000} (nginx)"
+
+[[lines]]
+text = "      Tasks: {n:3-9} (limit: {n:4000-9000})"
+
+[[lines]]
+text = "     Memory: {n:8-60}.{n:0-9}M (peak: {n:60-120}.{n:0-9}M)"
+
+[[lines]]
+text = "        CPU: {n:1-40}min {n:1-59}.{n:100-999}s"
+
+[[lines]]
+text = "     CGroup: /system.slice/{unit}"
+
+[[lines]]
+text = "             ├─{n:800-3000} \"nginx: master process /usr/sbin/nginx -g daemon on; master_process on;\""
+
+[[lines]]
+text = "             ├─{n:800-3000} \"nginx: worker process\""
+
+[[lines]]
+text = "             └─{n:800-3000} \"nginx: worker process\""
+
+[[lines]]
+text = "journalctl -u app.service -f"
+wait = 6
+jitter = 3
+
+[[lines]]
+text = "{day} {clock} {host} app[{n:800-3000}]: {level} [{worker}] {msg}"
+times = 70
+wait = 1.2
+jitter = 1.1
+
+[[lines]]
+text = "{day} {clock} {host} app[{n:800-3000}]: ERROR [{worker}] upstream timed out after 5000ms, retrying"
+color = "red"
+wait = 1
+jitter = 0.5
+
+[[lines]]
+text = "{day} {clock} {host} app[{n:800-3000}]: {level} [{worker}] {msg}"
+times = 90
+wait = 1.3
+jitter = 1.2
+
+[[lines]]
+text = "^C"
+wait = 2
+jitter = 1
+
+[[lines]]
+text = "sudo apt list --upgradable"
+wait = 5
+jitter = 3
+
+[[lines]]
+text = "Listing... Done"
+wait = 2.5
+jitter = 1
+
+[[lines]]
+text = "{pkg}/noble-updates 1.{n:0-9}.{n:0-20}-0ubuntu0.24.04.{n:1-4} amd64 [upgradable from: 1.{n:0-9}.{n:0-20}-0ubuntu0.24.04.{n:1-3}]"
+color = "green"
+times = 4
+wait = 0.05
+
+[[lines]]
+text = "df -h /"
+wait = 8
+jitter = 4
+
+[[lines]]
+text = "Filesystem      Size  Used Avail Use% Mounted on"
+wait = 0.2
+
+[[lines]]
+text = "/dev/vda1        79G   {n:28-52}G   {n:25-48}G  {n:38-66}% /"
+
+[[lines]]
+text = "exit"
+wait = 15
+jitter = 8
+
+[[lines]]
+text = "logout"
+wait = 0.3
+
+[[lines]]
+text = "Connection to web-03 closed."
+wait = 0.4

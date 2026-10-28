@@ -1,0 +1,210 @@
+# A Rust workspace compiled, warned about, tested, edited and compiled
+# again: someone iterating.
+title = "cargo"
+prompt = "PS C:\\src\\{crate}> "
+rest = 30
+
+[names]
+crate = ["gridfmt", "shardlog", "tracer-core", "lockstep", "quic-bench", "tinyparse"]
+dep = ["serde", "tokio", "regex", "bytes", "hashbrown", "indexmap", "memchr", "itoa", "pin-project-lite", "futures-util", "tracing", "thiserror", "anyhow", "smallvec", "parking_lot"]
+ver = ["1.0.219", "1.47.1", "1.11.1", "0.6.3", "2.4.0", "0.15.5", "0.8.0", "1.0.15", "0.2.16", "0.3.31", "0.1.41"]
+module = ["reader", "pool", "config", "wire", "cache", "scheduler", "parse", "index"]
+test = ["reads_a_header", "rejects_a_short_frame", "pools_are_reused", "a_timeout_is_an_error", "round_trips", "the_index_is_sorted", "an_empty_input_is_fine", "parses_the_example", "keeps_order_under_load", "retries_twice"]
+ident = ["buf", "cursor", "pending", "retries", "offset", "handle", "span"]
+
+[[lines]]
+text = "cargo build"
+wait = 0.5
+
+[[lines]]
+text = "   Compiling {dep} v{ver}"
+color = "green"
+times = 6
+wait = 0.7
+jitter = 0.6
+
+[[lines]]
+text = "   Compiling {crate} v0.4.{n:1-9} (C:\\src\\{crate})"
+color = "green"
+wait = 1.5
+jitter = 0.5
+
+[[lines]]
+text = "warning: unused variable: `{ident}`"
+color = "yellow"
+wait = 4
+jitter = 2
+
+[[lines]]
+text = "  --> src\\{module}.rs:{n:20-300}:{n:5-40}"
+color = "cyan"
+wait = 0.05
+
+[[lines]]
+text = "   |"
+color = "cyan"
+
+[[lines]]
+text = "   = note: `#[warn(unused_variables)]` on by default"
+color = "cyan"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "warning: `{crate}` (lib) generated 1 warning"
+color = "yellow"
+wait = 2.5
+jitter = 1
+
+[[lines]]
+text = "    Finished `dev` profile [unoptimized + debuginfo] target(s) in {n:12-48}.{n:10-99}s"
+color = "green"
+wait = 0.2
+
+[[lines]]
+text = "cargo test"
+wait = 6
+jitter = 3
+
+[[lines]]
+text = "   Compiling {crate} v0.4.{n:1-9} (C:\\src\\{crate})"
+color = "green"
+wait = 1
+jitter = 0.5
+
+[[lines]]
+text = "    Finished `test` profile [unoptimized + debuginfo] target(s) in {n:8-30}.{n:10-99}s"
+color = "green"
+wait = 5
+jitter = 3
+
+[[lines]]
+text = "     Running unittests src\\lib.rs (target\\debug\\deps\\{crate}-{hash}{hash})"
+color = "green"
+wait = 0.3
+
+[[lines]]
+text = ""
+wait = 0.2
+
+[[lines]]
+text = "running {n:40-120} tests"
+wait = 0.1
+
+[[lines]]
+text = "test {module}::tests::{test} ... ok"
+times = 18
+wait = 0.08
+jitter = 0.07
+
+[[lines]]
+text = "test {module}::tests::{test} ... FAILED"
+color = "red"
+wait = 0.3
+
+[[lines]]
+text = "test {module}::tests::{test} ... ok"
+times = 9
+wait = 0.08
+jitter = 0.07
+
+[[lines]]
+text = ""
+wait = 0.2
+
+[[lines]]
+text = "failures:"
+wait = 0.1
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "---- {module}::tests::{test} stdout ----"
+
+[[lines]]
+text = "thread '{module}::tests::{test}' panicked at src\\{module}.rs:{n:30-400}:{n:5-30}:"
+
+[[lines]]
+text = "assertion `left == right` failed"
+
+[[lines]]
+text = "  left: {n:1-9}"
+
+[[lines]]
+text = " right: {n:10-99}"
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "test result: FAILED. {n:40-120} passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.{n:10-99}s"
+color = "red"
+wait = 0.2
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "error: test failed, to rerun pass `--lib`"
+color = "red"
+
+[[lines]]
+text = "code src\\{module}.rs"
+wait = 14
+jitter = 8
+
+[[lines]]
+text = "cargo test {module}"
+wait = 45
+jitter = 25
+
+[[lines]]
+text = "   Compiling {crate} v0.4.{n:1-9} (C:\\src\\{crate})"
+color = "green"
+wait = 1
+jitter = 0.5
+
+[[lines]]
+text = "    Finished `test` profile [unoptimized + debuginfo] target(s) in {n:6-20}.{n:10-99}s"
+color = "green"
+wait = 4
+jitter = 2
+
+[[lines]]
+text = "     Running unittests src\\lib.rs (target\\debug\\deps\\{crate}-{hash}{hash})"
+color = "green"
+wait = 0.3
+
+[[lines]]
+text = ""
+
+[[lines]]
+text = "running {n:4-12} tests"
+
+[[lines]]
+text = "test {module}::tests::{test} ... ok"
+times = 6
+wait = 0.08
+jitter = 0.07
+
+[[lines]]
+text = ""
+wait = 0.2
+
+[[lines]]
+text = "test result: ok. {n:4-12} passed; 0 failed; 0 ignored; 0 measured; {n:30-110} filtered out; finished in 0.{n:10-99}s"
+color = "green"
+
+[[lines]]
+text = "git add -A; git commit -m \"Fix {module}: the off-by-one in {ident}\""
+wait = 20
+jitter = 10
+
+[[lines]]
+text = "[main {hash}] Fix {module}: the off-by-one in {ident}"
+wait = 0.6
+
+[[lines]]
+text = " 2 files changed, {n:4-40} insertions(+), {n:1-12} deletions(-)"

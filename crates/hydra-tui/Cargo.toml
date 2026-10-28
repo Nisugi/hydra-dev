@@ -15,6 +15,8 @@ hydra-ui = { path = "../hydra-ui" }
 hydra-model = { path = "../hydra-model" }
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-session = { path = "../hydra-session" }
+# The lookout's stream: the one thing of the game that passes work mode's cover.
+hydra-lookout = { path = "../hydra-lookout" }
 # The minimap: the map built in, its areas laid out, each character followed.
 hydra-map = { path = "../hydra-map" }
 # The Travel widget: the places `.go2 save` keeps.
