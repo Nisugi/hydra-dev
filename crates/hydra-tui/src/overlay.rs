@@ -5,7 +5,10 @@
 //!
 //! The main menu (F10, or the `≡` at the foot) opens Hydra's own:
 //! the settings, the highlights, the hotbars, the theme, the keys, the web
-//! page, the performance log, and Shut down.
+//! page, the performance log, and Shut down. Over a character's screen it
+//! holds that screen's too: *Windows* (show or hide each, add a widget,
+//! edit one, arrange) and *Layouts* (load one kept, save this one, fit it
+//! to the terminal).
 
 use std::fmt::Debug;
 use std::time::Duration;
@@ -38,6 +41,13 @@ pub enum Next {
     CloseTelling(String),
     /// Copy this to the terminal's clipboard.
     Copy(String),
+    /// It closes, and this is done on seat `seat`'s screen.
+    Screen {
+        /// The seat whose screen.
+        seat: u32,
+        /// What is done there.
+        does: ScreenDoes,
+    },
     /// It stays, and a window of seat `seat`'s layout, named `was`, is
     /// this now: the layout kept.
     Window {
@@ -71,6 +81,15 @@ pub trait Overlay: Debug + Send {
     /// The wheel turned over it, up toward what came before.
     fn wheel(&mut self, _up: bool) {}
 
+    /// The mouse moved to `col`, `row`.
+    fn hover(&mut self, _col: u16, _row: u16) {}
+
+    /// Whether `col`, `row` is its own though outside its frame: a menu it
+    /// opened beside it.
+    fn holds(&self, _col: u16, _row: u16) -> bool {
+        false
+    }
+
     /// Draw it in `area`, the inside of its frame; where the cursor goes,
     /// when it has one.
     fn draw(
@@ -84,6 +103,12 @@ pub trait Overlay: Debug + Send {
     /// out of 100 each.
     fn size(&self) -> (u16, u16) {
         (80, 80)
+    }
+
+    /// Its inside's size in cells, when it knows what it needs: taken in
+    /// place of [`Self::size`], never more than the screen.
+    fn cells(&self) -> Option<(u16, u16)> {
+        None
     }
 
     /// How long until it needs drawing again with nothing new.
@@ -120,6 +145,20 @@ pub fn closes_at(place: Rect, col: u16, row: u16) -> bool {
     row == place.bottom().saturating_sub(1) && col > place.x && col <= place.x.saturating_add(width)
 }
 
+/// The place an overlay whose inside is `cols` by `rows` takes on
+/// `screen`: centred, its frame round it, no bigger than the screen.
+#[must_use]
+pub fn fitted(screen: Rect, (cols, rows): (u16, u16)) -> Rect {
+    let width = cols.saturating_add(2).min(screen.width);
+    let height = rows.saturating_add(2).min(screen.height);
+    Rect::new(
+        screen.x + (screen.width - width) / 2,
+        screen.y + (screen.height - height) / 2,
+        width,
+        height,
+    )
+}
+
 /// Draw `overlay` framed over `screen`: where the cursor goes, and its
 /// frame's place, for a click.
 pub fn draw(
@@ -128,7 +167,10 @@ pub fn draw(
     screen: Rect,
     (context, colors, hits): (&Context, &Colors, &mut Hits),
 ) -> (Option<(u16, u16)>, Rect) {
-    let area = place(screen, overlay.size());
+    let area = overlay.cells().map_or_else(
+        || place(screen, overlay.size()),
+        |cells| fitted(screen, cells),
+    );
     Clear.render(area, buf);
     Block::new()
         .borders(Borders::ALL)
@@ -199,10 +241,107 @@ impl Opens {
     }
 }
 
+/// What the main menu does on a character's screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScreenDoes {
+    /// One of the screen's own commands, as typed.
+    Line(String),
+    /// This put on the command line, to finish typing.
+    Type(String),
+    /// This widget added.
+    Add(crate::arrange::Pick),
+}
+
+/// What an entry of the main menu does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Chosen {
+    /// It opens one of Hydra's own.
+    Opens(Opens),
+    /// It does this on the character's screen.
+    Screen(ScreenDoes),
+}
+
+/// What the main menu offers of a character's screen.
+#[derive(Clone, Debug, Default)]
+pub struct Screened {
+    /// The command symbol the screen's commands are typed with.
+    pub symbol: char,
+    /// The layout's windows, each its name and whether it is hidden.
+    pub windows: Vec<(String, bool)>,
+    /// The layouts kept by name.
+    pub layouts: Vec<String>,
+    /// The widget catalog.
+    pub catalog: Vec<Entry<crate::arrange::Pick>>,
+}
+
+impl Screened {
+    /// Its *Windows* and *Layouts* menus.
+    fn entries(self) -> Vec<Entry<Chosen>> {
+        let line = |line: String| Chosen::Screen(ScreenDoes::Line(line));
+        let symbol = self.symbol;
+        let shown = self
+            .windows
+            .iter()
+            .map(|(name, hidden)| {
+                let label = if *hidden {
+                    format!("{name} (hidden)")
+                } else {
+                    name.clone()
+                };
+                Entry::new(label, line(format!("{symbol}hidewindow {name}")))
+            })
+            .collect();
+        let edited = self
+            .windows
+            .iter()
+            .map(|(name, _)| Entry::new(name.clone(), line(format!("{symbol}editwindow {name}"))))
+            .collect();
+        let windows = vec![
+            Entry::sub("Show/Hide windows", shown),
+            Entry::sub("Add a widget", adds(self.catalog)),
+            Entry::sub("Edit window", edited),
+            Entry::new("Arrange", line(format!("{symbol}arrange"))),
+        ];
+        let mut layouts: Vec<Entry<Chosen>> = self
+            .layouts
+            .iter()
+            .map(|name| Entry::new(name.clone(), line(format!("{symbol}loadlayout {name}"))))
+            .collect();
+        if layouts.is_empty() {
+            layouts.push(Entry::dim("None kept yet"));
+        }
+        layouts.push(Entry::new(
+            "Save as...",
+            Chosen::Screen(ScreenDoes::Type(format!("{symbol}savelayout "))),
+        ));
+        layouts.push(Entry::new(
+            "Fit to this terminal",
+            line(format!("{symbol}resize")),
+        ));
+        vec![
+            Entry::sub("Windows", windows),
+            Entry::sub("Layouts", layouts),
+        ]
+    }
+}
+
+/// The widget catalog's entries, each adding its widget.
+fn adds(catalog: Vec<Entry<crate::arrange::Pick>>) -> Vec<Entry<Chosen>> {
+    catalog
+        .into_iter()
+        .map(|entry| Entry {
+            label: entry.label,
+            does: entry.does.map(|pick| Chosen::Screen(ScreenDoes::Add(pick))),
+            heading: entry.heading,
+            sub: adds(entry.sub),
+        })
+        .collect()
+}
+
 /// The main menu, as an overlay: a list of what it opens.
 #[derive(Debug)]
 pub struct MainMenu {
-    menu: Menu<Opens>,
+    menu: Menu<Chosen>,
     /// The character whose screen it was opened over, for what is a
     /// character's: its settings, its keys, its hotbars.
     pub seat: Option<u32>,
@@ -212,19 +351,32 @@ impl MainMenu {
     /// The main menu, opened over seat `seat`'s screen or the hub's.
     #[must_use]
     pub fn new(seat: Option<u32>) -> Self {
-        let entries = Opens::ALL
-            .into_iter()
-            .map(|opens| Entry::new(opens.name(), opens))
-            .collect();
+        Self::with_screen(seat, None)
+    }
+
+    /// The main menu over seat `seat`'s screen, with what it offers of it,
+    /// `screened`, before Hydra's own.
+    #[must_use]
+    pub fn with_screen(seat: Option<u32>, screened: Option<Screened>) -> Self {
+        let mut entries = screened.map(Screened::entries).unwrap_or_default();
+        entries.extend(
+            Opens::ALL
+                .into_iter()
+                .map(|opens| Entry::new(opens.name(), Chosen::Opens(opens))),
+        );
         Self {
             menu: Menu::new("Hydra", entries, None),
             seat,
         }
     }
 
-    /// What choosing `opens` does.
-    fn chose(&self, opens: Opens, context: &Context) -> Next {
-        crate::opens::open(opens, self.seat, context)
+    /// What choosing `chosen` does.
+    fn chose(&self, chosen: Chosen, context: &Context) -> Next {
+        match (chosen, self.seat) {
+            (Chosen::Opens(opens), seat) => crate::opens::open(opens, seat, context),
+            (Chosen::Screen(does), Some(seat)) => Next::Screen { seat, does },
+            (Chosen::Screen(_), None) => Next::Close,
+        }
     }
 }
 
@@ -249,8 +401,26 @@ impl Overlay for MainMenu {
         }
     }
 
-    fn size(&self) -> (u16, u16) {
-        (30, 50)
+    fn cells(&self) -> Option<(u16, u16)> {
+        let widest = self
+            .menu
+            .entries
+            .iter()
+            .map(|entry| entry.label.chars().count() + if entry.sub.is_empty() { 0 } else { 2 })
+            .chain([CLOSES.chars().count(), self.title().chars().count() + 2])
+            .max()
+            .unwrap_or(0);
+        let wide = u16::try_from(widest + 2).unwrap_or(u16::MAX);
+        let tall = u16::try_from(self.menu.entries.len()).unwrap_or(u16::MAX);
+        Some((wide, tall))
+    }
+
+    fn hover(&mut self, col: u16, row: u16) {
+        self.menu.hover(col, row);
+    }
+
+    fn holds(&self, col: u16, row: u16) -> bool {
+        self.menu.contains(col, row)
     }
 
     fn draw(
@@ -260,6 +430,9 @@ impl Overlay for MainMenu {
         (_, colors, hits): (&Context, &Colors, &mut Hits),
     ) -> Option<(u16, u16)> {
         self.menu.draw_list(buf, area, colors, hits);
+        if let Some(open) = &mut self.menu.open {
+            open.draw(buf, buf.area, colors, hits);
+        }
         None
     }
 }
@@ -280,6 +453,45 @@ pub fn say(buf: &mut Buffer, area: Rect, row: u16, text: &str, colors: &Colors, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The main menu takes what its entries need, framed and centred, not
+    /// a share of the screen.
+    #[test]
+    fn the_main_menu_is_as_big_as_its_entries() {
+        let menu = MainMenu::new(None);
+        let (wide, tall) = menu.cells().expect("its own size");
+        assert_eq!(usize::from(tall), Opens::ALL.len());
+        let over = MainMenu::with_screen(
+            Some(1),
+            Some(Screened {
+                symbol: '.',
+                windows: vec![("room".to_owned(), false), ("chat".to_owned(), true)],
+                layouts: Vec::new(),
+                catalog: Vec::new(),
+            }),
+        );
+        let labels: Vec<&str> = over
+            .menu
+            .entries
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(labels[..3], ["Windows", "Layouts", "Settings"]);
+        let shown = &over.menu.entries[0].sub[0].sub;
+        assert_eq!(shown[1].label, "chat (hidden)");
+        assert_eq!(
+            shown[1].does,
+            Some(Chosen::Screen(ScreenDoes::Line(
+                ".hidewindow chat".to_owned()
+            )))
+        );
+        assert!(wide < 20, "{wide} across");
+        let screen = Rect::new(0, 0, 120, 60);
+        let place = fitted(screen, (wide, tall));
+        assert_eq!((place.width, place.height), (wide + 2, tall + 2));
+        assert_eq!(place.x, (120 - place.width) / 2);
+        assert_eq!(fitted(Rect::new(0, 0, 10, 5), (wide, tall)).height, 5);
+    }
 
     /// "Esc closes" on the frame's foot closes; beside it does not.
     #[test]

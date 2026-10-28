@@ -2,6 +2,15 @@
 //! entries are chosen with the arrows and Enter or a click; Escape or a
 //! click elsewhere closes it. An entry that cannot be chosen is shown dim,
 //! and the arrows pass it by; a heading names the entries under it.
+//!
+//! An entry may hold a menu of its own, marked `>`: the mouse over it, a
+//! click, Right or Enter opens it beside it, and its entries take the keys;
+//! Left or Escape closes it again, and the mouse over another entry of the
+//! menu it is in. Menus open within menus so, as deep as they go.
+//!
+//! A menu made to find in ([`Menu::finding`]) takes what is typed: the
+//! entries whose words hold it, from every menu within, listed flat under
+//! the names of the menus they are in; Backspace takes a letter back.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -23,6 +32,8 @@ pub struct Entry<T> {
     pub does: Option<T>,
     /// A heading: the entries after it are under it.
     pub heading: bool,
+    /// The menu it opens, when it opens one.
+    pub sub: Vec<Entry<T>>,
 }
 
 impl<T> Entry<T> {
@@ -32,6 +43,7 @@ impl<T> Entry<T> {
             label: label.into(),
             does: Some(does),
             heading: false,
+            sub: Vec::new(),
         }
     }
 
@@ -41,6 +53,7 @@ impl<T> Entry<T> {
             label: label.into(),
             does: None,
             heading: false,
+            sub: Vec::new(),
         }
     }
 
@@ -50,7 +63,23 @@ impl<T> Entry<T> {
             label: label.into(),
             does: None,
             heading: true,
+            sub: Vec::new(),
         }
+    }
+
+    /// An entry saying `label` that opens a menu of `entries`.
+    pub fn sub(label: impl Into<String>, entries: Vec<Self>) -> Self {
+        Self {
+            label: label.into(),
+            does: None,
+            heading: false,
+            sub: entries,
+        }
+    }
+
+    /// Whether the arrows stop on it: it does something, or opens a menu.
+    fn takes(&self) -> bool {
+        self.does.is_some() || !self.sub.is_empty()
     }
 }
 
@@ -67,6 +96,14 @@ pub struct Menu<T> {
     pub at: Option<(u16, u16)>,
     /// Where it was drawn last, for a click.
     pub drawn: Rect,
+    /// The menu one of its entries opened, beside it.
+    pub open: Option<Box<Menu<T>>>,
+    /// It is a menu an entry opened: Left closes it.
+    nested: bool,
+    /// What is typed to find an entry, when it is a menu to find in.
+    find: Option<String>,
+    /// Every entry, while what is typed narrows those shown.
+    every: Vec<Entry<T>>,
 }
 
 /// What a key or a click did to a menu.
@@ -85,14 +122,125 @@ impl<T: Clone> Menu<T> {
     /// that can be chosen marked.
     #[must_use]
     pub fn new(title: impl Into<String>, entries: Vec<Entry<T>>, at: Option<(u16, u16)>) -> Self {
-        let marked = entries.iter().position(|entry| entry.does.is_some());
+        let marked = entries.iter().position(Entry::takes);
         Self {
             title: title.into(),
             entries,
             marked,
             at,
             drawn: Rect::default(),
+            open: None,
+            nested: false,
+            find: None,
+            every: Vec::new(),
         }
+    }
+
+    /// It, taking what is typed to find an entry.
+    #[must_use]
+    pub fn finding(mut self) -> Self {
+        self.find = Some(String::new());
+        self.every = self.entries.clone();
+        self
+    }
+
+    /// `key` typed into what is found, when it is a menu to find in and
+    /// the key types or takes back: whether it did.
+    fn typed(&mut self, key: &Key) -> bool {
+        let Some(find) = &mut self.find else {
+            return false;
+        };
+        if key.name == "Backspace" {
+            if find.pop().is_none() {
+                return false;
+            }
+        } else {
+            let Some(letter) = key.text.filter(|letter| {
+                !letter.is_control()
+                    && (*letter != ' ' || !find.is_empty())
+                    && !key.name.starts_with("Numpad")
+                    && !key.mods.commands()
+            }) else {
+                return false;
+            };
+            find.push(letter);
+        }
+        let find = find.to_lowercase();
+        self.open = None;
+        self.entries = if find.is_empty() {
+            self.every.clone()
+        } else {
+            found(&self.every, &find, None)
+        };
+        self.marked = self.entries.iter().position(Entry::takes);
+        true
+    }
+
+    /// The menu of entry `at` opened beside it, its first entry level with
+    /// it; nothing for an entry that opens none.
+    fn open_at(&mut self, at: usize) {
+        let Some(entry) = self.entries.get(at).filter(|entry| !entry.sub.is_empty()) else {
+            return;
+        };
+        let row = u16::try_from(at.saturating_sub(self.skip())).unwrap_or(0);
+        let mut menu = Self::new(
+            entry.label.clone(),
+            entry.sub.clone(),
+            Some((self.drawn.right(), self.drawn.y + row)),
+        );
+        menu.nested = true;
+        self.open = Some(Box::new(menu));
+    }
+
+    /// How many entries are scrolled past at the top, the marked one in
+    /// sight.
+    fn skip(&self) -> usize {
+        let rows = usize::from(self.drawn.height.saturating_sub(2));
+        self.marked
+            .map_or(0, |marked| (marked + 1).saturating_sub(rows.max(1)))
+    }
+
+    /// Whether `col`, `row` is on it or a menu it opened.
+    #[must_use]
+    pub fn contains(&self, col: u16, row: u16) -> bool {
+        let rect = self.drawn;
+        (col >= rect.x && col < rect.right() && row >= rect.y && row < rect.bottom())
+            || self
+                .open
+                .as_ref()
+                .is_some_and(|open| open.contains(col, row))
+    }
+
+    /// The entry at screen row `row`, when it is on one.
+    fn entry_at(&self, row: u16) -> Option<usize> {
+        let at = usize::from(row.checked_sub(self.drawn.y + 1)?);
+        (at < usize::from(self.drawn.height.saturating_sub(2)))
+            .then(|| at + self.skip())
+            .filter(|at| *at < self.entries.len())
+    }
+
+    /// The mouse over `col`, `row`: the entry under it marked, the menu it
+    /// opens opened, and another closed.
+    pub fn hover(&mut self, col: u16, row: u16) {
+        if let Some(open) = &mut self.open
+            && open.contains(col, row)
+        {
+            open.hover(col, row);
+            return;
+        }
+        let rect = self.drawn;
+        if col < rect.x || col >= rect.right() {
+            return;
+        }
+        let Some(at) = self.entry_at(row).filter(|at| self.entries[*at].takes()) else {
+            return;
+        };
+        if self.marked == Some(at) && self.open.is_some() {
+            return;
+        }
+        self.marked = Some(at);
+        self.open = None;
+        self.open_at(at);
     }
 
     /// The marked entry moved by `step`, past those that cannot be chosen.
@@ -108,7 +256,7 @@ impl<T: Clone> Menu<T> {
             } else {
                 (at + count - 1) % count
             };
-            if self.entries[at].does.is_some() {
+            if self.entries[at].takes() {
                 self.marked = Some(at);
                 return;
             }
@@ -117,8 +265,27 @@ impl<T: Clone> Menu<T> {
 
     /// `key` done to the menu.
     pub fn key(&mut self, key: &Key) -> Done<T> {
+        if self.typed(key) {
+            return Done::Open;
+        }
+        if let Some(open) = &mut self.open {
+            return match open.key(key) {
+                Done::Closed => {
+                    self.open = None;
+                    Done::Open
+                }
+                done => done,
+            };
+        }
         match key.name.as_str() {
             "Escape" => Done::Closed,
+            "ArrowLeft" | "Numpad4" if self.nested => Done::Closed,
+            "ArrowRight" | "Numpad6" => {
+                if let Some(at) = self.marked {
+                    self.open_at(at);
+                }
+                Done::Open
+            }
             "ArrowUp" | "Numpad8" => {
                 self.step(false);
                 Done::Open
@@ -127,11 +294,23 @@ impl<T: Clone> Menu<T> {
                 self.step(true);
                 Done::Open
             }
-            "Enter" | "NumpadEnter" | "Space" => self
-                .marked
-                .and_then(|at| self.entries.get(at))
-                .and_then(|entry| entry.does.clone())
-                .map_or(Done::Open, Done::Chose),
+            "Enter" | "NumpadEnter" | "Space" => {
+                let Some(at) = self.marked else {
+                    return Done::Open;
+                };
+                if self
+                    .entries
+                    .get(at)
+                    .is_some_and(|entry| !entry.sub.is_empty())
+                {
+                    self.open_at(at);
+                    return Done::Open;
+                }
+                self.entries
+                    .get(at)
+                    .and_then(|entry| entry.does.clone())
+                    .map_or(Done::Open, Done::Chose)
+            }
             _ => Done::Open,
         }
     }
@@ -139,25 +318,23 @@ impl<T: Clone> Menu<T> {
     /// A click at `col`, `row`: an entry chosen, or the menu closed when
     /// the click was outside it.
     pub fn click(&mut self, col: u16, row: u16) -> Done<T> {
-        let inside = |rect: Rect| {
-            col >= rect.x
-                && col < rect.x + rect.width
-                && row >= rect.y
-                && row < rect.y + rect.height
-        };
-        if !inside(self.drawn) {
+        if let Some(open) = &mut self.open
+            && open.contains(col, row)
+        {
+            return open.click(col, row);
+        }
+        if !self.contains(col, row) {
             return Done::Closed;
         }
-        let first = self.drawn.y + 1;
-        let Some(at) = row.checked_sub(first).map(usize::from) else {
+        let Some(at) = self.entry_at(row) else {
             return Done::Open;
         };
-        let rows = usize::from(self.drawn.height.saturating_sub(2));
-        let at = at
-            + self
-                .marked
-                .map_or(0, |marked| (marked + 1).saturating_sub(rows));
-        match self.entries.get(at).and_then(|entry| entry.does.clone()) {
+        if !self.entries[at].sub.is_empty() {
+            self.marked = Some(at);
+            self.open_at(at);
+            return Done::Open;
+        }
+        match self.entries[at].does.clone() {
             Some(does) => Done::Chose(does),
             None => Done::Open,
         }
@@ -168,7 +345,14 @@ impl<T: Clone> Menu<T> {
         let widest = self
             .entries
             .iter()
-            .map(|entry| entry.label.width() + if entry.heading { 0 } else { 2 })
+            .map(|entry| {
+                entry.label.width()
+                    + match (entry.heading, entry.sub.is_empty()) {
+                        (true, _) => 0,
+                        (false, true) => 2,
+                        (false, false) => 4,
+                    }
+            })
             .chain(std::iter::once(self.title.width()))
             .max()
             .unwrap_or(0);
@@ -192,7 +376,10 @@ impl<T: Clone> Menu<T> {
             .border_type(BorderType::Rounded)
             .border_style(colors.border(true))
             .style(colors.canvas())
-            .title(format!(" {} ", self.title))
+            .title(match self.find.as_deref() {
+                Some(find) if !find.is_empty() => format!(" {}: {find} ", self.title),
+                _ => format!(" {} ", self.title),
+            })
             .render(area, buf);
         // The whole menu takes a click, so one on it never reaches what is
         // under it.
@@ -204,6 +391,9 @@ impl<T: Clone> Menu<T> {
             area.height.saturating_sub(2),
         );
         self.list(buf, inner, colors, hits);
+        if let Some(open) = &mut self.open {
+            open.draw(buf, screen, colors, hits);
+        }
     }
 
     /// Its entries drawn in `area`, with no frame of its own: in an overlay
@@ -225,6 +415,7 @@ impl<T: Clone> Menu<T> {
         let skip = self
             .marked
             .map_or(0, |marked| (marked + 1).saturating_sub(rows));
+        let opens = |entry: &Entry<T>| if entry.sub.is_empty() { "" } else { " >" };
         for (row, (at, entry)) in self
             .entries
             .iter()
@@ -240,9 +431,9 @@ impl<T: Clone> Menu<T> {
                     colors.text(hydra_ui::theme::Token::Accent),
                 )
             } else if self.marked == Some(at) {
-                (format!(" {}", entry.label), colors.chosen())
-            } else if entry.does.is_some() {
-                (format!(" {}", entry.label), colors.canvas())
+                (format!(" {}{}", entry.label, opens(entry)), colors.chosen())
+            } else if entry.takes() {
+                (format!(" {}{}", entry.label, opens(entry)), colors.canvas())
             } else {
                 (format!(" {}", entry.label), colors.muted())
             };
@@ -260,6 +451,36 @@ impl<T: Clone> Menu<T> {
     }
 }
 
+/// The entries of `entries` whose words hold `find`, from every menu
+/// within, flat: each menu's found under a heading of its name, after
+/// `under`, the names of those it is in.
+fn found<T: Clone>(entries: &[Entry<T>], find: &str, under: Option<&str>) -> Vec<Entry<T>> {
+    let mut list = Vec::new();
+    let mut here = Vec::new();
+    for entry in entries {
+        if entry.sub.is_empty() {
+            if !entry.heading && entry.label.to_lowercase().contains(find) {
+                here.push(Entry {
+                    sub: Vec::new(),
+                    ..entry.clone()
+                });
+            }
+            continue;
+        }
+        let name = under.map_or_else(
+            || entry.label.clone(),
+            |under| format!("{under} › {}", entry.label),
+        );
+        list.extend(found(&entry.sub, find, Some(&name)));
+    }
+    if !here.is_empty()
+        && let Some(under) = under
+    {
+        here.insert(0, Entry::heading(under));
+    }
+    here.extend(list);
+    here
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,5 +524,97 @@ mod tests {
             Done::Chose("look at #1")
         );
         assert_eq!(menu.click(0, 0), Done::Closed);
+    }
+
+    /// A menu of a verb, and a category holding two and one within it.
+    fn nested() -> Menu<&'static str> {
+        Menu::new(
+            "a warrior",
+            vec![
+                Entry::new("look", "look"),
+                Entry::sub(
+                    "roleplay",
+                    vec![
+                        Entry::new("grin", "grin"),
+                        Entry::sub("swear", vec![Entry::new("swear at", "swear at")]),
+                    ],
+                ),
+            ],
+            Some((0, 0)),
+        )
+    }
+
+    /// Right or Enter opens an entry's menu, whose entries then take the
+    /// keys; Left closes it; within it, another opens.
+    #[test]
+    fn the_keys_open_and_close_menus_within() {
+        let mut menu = nested();
+        let screen = Rect::new(0, 0, 80, 20);
+        let mut buf = Buffer::empty(screen);
+        let draw = |menu: &mut Menu<&'static str>, buf: &mut Buffer| {
+            menu.draw(buf, screen, &Colors::default(), &mut Hits::default());
+        };
+        draw(&mut menu, &mut buf);
+        menu.key(&Key::named("ArrowDown"));
+        assert_eq!(menu.key(&Key::named("ArrowRight")), Done::Open);
+        assert!(menu.open.is_some(), "roleplay opened");
+        draw(&mut menu, &mut buf);
+        assert_eq!(menu.key(&Key::named("ArrowDown")), Done::Open);
+        assert_eq!(menu.key(&Key::named("Enter")), Done::Open, "swear opens");
+        draw(&mut menu, &mut buf);
+        assert_eq!(menu.key(&Key::named("Enter")), Done::Chose("swear at"));
+        assert_eq!(menu.key(&Key::named("ArrowLeft")), Done::Open);
+        assert_eq!(menu.key(&Key::named("ArrowLeft")), Done::Open);
+        assert!(menu.open.is_none(), "back at the top");
+        assert_eq!(
+            menu.key(&Key::named("ArrowLeft")),
+            Done::Open,
+            "the top stays"
+        );
+    }
+
+    /// The mouse over an entry opens its menu beside it, a click in that
+    /// chooses, and the mouse over another entry closes it.
+    #[test]
+    fn the_mouse_opens_menus_within() {
+        let mut menu = nested();
+        let screen = Rect::new(0, 0, 80, 20);
+        let mut buf = Buffer::empty(screen);
+        menu.draw(&mut buf, screen, &Colors::default(), &mut Hits::default());
+        let top = menu.drawn;
+        menu.hover(top.x + 2, top.y + 2);
+        let opened = menu.open.as_ref().expect("roleplay opened").at;
+        assert_eq!(opened, Some((top.right(), top.y + 1)));
+        menu.draw(&mut buf, screen, &Colors::default(), &mut Hits::default());
+        let within = menu.open.as_ref().expect("open").drawn;
+        assert!(within.x >= top.right(), "beside it");
+        assert_eq!(menu.click(within.x + 2, within.y + 1), Done::Chose("grin"));
+        menu.hover(top.x + 2, top.y + 1);
+        assert!(menu.open.is_none(), "look closes roleplay");
+    }
+
+    /// What is typed finds entries in every menu within, under their
+    /// menus' names; Backspace widens it again.
+    #[test]
+    fn typing_finds_in_every_menu_within() {
+        let mut menu = nested().finding();
+        let typed = |menu: &mut Menu<&'static str>, letter: char| {
+            let mut key = Key::named("KeyA");
+            key.text = Some(letter);
+            menu.key(&key)
+        };
+        assert_eq!(typed(&mut menu, 's'), Done::Open);
+        assert_eq!(typed(&mut menu, 'w'), Done::Open);
+        let labels: Vec<&str> = menu
+            .entries
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(labels, ["roleplay › swear", "swear at"]);
+        assert_eq!(menu.key(&Key::named("Enter")), Done::Chose("swear at"));
+        menu.key(&Key::named("Backspace"));
+        menu.key(&Key::named("Backspace"));
+        assert_eq!(menu.entries.len(), 2, "all again");
+        assert_eq!(menu.key(&Key::named("Backspace")), Done::Open);
     }
 }

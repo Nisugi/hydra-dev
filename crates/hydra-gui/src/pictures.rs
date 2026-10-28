@@ -9,10 +9,57 @@
 //! once a second**, and the picture read again only when that changed.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Instant;
 
 #[cfg(test)]
 use crate::disk::LOOK_AGAIN;
+
+/// What every picture is kept under in Hydra's disk, before the number of
+/// the windows it was made for.
+const KEPT: &str = "picture@";
+
+/// The number of the windows `context` draws: a texture is theirs, so one
+/// made for windows since closed is never given to those opened after.
+/// The first time new windows ask, what windows gone made is let go.
+fn windows(context: &egui::Context) -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    /// Each windows' number, and a mark they hold: gone with them.
+    static LIVE: Mutex<Vec<(u64, Weak<()>)>> = Mutex::new(Vec::new());
+    let id = egui::Id::new("hydra-windows-number");
+    let (number, new) = context.data_mut(|data| {
+        if let Some((number, _)) = data.get_temp::<(u64, Arc<()>)>(id) {
+            (number, None)
+        } else {
+            let number = NEXT.fetch_add(1, Ordering::Relaxed);
+            let mark = Arc::new(());
+            let held = Arc::downgrade(&mark);
+            data.insert_temp(id, (number, mark));
+            (number, Some(held))
+        }
+    });
+    if let Some(held) = new {
+        let mut live = LIVE.lock().unwrap_or_else(PoisonError::into_inner);
+        let gone: Vec<u64> = live
+            .iter()
+            .filter(|(_, mark)| mark.strong_count() == 0)
+            .map(|(number, _)| *number)
+            .collect();
+        live.retain(|(_, mark)| mark.strong_count() > 0);
+        live.push((number, held));
+        drop(live);
+        if !gone.is_empty() {
+            crate::disk::Disk::hydras().forget_where(|key| {
+                key.strip_prefix(KEPT)
+                    .and_then(|rest| rest.split_once(':'))
+                    .and_then(|(number, _)| number.parse::<u64>().ok())
+                    .is_some_and(|number| gone.contains(&number))
+            });
+        }
+    }
+    number
+}
 
 /// The picture at `path` as a texture, or `None` when it cannot be read.
 pub(crate) fn picture(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
@@ -364,9 +411,10 @@ fn kept_watching_at<T: Clone + Send + Sync + 'static>(
     now: Instant,
     read: impl FnOnce(&str) -> Option<T> + Send + 'static,
 ) -> Option<T> {
+    let windows = windows(context);
     crate::disk::Disk::hydras()
         .kept_at(
-            &format!("{kind}:{key}"),
+            &format!("{KEPT}{windows}:{kind}:{key}"),
             Path::new(path),
             (now, Some(&crate::repaint(context))),
             move |path| read(&path.to_string_lossy()),
@@ -377,8 +425,9 @@ fn kept_watching_at<T: Clone + Send + Sync + 'static>(
 /// Whether the picture at `path` has been read: for a test that a picture
 /// not shown is never decoded.
 #[cfg(test)]
-pub(crate) fn was_read(_context: &egui::Context, path: &str) -> bool {
-    crate::disk::Disk::hydras().made(&format!("picture:{path}"))
+pub(crate) fn was_read(context: &egui::Context, path: &str) -> bool {
+    let windows = windows(context);
+    crate::disk::Disk::hydras().made(&format!("{KEPT}{windows}:picture:{path}"))
 }
 
 /// A picture built into Hydra, `(name, bytes)`, as a texture: decoded once
@@ -457,7 +506,7 @@ fn read_as(context: &egui::Context, path: &str, how: Read) -> Option<egui::Textu
 
 #[cfg(test)]
 mod tests {
-    use super::{LOOK_AGAIN, picture_at};
+    use super::{LOOK_AGAIN, picture_at, was_read};
     use std::time::Duration;
     use std::time::{Instant, SystemTime};
 
@@ -478,6 +527,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
         dir
+    }
+
+    /// Windows opened after others closed read their pictures for
+    /// themselves: what the others made is let go, never handed on.
+    #[test]
+    fn windows_opened_again_read_their_own_pictures() {
+        let dir = folder("windows");
+        let path = dir.join("a.png");
+        png(&path, 3, SystemTime::now()).unwrap();
+        let at = path.to_string_lossy().into_owned();
+        let closed = egui::Context::default();
+        assert!(picture_at(&closed, &at, Instant::now()).is_some());
+        assert!(was_read(&closed, &at));
+        let number = super::windows(&closed);
+        drop(closed);
+        let opened = egui::Context::default();
+        let theirs = picture_at(&opened, &at, Instant::now()).expect("read again");
+        assert_eq!(theirs.size()[0], 3);
+        assert!(was_read(&opened, &at));
+        let theirs_before = format!("{}{number}:picture:{at}", super::KEPT);
+        assert!(
+            !crate::disk::Disk::hydras().made(&theirs_before),
+            "the closed windows' let go"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

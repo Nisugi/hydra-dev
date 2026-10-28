@@ -879,6 +879,47 @@ impl Widths {
     }
 }
 
+/// The columns and rows `page` takes drawn whole as a form: its widest
+/// label, value and where it came from side by side, or its title or the
+/// line under it when wider; its lines, with the title above and the help
+/// below.
+#[must_use]
+pub fn wants(page: &Page) -> (u16, u16) {
+    let cells = |width: usize| u16::try_from(width).unwrap_or(u16::MAX);
+    let value = |row: &Row| match &row.kind {
+        RowKind::Toggle => 6,
+        RowKind::Buttons(choices) => choices
+            .iter()
+            .map(|(_, label)| label.width() + 6)
+            .sum::<usize>(),
+        RowKind::Choice(choices) => choices
+            .iter()
+            .map(|(_, label)| label.width())
+            .max()
+            .unwrap_or(0)
+            .max(shown(&row.value).width()),
+        RowKind::Color => 9,
+        _ => shown(&row.value).width().max(8),
+    };
+    let rows = page.rows.iter().filter(|row| row.kind != RowKind::Heading);
+    let label = rows
+        .clone()
+        .map(|row| row.label.width() + 3)
+        .max()
+        .unwrap_or(8);
+    let values = rows.map(value).max().unwrap_or(8) + 2;
+    let said = format!(
+        "Saved in {}; a change takes effect {}.",
+        page.file, page.takes
+    );
+    let width = (label + values + 14)
+        .max(page.title.width())
+        .max(said.width())
+        .max(40);
+    let height = 3 + lines(page).len() + 1 + usize::from(FOOT);
+    (cells(width), cells(height))
+}
+
 /// `page`'s lines: its headings, its rows, and a table row's rows under
 /// it. Where a page's settings are in several tables (`table.key`), each
 /// table's name heads its rows.

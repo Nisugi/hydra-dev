@@ -197,6 +197,14 @@ impl Disk {
         }
     }
 
+    /// Everything kept under a key `unwanted` says of let go, and any look
+    /// at it waiting: what windows since closed made for themselves.
+    pub fn forget_where(&self, unwanted: impl Fn(&str) -> bool) {
+        let mut state = lock(&self.state);
+        state.kept.retain(|key, _| !unwanted(key));
+        state.jobs.retain(|job| !unwanted(&job.key));
+    }
+
     /// Whether something has been made of what is kept under `key`: for a
     /// frontend's tests.
     #[doc(hidden)]

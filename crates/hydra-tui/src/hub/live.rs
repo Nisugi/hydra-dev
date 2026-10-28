@@ -143,7 +143,7 @@ mod tests {
                 Instant::now(),
             ),
         );
-        assert_eq!(per_row, 2, "two cards of 41 across 100");
+        assert_eq!(per_row, 2, "two cards of 44 across 100");
         assert_eq!(chosen, 1, "kept among the cards");
         let text: String = (0..12)
             .flat_map(|y| (0..100).map(move |x| (x, y)))
@@ -152,7 +152,7 @@ mod tests {
         assert!(text.contains("Ashryn") && text.contains("Dicate"));
         assert!(!text.contains("Nerten"), "closed: on the Offline tab");
         assert_eq!(
-            hits.at(43, 0),
+            hits.at(46, 0),
             Some(&Target::Button("hub:card:2".to_owned()))
         );
         let mut hidden = false;

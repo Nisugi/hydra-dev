@@ -19,7 +19,7 @@
 //! marked one is chosen or the menu closed (`MenuNav`).
 
 use egui::{Id, Order, Pos2};
-use hydra_ui::{MenuGroup, RunLink, link_command, object_menu};
+use hydra_ui::{MenuEntry, MenuItem, RunLink, link_command, menu_tree, object_menu};
 
 use super::{Asked, Play, PlayView};
 use hydra_ui::Story;
@@ -52,6 +52,9 @@ pub(super) struct Asking {
     /// The commands of the entries that can be sent, in order, as last
     /// shown.
     offered: Vec<String>,
+    /// The categories opened by the mouse, each its place in the one
+    /// before.
+    open: Vec<usize>,
 }
 
 /// A controller's move in an object's menu.
@@ -117,6 +120,7 @@ impl Play {
                     shown: false,
                     marked: None,
                     offered: Vec::new(),
+                    open: Vec::new(),
                 });
             }
         }
@@ -204,29 +208,42 @@ impl Play {
         };
         let state = view.snapshot.map(|snapshot| &snapshot.state);
         let groups = object_menu(menu, (&asking.exist, &asking.noun), state);
-        let offered: Vec<String> = groups
+        let tree = menu_tree(&groups);
+        let sendable = MenuItem::sendable(&tree);
+        let offered: Vec<String> = sendable
             .iter()
-            .flat_map(|group| &group.entries)
             .filter_map(|entry| entry.command.clone())
             .collect();
-        let marked = asking.marked;
+        let marked = asking.marked.and_then(|at| sendable.get(at).copied());
+        // A controller's mark opens the categories that lead to it.
+        let mut open = asking
+            .marked
+            .and_then(|at| MenuItem::path_to(&tree, at))
+            .unwrap_or_else(|| asking.open.clone());
         let mut chosen = None;
-        let shown = egui::Area::new(Id::new(("object-menu", self.session)))
-            .order(Order::Foreground)
-            .fixed_pos(asking.at)
-            .show(context, |ui| {
-                egui::Frame::menu(ui.style()).show(ui, |ui| {
-                    ui.set_min_width(180.0);
-                    ui.weak(&asking.noun);
-                    entries(ui, &groups, marked, &mut chosen);
-                });
-            });
+        let mut drawn = Vec::new();
+        let (mut items, mut place) = (tree.as_slice(), asking.at);
+        for depth in 0.. {
+            let level = Level {
+                id: Id::new(("object-menu", self.session, depth)),
+                title: (depth == 0).then_some(asking.noun.as_str()),
+                depth,
+                marked,
+            };
+            let (rect, next) = level.show(context, (items, place), &mut open, &mut chosen);
+            drawn.push(rect);
+            let Some((top, within)) = next else {
+                break;
+            };
+            items = within;
+            place = Pos2::new(rect.right(), top);
+        }
         let elsewhere = context.input(|input| {
             input.pointer.primary_pressed()
                 && input
                     .pointer
                     .interact_pos()
-                    .is_some_and(|at| !shown.response.rect.contains(at))
+                    .is_some_and(|at| !drawn.iter().any(|rect| rect.contains(at)))
         });
         if let Some(command) = chosen {
             self.out = Some(Asked::FromGame(command));
@@ -236,58 +253,84 @@ impl Play {
         } else if let Some(asking) = &mut self.asking {
             asking.shown = true;
             asking.offered = offered;
+            if asking.marked.is_none() {
+                asking.open = open;
+            }
         }
     }
 }
 
-/// `groups`' entries: a top-level category's in place, after a line from
-/// the one before; one a level down under its name, closed until opened.
-/// An entry that cannot be sent is shown, greyed. The `marked`th of those
-/// that can be is drawn selected, and the group it is in open.
-fn entries(
-    ui: &mut egui::Ui,
-    groups: &[MenuGroup],
-    marked: Option<usize>,
-    chosen: &mut Option<String>,
-) {
-    let mut offered = 0;
-    for (index, group) in groups.iter().enumerate() {
-        let first = offered;
-        let sendable = group
-            .entries
-            .iter()
-            .filter(|entry| entry.command.is_some())
-            .count();
-        offered += sendable;
-        let list = |ui: &mut egui::Ui, chosen: &mut Option<String>| {
-            let mut at = first;
-            for entry in &group.entries {
-                let here = entry.command.is_some() && marked == Some(at);
-                if entry.command.is_some() {
-                    at += 1;
-                }
-                let button = egui::Button::new(&entry.label).frame(false).selected(here);
-                let response = ui.add_enabled(entry.command.is_some(), button);
-                if here {
-                    response.scroll_to_me(None);
-                }
-                if response.clicked() {
-                    chosen.clone_from(&entry.command);
-                }
-            }
-        };
-        if group.under.is_empty() {
-            if index > 0 {
-                ui.separator();
-            }
-            list(ui, chosen);
-        } else {
-            let holds_mark = marked.is_some_and(|marked| (first..offered).contains(&marked));
-            egui::CollapsingHeader::new(group.under.join(" › "))
-                .id_salt(("object-menu-group", index))
-                .default_open(false)
-                .open(holds_mark.then_some(true))
-                .show(ui, |ui| list(ui, chosen));
-        }
+/// One level of an object's menu, the top or a category opened.
+struct Level<'a> {
+    /// Its area's id.
+    id: Id,
+    /// The object's noun, over the top level.
+    title: Option<&'a str>,
+    /// How deep it is: the top is 0.
+    depth: usize,
+    /// The entry a controller marked.
+    marked: Option<&'a MenuEntry>,
+}
+
+impl Level<'_> {
+    /// `items` shown at `place`: an entry clicked is `chosen`; the mouse
+    /// over a category opens it in `open`, over an entry closes those
+    /// deeper. Where it was drawn, and, when one of its categories is
+    /// open, the top of that category's row and what it holds.
+    fn show<'t>(
+        &self,
+        context: &egui::Context,
+        (items, place): (&'t [MenuItem], Pos2),
+        open: &mut Vec<usize>,
+        chosen: &mut Option<String>,
+    ) -> (egui::Rect, Option<(f32, &'t [MenuItem])>) {
+        let mut next = None;
+        let shown = egui::Area::new(self.id)
+            .order(Order::Foreground)
+            .fixed_pos(place)
+            .show(context, |ui| {
+                egui::Frame::menu(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(160.0);
+                    if let Some(title) = self.title {
+                        ui.weak(title);
+                    }
+                    for (at, item) in items.iter().enumerate() {
+                        match item {
+                            MenuItem::Entry(entry) => {
+                                let here = self
+                                    .marked
+                                    .is_some_and(|marked| std::ptr::eq(marked, entry));
+                                let button =
+                                    egui::Button::new(&entry.label).frame(false).selected(here);
+                                let response = ui.add_enabled(entry.command.is_some(), button);
+                                if here {
+                                    response.scroll_to_me(None);
+                                }
+                                if response.hovered() {
+                                    open.truncate(self.depth);
+                                }
+                                if response.clicked() {
+                                    chosen.clone_from(&entry.command);
+                                }
+                            }
+                            MenuItem::Sub { label, items } => {
+                                let opened = open.get(self.depth) == Some(&at);
+                                let button = egui::Button::new(format!("{label} >"))
+                                    .frame(false)
+                                    .selected(opened);
+                                let response = ui.add(button);
+                                if (response.hovered() || response.clicked()) && !opened {
+                                    open.truncate(self.depth);
+                                    open.push(at);
+                                }
+                                if open.get(self.depth) == Some(&at) {
+                                    next = Some((response.rect.top(), items.as_slice()));
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+        (shown.response.rect, next)
     }
 }

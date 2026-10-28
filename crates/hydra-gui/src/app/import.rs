@@ -1,6 +1,7 @@
 //! The commands a play window does itself, since what they change is the
-//! window's: `.keys import`, a Wrayth key set or Vellum's keybinds into
-//! this character's keys or every character's, or Vellum's whole folder; and `.doll`, its Injuries widgets turned, or a
+//! window's: `.vellum import`, Vellum's whole folder into Hydra; `.keys
+//! import`, a Wrayth key set or Vellum's keybinds into this character's
+//! keys or every character's, or Vellum's whole folder; and `.doll`, its Injuries widgets turned, or a
 //! folder's doll pictures brought into Hydra's `dolls` folder; and
 //! `.controller`, the settings menu opened at its page; `.hotbars`, the
 //! hotbar editor opened, or the hotbars files read again. Answered in
@@ -36,6 +37,12 @@ const DOLL_HELP: &str = "doll face <degrees>: turn this window's Infinite doll (
                          calibration in a <picture>.toml beside each written into it. A pack's \
                          dolls need no import. Pick a picture on the Injuries widget's page.";
 
+/// What `.vellum` says when it is not given `import`.
+const VELLUM_HELP: &str = "vellum import [folder]: Vellum's folder, .vellum-fe in the home folder \
+                           unless named, into Hydra: keys and highlights, every character's \
+                           and each character's own; terminal layouts; the hotbars and the \
+                           controller when Hydra has none; each character's history.";
+
 /// What `.keys` says when it is not given `import` and a file.
 const USAGE: &str = "keys import <file>: a Wrayth settings file's key sets, or one of \
                      Vellum's keybinds.toml, into this character's keys; keys import global \
@@ -57,7 +64,9 @@ impl App {
             .split_once(char::is_whitespace)
             .unwrap_or((rest.trim_start(), ""));
         let rest = rest.trim();
-        let said = if word.eq_ignore_ascii_case("keys") {
+        let said = if word.eq_ignore_ascii_case("vellum") {
+            self.vellum_command(seat, rest)
+        } else if word.eq_ignore_ascii_case("keys") {
             self.keys_command(seat, rest)
         } else if word.eq_ignore_ascii_case("doll") {
             self.doll_command(seat, rest)
@@ -351,6 +360,54 @@ impl App {
                 ),
             );
         }
+        lines
+    }
+
+    /// `.vellum import [folder]`: Vellum's folder, the home folder's unless
+    /// named, into Hydra: the keys ([`Self::import_vellum_folder`]), the
+    /// files (`hydra_board::vellum_import`), and the highlights, asked of
+    /// Hydra with `.trigger import`. What was done, a line at a time.
+    fn vellum_command(&mut self, seat: &Seat, rest: &str) -> Vec<String> {
+        let (verb, given) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        if !verb.eq_ignore_ascii_case("import") {
+            return vec![VELLUM_HELP.to_owned()];
+        }
+        let given = Some(given.trim()).filter(|given| !given.is_empty());
+        let Some(folder) = hydra_board::vellum_import::folder(given) else {
+            return vec!["There is no home folder to find Vellum's in.".to_owned()];
+        };
+        if !folder.is_dir() {
+            return vec![format!(
+                "There is no Vellum folder at {}.",
+                folder.display()
+            )];
+        }
+        let mut known: Vec<hydra_board::vellum_import::Known> = self
+            .characters
+            .values()
+            .map(|character| (character.seat.game.clone(), character.seat.name.clone()))
+            .collect();
+        for card in self.sessions.glance(std::time::Instant::now()).roster {
+            let card = (card.game, card.character);
+            if !known.contains(&card) {
+                known.push(card);
+            }
+        }
+        let playing: Vec<hydra_board::vellum_import::Known> = self
+            .sessions
+            .seats()
+            .iter()
+            .filter(|seated| seated.lifecycle() != hydra_session::State::Closed)
+            .map(|seated| (seated.game.clone(), seated.name.clone()))
+            .collect();
+        let mut lines = vec![format!("Importing Vellum's folder, {}:", folder.display())];
+        lines.extend(self.import_vellum_folder(&folder));
+        lines.extend(hydra_board::vellum_import::import(
+            &folder, &self.data, &known, &playing,
+        ));
+        lines.push("Highlights: asked of Hydra; its answer follows.".to_owned());
+        let symbol = self.symbol_of(seat);
+        seat.send(&format!("{symbol}trigger import {}", folder.display()));
         lines
     }
 

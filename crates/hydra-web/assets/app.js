@@ -969,15 +969,30 @@ function openMenu(noun, groups) {
   $("sheet-title").textContent = noun;
   const entries = $("sheet-entries");
   entries.replaceChildren();
+  // Each category folds, closed until opened, within the one it is under:
+  // `roleplay › swear` inside `roleplay`.
+  const folds = new Map();
+  const fold = (under) => {
+    let holder = entries;
+    for (let depth = 1; depth <= under.length; depth++) {
+      const key = under.slice(0, depth).join("\u0000");
+      let details = folds.get(key);
+      if (!details) {
+        details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = under[depth - 1];
+        details.append(summary);
+        holder.append(details);
+        folds.set(key, details);
+      }
+      holder = details;
+    }
+    return holder;
+  };
   let firstGroup = true;
   for (const group of groups) {
-    const holder = group.under.length ? document.createElement("details") : entries;
-    if (group.under.length) {
-      const summary = document.createElement("summary");
-      summary.textContent = group.under.join(" › ");
-      holder.append(summary);
-      entries.append(holder);
-    } else if (!firstGroup) {
+    const holder = fold(group.under);
+    if (!group.under.length && !firstGroup) {
       entries.append(document.createElement("hr"));
     }
     firstGroup = false;

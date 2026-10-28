@@ -524,6 +524,20 @@ impl Files {
     }
 }
 
+/// One of Vellum's keybinds files, `file`, into the keys of the character
+/// `name` on `instance`, or every character's (`every`), in the data folder
+/// `data`: what was done, a line at a time.
+#[must_use]
+pub fn vellum_into(
+    data: &Path,
+    (instance, name): (Option<&str>, &str),
+    file: &Path,
+    every: bool,
+) -> Vec<String> {
+    let mut files = Files::read(data, Some((instance, name)));
+    files.import(file, every, Source::Vellum)
+}
+
 /// A file's name, for what is said of it.
 fn name_of(path: &Path) -> String {
     path.file_name()

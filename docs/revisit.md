@@ -744,6 +744,44 @@ what the review said, to be confirmed first:
   values. Not yet on it: what the file holds as lists of tables (tabs, a
   dashboard's indicators, a custom window's cells).
 
+  `.vellum import [folder]`, in the windows and a terminal: Vellum's
+  folder (`~/.vellum-fe` unless named) into Hydra -- keys, global and each
+  profile's; highlights, through `.trigger import`; terminal layouts, a
+  character's and those kept by name; the hotbars and controller when
+  Hydra has none; each character's history, not one in play
+  (`hydra_board::vellum_import`). Not yet seen live; the windows' command
+  has no test of its own beyond the files'. Not imported: `colors.toml`
+  (spell colours, colour presets), `spell_abbrev.toml`, `macros.toml`,
+  `cmdlist1.xml`, the windows' `layouts/*.json`, sounds and images; hotbars
+  copied in are read at the next start or `.hotbars`.
+
+  Over a character's screen the main menu holds *Windows* (show or hide
+  each, *Add a widget*, edit one, arrange) and *Layouts* (load one kept,
+  *Save as* putting `.savelayout ` on the command line, fit to the
+  terminal). Not yet seen live.
+
+  A terminal's *Add a widget* (`.addwidget` or `.addwindow` alone, `a`
+  while arranging, the main menu, a window's right-click menu) is the windows' catalog as menus within menus: kinds
+  already shown marked, typing finds in every group, and *Advanced* adds
+  one following another character. Not yet in it: the windows' presets,
+  and a value of the game state as a field.
+
+  An object's menu nests as the game names its categories
+  (`hydra_ui::menu_tree`): in the windows and a terminal, `roleplay >`
+  opens its verbs beside it, `swear >` within it the next; on the web
+  page each category folds within the one it is under. Not yet seen live;
+  the windows' nesting has no test of its own beyond the shared tree's.
+
+  A window's top row, pressed with the right button, offers Edit window,
+  Hide window (never the story or the command line), Lock or Unlock,
+  Arrange and the Main menu; `.menu` opens the main menu. A terminal's
+  title is Hydra's *Terminal title* (Settings, Window, Terminals),
+  `{character} - Hydra` unless chosen, its `{character}`, `{room}`,
+  `{health}`, `{mana}`, `{stamina}` and `{unread}` filled in; empty leaves
+  it alone. Not yet seen live. Not built: Vellum's alert overlay, banners
+  at a chosen place and a flash round the screen's edge; Hydra's highlight
+  banners show across the top of the windows.
+
   An effects window's `time_format` (Hydra's own) writes each time left
   as `vellum` (`[HH:MM]` from an hour, `[MM:SS]` under, the default),
   `units` (`[2h39]`, `[2m39]`) or `clock` (`2:39:12`); `.editwindow`

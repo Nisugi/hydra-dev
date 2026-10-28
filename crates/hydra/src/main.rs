@@ -59,7 +59,11 @@ fn main() -> ExitCode {
     // Where this program is, found before an update can rename it aside.
     let _ = startup::exe();
     started::begin();
-    attach_console();
+    // Started in the background, it takes no terminal's console: closing
+    // that terminal would close it.
+    if !startup::detached() {
+        attach_console();
+    }
     if let Err(why) = startup::in_the_apps_home() {
         eprintln!("{why}");
         return ExitCode::FAILURE;

@@ -44,9 +44,9 @@ struct Feed {
     view: View,
     /// The number each tab's next line will have.
     fed: Vec<u64>,
-    /// How far back it is scrolled, in lines: what Hydra's scroll last
-    /// asked of it.
-    back: u64,
+    /// The line Hydra's scroll last held at its foot; `None`, following
+    /// the newest.
+    held: Option<u64>,
 }
 
 /// A text window, or one of tabs.
@@ -172,7 +172,7 @@ fn fresh(key: String, window: &Window) -> Feed {
         key,
         view,
         fed: vec![0; window.tabs.len()],
-        back: 0,
+        held: None,
     }
 }
 
@@ -311,21 +311,33 @@ fn lines_of(widget: Option<&Widget>, seen: &Seen<'_>) -> Vec<(u64, Option<Stamp>
         .collect()
 }
 
-/// A window scrolled as Hydra's scroll asks: back by the lines after the
-/// one held at its foot, or following the newest.
+/// A window scrolled as Hydra's scroll asks: by as many lines as the line
+/// it holds at its foot moved, or to the newest when it follows it again.
+/// The window keeps its place among its lines as new ones come, so lines
+/// heard while it is scrolled back move nothing.
 fn follow(feed: &mut Feed, scroll: Scroll, last: u64) {
-    let back = scroll.at.map_or(0, |at| last.saturating_sub(at));
-    let moved =
-        i64::try_from(back).unwrap_or(i64::MAX) - i64::try_from(feed.back).unwrap_or(i64::MAX);
-    let lines = usize::try_from(moved.unsigned_abs()).unwrap_or(usize::MAX);
+    let (up, down) = moves(feed.held, scroll.at, last);
     match &mut feed.view {
-        View::One(view) if moved > 0 => view.scroll_up(lines),
-        View::One(view) if moved < 0 => view.scroll_down(lines),
-        View::Tabs(view) if moved > 0 => view.scroll_up(lines),
-        View::Tabs(view) if moved < 0 => view.scroll_down(lines),
+        View::One(view) if up > 0 => view.scroll_up(up),
+        View::One(view) if down > 0 => view.scroll_down(down),
+        View::Tabs(view) if up > 0 => view.scroll_up(up),
+        View::Tabs(view) if down > 0 => view.scroll_down(down),
         _ => {}
     }
-    feed.back = back;
+    feed.held = scroll.at;
+}
+
+/// How far a window holding line `held` at its foot is scrolled up and
+/// down to hold `at`, the newest line `last`; `None` follows the newest.
+fn moves(held: Option<u64>, at: Option<u64>, last: u64) -> (usize, usize) {
+    let lines = |by: u64| usize::try_from(by).unwrap_or(usize::MAX);
+    match (held, at) {
+        (None, None) => (0, 0),
+        (None, Some(at)) => (lines(last.saturating_sub(at)), 0),
+        (Some(_), None) => (0, usize::MAX),
+        (Some(was), Some(at)) if at < was => (lines(was - at), 0),
+        (Some(was), Some(at)) => (0, lines(at - was)),
+    }
 }
 
 /// One of Hydra's pieces of a line as a text window's styled text: its colours,
@@ -450,5 +462,27 @@ fn hex(color: Color) -> String {
     match color {
         Color::Rgb(red, green, blue) => format!("#{red:02x}{green:02x}{blue:02x}"),
         _ => "#ffffff".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moves;
+
+    /// Scrolled back, the window moves only as far as the line held moves:
+    /// lines heard meanwhile move nothing; following again goes to the
+    /// newest.
+    #[test]
+    fn lines_heard_while_scrolled_back_move_nothing() {
+        assert_eq!(moves(None, Some(90), 100), (10, 0), "back from the newest");
+        assert_eq!(moves(Some(90), Some(90), 140), (0, 0), "forty heard since");
+        assert_eq!(moves(Some(90), Some(87), 140), (3, 0));
+        assert_eq!(moves(Some(87), Some(93), 140), (0, 6));
+        assert_eq!(
+            moves(Some(93), None, 140),
+            (0, usize::MAX),
+            "the newest again"
+        );
+        assert_eq!(moves(None, None, 140), (0, 0));
     }
 }

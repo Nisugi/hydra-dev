@@ -20,7 +20,6 @@ use std::time::{Duration, Instant};
 use hydra_board::binding::{Action, Macro};
 use hydra_board::{Glance, Seat};
 use hydra_ui::theme::Token;
-use hydra_ui::widget::Widget;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -57,9 +56,12 @@ enum Showing {
     /// window of its own or a tab of the one in use (`tab`).
     Catalog {
         seat: u32,
-        menu: Menu<Widget>,
+        menu: Menu<crate::arrange::Pick>,
         tab: bool,
     },
+    /// A window's menu: what is chosen is one of the screen's own commands,
+    /// done on the character's screen as if typed.
+    Screen { seat: u32, menu: Menu<String> },
 }
 
 /// One terminal's screen and everything it keeps.
@@ -91,6 +93,8 @@ pub struct App {
     told_seen: u64,
     /// What Hydra told last, and when, while it is shown.
     told: Option<(Instant, String)>,
+    /// The terminal's title as last set; empty, never set.
+    titled: String,
     /// The colours drawn in.
     colors: Colors,
 }
@@ -118,6 +122,7 @@ impl App {
             leaving: false,
             told_seen: 0,
             told: None,
+            titled: String::new(),
             colors: Colors::default(),
         };
         // What was told before this terminal came is not news to it.
@@ -243,7 +248,36 @@ impl App {
                 Done::Closed => {}
                 Done::Open => self.menu = Some(Showing::Catalog { seat, menu, tab }),
             },
+            Some(Showing::Screen { seat, mut menu }) => match menu.key(key) {
+                Done::Chose(line) => self.screen_line(seat, &line),
+                Done::Closed => {}
+                Done::Open => self.menu = Some(Showing::Screen { seat, menu }),
+            },
             None => {}
+        }
+    }
+
+    /// `line`, one of the screen's own commands, done on seat `seat`'s
+    /// screen as if typed, and what it asks for opened.
+    fn screen_line(&mut self, seat: u32, line: &str) {
+        let data = self.context.data.clone();
+        if let Some(found) = self.seat(seat) {
+            self.seat_screen(seat).command(line, &found, &data);
+            self.catalog_asked(seat, &found, None);
+        }
+    }
+
+    /// `does` done on seat `seat`'s screen.
+    fn screen_does(&mut self, seat: u32, does: crate::overlay::ScreenDoes) {
+        use crate::overlay::ScreenDoes;
+        let data = self.context.data.clone();
+        let Some(found) = self.seat(seat) else {
+            return;
+        };
+        match does {
+            ScreenDoes::Line(line) => self.screen_line(seat, &line),
+            ScreenDoes::Type(text) => self.seat_screen(seat).input.set(&text),
+            ScreenDoes::Add(pick) => self.seat_screen(seat).add(pick, false, &found, &data),
         }
     }
 
@@ -265,6 +299,10 @@ impl App {
                 self.told = Some((Instant::now(), said));
             }
             Next::Copy(text) => self.out.push(Down::Copy(text)),
+            Next::Screen { seat, does } => {
+                self.overlays.pop();
+                self.screen_does(seat, does);
+            }
             Next::Window { seat, was, def } => {
                 let data = self.context.data.clone();
                 if let Some(found) = self.seat(seat) {
@@ -296,8 +334,124 @@ impl App {
             Screen::Seat(id) => Some(id),
             Screen::Hub => None,
         };
-        self.overlays
-            .push((Box::new(MainMenu::new(seat)), Rect::default()));
+        let screened = seat.and_then(|id| self.screened(id));
+        self.overlays.push((
+            Box::new(MainMenu::with_screen(seat, screened)),
+            Rect::default(),
+        ));
+    }
+
+    /// Vellum's folder, `given` or the home folder's, imported from seat
+    /// `id`'s screen: the keys, every character's and each character's own;
+    /// the highlights, asked of Hydra; and the files
+    /// (`hydra_board::vellum_import`). What was done is told on the story.
+    fn vellum_import(&mut self, id: u32, seat: &Seat, given: &str) {
+        let data = self.context.data.clone();
+        let Some(folder) =
+            hydra_board::vellum_import::folder(Some(given).filter(|given| !given.is_empty()))
+        else {
+            SeatScreen::tell(
+                seat,
+                vec!["There is no home folder to find Vellum's in.".to_owned()],
+            );
+            return;
+        };
+        if !folder.is_dir() {
+            SeatScreen::tell(
+                seat,
+                vec![format!(
+                    "There is no Vellum folder at {}.",
+                    folder.display()
+                )],
+            );
+            return;
+        }
+        let seats = self.context.sessions.seats();
+        let mut known: Vec<hydra_board::vellum_import::Known> = seats
+            .iter()
+            .map(|seated| (seated.game.clone(), seated.name.clone()))
+            .collect();
+        for card in self.context.sessions.glance(Instant::now()).roster {
+            let card = (card.game, card.character);
+            if !known.contains(&card) {
+                known.push(card);
+            }
+        }
+        let playing: Vec<hydra_board::vellum_import::Known> = seats
+            .iter()
+            .filter(|seated| seated.lifecycle() != hydra_session::State::Closed)
+            .map(|seated| (seated.game.clone(), seated.name.clone()))
+            .collect();
+        let mut lines = vec![format!("Importing Vellum's folder, {}:", folder.display())];
+        let global = folder.join("global").join("keybinds.toml");
+        if global.is_file() {
+            lines.extend(crate::keys::vellum_into(
+                &data,
+                (seat.instance.as_deref(), &seat.name),
+                &global,
+                true,
+            ));
+        }
+        for (name, profile) in hydra_board::vellum_import::profiles(&folder) {
+            let file = profile.join("keybinds.toml");
+            if !file.is_file() {
+                continue;
+            }
+            for (game, character) in hydra_board::vellum_import::theirs(&name, &known) {
+                let instance = hydra_net::instance(game);
+                lines.extend(crate::keys::vellum_into(
+                    &data,
+                    (instance, character),
+                    &file,
+                    false,
+                ));
+            }
+        }
+        let own = crate::layout::path(&data, seat.instance.as_deref(), &seat.name);
+        let had = own.exists();
+        lines.extend(hydra_board::vellum_import::import(
+            &folder, &data, &known, &playing,
+        ));
+        if !had && own.exists() {
+            self.seat_screen(id).reread_layout();
+        }
+        lines.push("Highlights: asked of Hydra; its answer follows.".to_owned());
+        SeatScreen::tell(seat, lines);
+        let symbol = seat.symbols(&data).0;
+        seat.send(&format!("{symbol}trigger import {}", folder.display()));
+    }
+
+    /// What the main menu offers of seat `id`'s screen: its windows, the
+    /// layouts kept, and the widget catalog.
+    fn screened(&mut self, id: u32) -> Option<crate::overlay::Screened> {
+        let seat = self.seat(id)?;
+        let data = self.context.data.clone();
+        let others: Vec<String> = self
+            .context
+            .sessions
+            .seats()
+            .iter()
+            .filter(|other| other.id != id)
+            .map(|other| crate::hub::roster_name(&other.game, &other.name))
+            .collect();
+        let screen = self.seat_screen(id);
+        let windows = screen
+            .layout_now()
+            .map(|layout| {
+                layout
+                    .windows
+                    .iter()
+                    .map(|window| (window.def.name().to_owned(), !window.drawn()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let shown = screen.widgets_shown();
+        Some(crate::overlay::Screened {
+            symbol: seat.symbols(&data).0,
+            windows,
+            layouts: crate::layout::named(&data),
+            catalog: crate::arrange::catalog(&SeatScreen::streams(&seat), &shown, &others),
+        })
     }
 
     /// A key pressed.
@@ -426,23 +580,44 @@ impl App {
             return;
         }
         let asked = self.seat_screen(id).key(key, &seat, &data);
+        if let Some(asked) = &asked {
+            self.out.extend(asked.down.iter().cloned());
+        }
         self.catalog_asked(id, &seat, asked.and_then(|asked| asked.catalog));
     }
 
     /// The catalog opened when a key asked for it (`asked`) or a command
     /// did: to add a window, or a tab (`true`).
     fn catalog_asked(&mut self, id: u32, seat: &Seat, asked: Option<bool>) {
+        if let Some(folder) = self.seat_screen(id).wants_vellum.take() {
+            self.vellum_import(id, seat, &folder);
+        }
+        if std::mem::take(&mut self.seat_screen(id).wants_menu) {
+            self.main_menu();
+        }
         if let Some(def) = self.seat_screen(id).wants_editor.take()
             && let Some(editor) = crate::editors::window::WindowEditor::new(id, &def)
         {
             self.overlays.push((Box::new(editor), Rect::default()));
         }
         if let Some(tab) = asked.or_else(|| self.seat_screen(id).wants_catalog.take()) {
-            let entries = crate::arrange::catalog(&SeatScreen::streams(seat));
-            let title = if tab { "Add a tab" } else { "Add a window" };
+            let shown = self.seat_screen(id).widgets_shown();
+            let others: Vec<String> = if tab {
+                Vec::new()
+            } else {
+                self.context
+                    .sessions
+                    .seats()
+                    .iter()
+                    .filter(|other| other.id != id)
+                    .map(|other| crate::hub::roster_name(&other.game, &other.name))
+                    .collect()
+            };
+            let entries = crate::arrange::catalog(&SeatScreen::streams(seat), &shown, &others);
+            let title = if tab { "Add a tab" } else { "Add a widget" };
             self.menu = Some(Showing::Catalog {
                 seat: id,
-                menu: Menu::new(title, entries, None),
+                menu: Menu::new(title, entries, None).finding(),
                 tab,
             });
         }
@@ -452,10 +627,11 @@ impl App {
     fn mouse(&mut self, mouse: Mouse) {
         let (col, row) = (mouse.col, mouse.row);
         if let Some((overlay, place)) = self.overlays.last_mut() {
-            let inside = col >= place.x
+            let inside = (col >= place.x
                 && col < place.x + place.width
                 && row >= place.y
-                && row < place.y + place.height;
+                && row < place.y + place.height)
+                || overlay.holds(col, row);
             match mouse.kind {
                 MouseKind::Down(Button::Left) if crate::overlay::closes_at(*place, col, row) => {
                     self.next(Next::Close);
@@ -470,14 +646,13 @@ impl App {
                 MouseKind::ScrollUp | MouseKind::ScrollDown if inside => {
                     overlay.wheel(mouse.kind == MouseKind::ScrollUp);
                 }
+                MouseKind::Moved => overlay.hover(col, row),
                 _ => {}
             }
             return;
         }
         if self.menu.is_some() {
-            if mouse.kind == MouseKind::Down(Button::Left) {
-                self.menu_click(col, row);
-            }
+            self.menu_mouse(mouse);
             return;
         }
         let data = self.context.data.clone();
@@ -512,6 +687,7 @@ impl App {
                     self.told = Some((Instant::now(), "Copied.".to_owned()));
                 }
             }
+            MouseKind::Down(Button::Right) => self.window_menu(col, row),
             MouseKind::Down(Button::Left) => {
                 if let Screen::Seat(id) = self.screen
                     && self.seats.get(&id).is_some_and(|screen| screen.arranging)
@@ -554,6 +730,73 @@ impl App {
         }
     }
 
+    /// The terminal's title set, when what the template says has changed:
+    /// the shown character's name, room, vitals and windows unread filled
+    /// in, or the hub's.
+    fn retitle(&mut self) {
+        let template = self.context.sessions.own().terminal_title().to_owned();
+        if template.is_empty() {
+            return;
+        }
+        let (character, values) = match self.screen {
+            Screen::Hub => ("Hub".to_owned(), Vec::new()),
+            Screen::Seat(id) => {
+                let Some(seat) = self.seat(id) else {
+                    return;
+                };
+                let unread = self.seat_screen(id).unread(&seat);
+                (seat.name.clone(), title_values(&seat, unread))
+            }
+        };
+        let mut title = template.replace("{character}", &character);
+        for key in ["room", "health", "mana", "stamina", "unread"] {
+            let value = values
+                .iter()
+                .find(|(named, _)| *named == key)
+                .map_or("", |(_, value)| value.as_str());
+            title = title.replace(&format!("{{{key}}}"), value);
+        }
+        let title: String = title.chars().filter(|c| !c.is_control()).collect();
+        if title != self.titled {
+            self.out
+                .push(Down::Draw(format!("\u{1b}]0;{title}\u{7}").into_bytes()));
+            self.titled = title;
+        }
+    }
+
+    /// The right button pressed at `col`, `row`: on a window's top row, its
+    /// menu shown.
+    fn window_menu(&mut self, col: u16, row: u16) {
+        let data = self.context.data.clone();
+        if let Screen::Seat(id) = self.screen
+            && let Some(at) = self.hits.window_at(col, row)
+            && let Some(seat) = self.seat(id)
+            && let Some(entries) = self.seat_screen(id).window_menu(at, row, &seat, &data)
+        {
+            self.menu = Some(Showing::Screen {
+                seat: id,
+                menu: Menu::new("Window", entries, Some((col, row + 1))),
+            });
+        }
+    }
+
+    /// The mouse while a menu shows: a click chooses or closes, a move
+    /// marks the entry under it and opens the menu it holds.
+    fn menu_mouse(&mut self, mouse: Mouse) {
+        let (col, row) = (mouse.col, mouse.row);
+        match mouse.kind {
+            MouseKind::Down(Button::Left) => self.menu_click(col, row),
+            MouseKind::Moved => match &mut self.menu {
+                Some(Showing::Object { menu, .. } | Showing::Screen { menu, .. }) => {
+                    menu.hover(col, row);
+                }
+                Some(Showing::Catalog { menu, .. }) => menu.hover(col, row),
+                None => {}
+            },
+            _ => {}
+        }
+    }
+
     /// A click on a menu showing: an entry chosen, or the menu closed.
     fn menu_click(&mut self, col: u16, row: u16) {
         let data = self.context.data.clone();
@@ -575,6 +818,11 @@ impl App {
                 }
                 Done::Closed => {}
                 Done::Open => self.menu = Some(Showing::Catalog { seat, menu, tab }),
+            },
+            Some(Showing::Screen { seat, mut menu }) => match menu.click(col, row) {
+                Done::Chose(line) => self.screen_line(seat, &line),
+                Done::Closed => {}
+                Done::Open => self.menu = Some(Showing::Screen { seat, menu }),
             },
             None => {}
         }
@@ -739,8 +987,9 @@ impl App {
             }
         }
         self.seat_bar(buf, foot, &glance, now);
+        self.retitle();
         match &mut self.menu {
-            Some(Showing::Object { menu, .. }) => {
+            Some(Showing::Object { menu, .. } | Showing::Screen { menu, .. }) => {
                 menu.draw(buf, area, &colors, &mut self.hits);
                 cursor = None;
             }
@@ -870,4 +1119,33 @@ impl App {
             soonest
         }
     }
+}
+
+/// What `seat` fills a terminal title's words with: its room, its vitals as
+/// `now/most` (or a percent), and its windows with lines unseen, `unread`.
+fn title_values(seat: &Seat, unread: usize) -> Vec<(&'static str, String)> {
+    let mut values = vec![("unread", unread.to_string())];
+    let Some(snapshot) = seat.snapshot() else {
+        return values;
+    };
+    let state = &snapshot.state;
+    if let Some(room) = state.room.title.clone() {
+        values.push(("room", room));
+    }
+    let vital = |vital: Option<hydra_model::state::vitals::Vital>| {
+        vital.map(|vital| match (vital.current, vital.max) {
+            (Some(now), Some(most)) => format!("{now}/{most}"),
+            _ => format!("{}%", vital.percent),
+        })
+    };
+    for (key, value) in [
+        ("health", vital(state.health())),
+        ("mana", vital(state.mana())),
+        ("stamina", vital(state.stamina())),
+    ] {
+        if let Some(value) = value {
+            values.push((key, value));
+        }
+    }
+    values
 }

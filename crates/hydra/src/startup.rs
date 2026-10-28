@@ -15,6 +15,7 @@
 //! runs where it is started, as everywhere else.
 
 use std::fs::OpenOptions;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -45,11 +46,23 @@ pub(crate) fn exe() -> Result<PathBuf, String> {
     .clone()
 }
 
+/// The mark of a Hydra started in the background ([`detach`]): it takes no
+/// terminal's console as its own, so closing the terminal it was started
+/// from, which closes every program on its console, leaves it playing.
+pub(crate) const DETACHED: &str = "--detached";
+
+/// Whether this Hydra was started in the background ([`DETACHED`]).
+#[must_use]
+pub(crate) fn detached() -> bool {
+    std::env::args().any(|arg| arg == DETACHED)
+}
+
 /// `serve`'s arguments read: whether to detach, the directory said with
 /// `--in`, whether the process before started this one (`--again`), the
 /// port a team started for the web had the page on (`--web`), whether the
 /// hub opens at once (`--open`), each character a restart starts again
-/// (`--resume`), and the rest, the characters to start.
+/// (`--resume`), and the rest, the characters to start. [`DETACHED`] is
+/// passed by.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Serve {
     pub(crate) detach: bool,
@@ -69,6 +82,7 @@ impl Serve {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--detach" => serve.detach = true,
+                DETACHED => {}
                 "--in" => serve.dir = args.next().map(PathBuf::from),
                 "--again" => serve.again = true,
                 "--web" => serve.web = args.next().and_then(|port| port.parse().ok()),
@@ -104,7 +118,10 @@ impl Serve {
 
 /// Start `hydra serve` with `args` again, with no console, from the
 /// working directory, and leave it running: its log goes to the data
-/// folder's [`LOG`].
+/// folder's [`LOG`]. On Windows it leaves the job of the terminal it was
+/// started from, so closing that terminal, which ends every process in its
+/// job, leaves it playing; a job that will not let it leave keeps it, and
+/// the log says so.
 ///
 /// # Errors
 ///
@@ -114,31 +131,57 @@ pub(crate) fn detach(args: &[String]) -> Result<(), String> {
     std::fs::create_dir_all(&data)
         .map_err(|why| format!("The data folder {} cannot be made: {why}", data.display()))?;
     let path = data.join(LOG);
-    let log =
-        open_log(&path).map_err(|why| format!("{} cannot be opened: {why}", path.display()))?;
     let exe = exe()?;
-    let mut command = Command::new(exe);
-    command
-        .arg("serve")
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(
-            log.try_clone()
-                .map_err(|why| format!("{} cannot be shared: {why}", path.display()))?,
-        )
-        .stderr(log);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        // No console at all, and out of this one's group, so a Ctrl-C here
-        // does not reach it.
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    let start = |leave_job: bool| -> Result<(), String> {
+        let log =
+            open_log(&path).map_err(|why| format!("{} cannot be opened: {why}", path.display()))?;
+        let mut command = Command::new(&exe);
+        command
+            .arg("serve")
+            .arg(DETACHED)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(
+                log.try_clone()
+                    .map_err(|why| format!("{} cannot be shared: {why}", path.display()))?,
+            )
+            .stderr(log);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt as _;
+            // No console at all, and out of this one's group, so a Ctrl-C
+            // here does not reach it; and out of the terminal's job.
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+            let leave = if leave_job {
+                CREATE_BREAKAWAY_FROM_JOB
+            } else {
+                0
+            };
+            command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | leave);
+        }
+        #[cfg(not(windows))]
+        let _ = leave_job;
+        command
+            .spawn()
+            .map(drop)
+            .map_err(|why| format!("Hydra cannot be started again: {why}"))
+    };
+    // Said in the log too: the console this is said on may be cleared.
+    let said = match start(true) {
+        Ok(()) => "[hydra] started out of the terminal's job: closing it leaves Hydra".to_owned(),
+        Err(why) => {
+            start(false)?;
+            format!(
+                "[hydra] could not leave the terminal's job ({why}): closing that terminal                  ends Hydra"
+            )
+        }
+    };
+    eprintln!("{said}");
+    if let Ok(mut log) = open_log(&path) {
+        let _ = writeln!(log, "{said}");
     }
-    command
-        .spawn()
-        .map_err(|why| format!("Hydra cannot be started again: {why}"))?;
     eprintln!(
         "[hydra] resting in the background; its log is {}",
         path.display()
@@ -289,6 +332,14 @@ mod tests {
 
     fn args(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    /// The background start's mark is no character to start.
+    #[test]
+    fn the_detached_mark_is_passed_by() {
+        let read = Serve::read(&args("--detached Nisugi"));
+        assert_eq!(read.rest, ["Nisugi"]);
+        assert!(!read.detach);
     }
 
     #[test]

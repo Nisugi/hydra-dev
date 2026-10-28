@@ -3,6 +3,10 @@
 //! The cursor moves by what a reader sees as one character (a grapheme), so
 //! an accented letter or an emoji is stepped over whole; the line is drawn
 //! scrolled so the cursor is always in sight.
+//!
+//! Ctrl+A chooses the whole line: what is typed or pasted then takes its
+//! place, Backspace or Delete clears it, and a key that moves the cursor
+//! lets it go. Home goes to the line's start.
 
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -15,6 +19,8 @@ pub struct LineEdit {
     text: String,
     /// The cursor's byte offset: always at a grapheme's boundary.
     cursor: usize,
+    /// The whole line is chosen (Ctrl+A).
+    whole: bool,
 }
 
 /// What a key did to a line.
@@ -35,6 +41,7 @@ impl LineEdit {
         Self {
             text: text.to_owned(),
             cursor: text.len(),
+            whole: false,
         }
     }
 
@@ -66,11 +73,19 @@ impl LineEdit {
     pub fn set(&mut self, text: &str) {
         text.clone_into(&mut self.text);
         self.cursor = self.text.len();
+        self.whole = false;
+    }
+
+    /// The line, when the whole of it is chosen.
+    #[must_use]
+    pub fn chosen(&self) -> Option<&str> {
+        self.whole.then_some(self.text.as_str())
     }
 
     /// The text taken, leaving the line empty.
     pub fn take(&mut self) -> String {
         self.cursor = 0;
+        self.whole = false;
         std::mem::take(&mut self.text)
     }
 
@@ -79,10 +94,16 @@ impl LineEdit {
     pub fn change(&mut self, change: impl FnOnce(&mut String)) {
         change(&mut self.text);
         self.cursor = self.text.len();
+        self.whole = false;
     }
 
-    /// `text` typed at the cursor; a line break typed as a space.
+    /// `text` typed at the cursor, or in place of the line when the whole
+    /// of it is chosen; a line break typed as a space.
     pub fn insert(&mut self, text: &str) {
+        if std::mem::take(&mut self.whole) {
+            self.text.clear();
+            self.cursor = 0;
+        }
         let text: String = text
             .chars()
             .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
@@ -130,8 +151,23 @@ impl LineEdit {
 
     /// `key` done to the line, if it is an editing key: typing, deleting,
     /// moving by a character, a word, or to either end; Ctrl+U and Ctrl+K
-    /// cut to the start and the end.
+    /// cut to the start and the end; Ctrl+A chooses the whole line.
     pub fn key(&mut self, key: &Key) -> Edited {
+        if key.name == "KeyA" && key.mods == Mods(Mods::CTRL) {
+            self.whole = !self.text.is_empty();
+            self.cursor = self.text.len();
+            return Edited::Moved;
+        }
+        if self.whole && matches!(key.name.as_str(), "Backspace" | "Delete") {
+            self.whole = false;
+            self.text.clear();
+            self.cursor = 0;
+            return Edited::Changed;
+        }
+        // Anything but typing lets the whole line go; typing replaces it.
+        if key.text.is_none() || key.mods.commands() {
+            self.whole = false;
+        }
         let word = key.mods.has(Mods::CTRL) || key.mods.has(Mods::ALT);
         match key.name.as_str() {
             "Backspace" => {
@@ -181,10 +217,6 @@ impl LineEdit {
             }
             "End" => {
                 self.cursor = self.text.len();
-                Edited::Moved
-            }
-            "KeyA" if key.mods == Mods(Mods::CTRL) => {
-                self.cursor = 0;
                 Edited::Moved
             }
             "KeyE" if key.mods == Mods(Mods::CTRL) => {
@@ -297,5 +329,32 @@ mod tests {
         let mut home = line.clone();
         home.key(&Key::named("Home"));
         assert_eq!(home.shown(5), ("abcde".to_owned(), 0));
+    }
+
+    /// Ctrl+A chooses the whole line: typing takes its place, Backspace
+    /// clears it, an arrow lets it go; Home goes to the start.
+    #[test]
+    fn the_whole_line_is_chosen_and_replaced() {
+        let mut line = LineEdit::of("look at kobold");
+        assert_eq!(line.key(&ctrl("KeyA")), Edited::Moved);
+        assert_eq!(line.chosen(), Some("look at kobold"));
+        let mut typed = Key::named("KeyS");
+        typed.text = Some('s');
+        assert_eq!(line.key(&typed), Edited::Changed);
+        assert_eq!((line.text(), line.chosen()), ("s", None));
+        line.key(&ctrl("KeyA"));
+        assert_eq!(line.key(&Key::named("Backspace")), Edited::Changed);
+        assert_eq!(line.text(), "");
+        let mut line = LineEdit::of("attack");
+        line.key(&ctrl("KeyA"));
+        line.key(&Key::named("ArrowLeft"));
+        assert_eq!(line.chosen(), None, "let go");
+        assert_eq!(line.text(), "attack");
+        line.key(&Key::named("Home"));
+        line.insert("x");
+        assert_eq!(line.text(), "xattack");
+        line.key(&ctrl("KeyA"));
+        line.insert("pasted");
+        assert_eq!(line.text(), "pasted");
     }
 }

@@ -113,6 +113,12 @@ pub struct SeatScreen {
     /// The catalog asked for by a command, to add a window (`false`) or a
     /// tab (`true`): opened by the app, then let go.
     pub wants_catalog: Option<bool>,
+    /// The main menu asked for by a command: opened by the app, then let
+    /// go.
+    pub wants_menu: bool,
+    /// Vellum's folder asked to be imported, by the words after
+    /// `vellum import`: done by the app, which knows every character.
+    pub wants_vellum: Option<String>,
     /// The layouts kept by name, and when they were read: for finishing
     /// what is typed.
     layout_names: Option<(Instant, Vec<String>)>,
@@ -167,6 +173,8 @@ impl SeatScreen {
             wants_catalog: None,
             wants_editor: None,
             layout_names: None,
+            wants_menu: false,
+            wants_vellum: None,
             scrolls: HashMap::new(),
             seen: HashMap::new(),
             placed: Vec::new(),
@@ -324,6 +332,10 @@ impl SeatScreen {
     /// anything else to the character, as the windows send it.
     fn send(&mut self, line: &str, seat: &Seat, data: &Path) {
         if let Some(rest) = self.screen_command(line, seat, data) {
+            // A command that opens something says nothing.
+            if rest.iter().all(String::is_empty) {
+                return;
+            }
             let kind = if rest.len() > 1 {
                 NoticeKind::Warn
             } else {
@@ -399,6 +411,16 @@ impl SeatScreen {
                     Err(why) => why,
                 }
             }
+        } else if word.eq_ignore_ascii_case("vellum") {
+            let (verb, folder) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            if !verb.eq_ignore_ascii_case("import") {
+                return Some(vec![VELLUM_HELP.to_owned()]);
+            }
+            self.wants_vellum = Some(folder.trim().to_owned());
+            return Some(Vec::new());
+        } else if word.eq_ignore_ascii_case("menu") {
+            self.wants_menu = true;
+            return Some(Vec::new());
         } else if word.eq_ignore_ascii_case("arrange") {
             self.arranging = true;
             "Arranging: the keys are at the foot; Enter or Escape is done.".to_owned()
@@ -496,11 +518,11 @@ impl SeatScreen {
                     format!("Layouts kept: {}.", names.join(", "))
                 });
             }
-            "addwindow" if words.is_empty() => {
+            "addwindow" | "addwidget" if words.is_empty() => {
                 self.wants_catalog = Some(false);
-                return Some("Choose the window to add.".to_owned());
+                return Some(String::new());
             }
-            "addwindow" => add_window(layout, &words, area),
+            "addwindow" | "addwidget" => add_window(layout, &words, area),
             "deletewindow" | "delwindow" => {
                 let Some(at) = window_named(layout, rest) else {
                     return Some(format!(
@@ -560,6 +582,73 @@ impl SeatScreen {
         );
         self.keep_layout(seat, data);
         Some(said)
+    }
+
+    /// `lines` told on `seat`'s story, as the screen's own commands answer.
+    pub fn tell(seat: &Seat, lines: Vec<String>) {
+        if lines.is_empty() {
+            return;
+        }
+        let kind = if lines.len() > 1 {
+            NoticeKind::Warn
+        } else {
+            NoticeKind::Info
+        };
+        seat.story()
+            .push(Shown::Said(Notice::prose(kind, lines).answering()));
+    }
+
+    /// The layout read again from its file the next time it is drawn.
+    pub fn reread_layout(&mut self) {
+        self.layout = None;
+        self.focus = 0;
+        self.scrolls.clear();
+    }
+
+    /// `line` done as if typed: one of the screen's own commands, or sent.
+    pub fn command(&mut self, line: &str, seat: &Seat, data: &Path) {
+        self.send(line, seat, data);
+    }
+
+    /// The menu of window `at` when it was pressed with the right button on
+    /// its top row, `row` on the screen: each entry one of the screen's own
+    /// commands on it. None for a press elsewhere, or a window inside a
+    /// custom window.
+    #[must_use]
+    pub fn window_menu(
+        &self,
+        at: usize,
+        row: u16,
+        seat: &Seat,
+        data: &Path,
+    ) -> Option<Vec<crate::menu::Entry<String>>> {
+        use crate::menu::Entry;
+        let rect = self.placed.get(at)?;
+        let window = self.layout.as_ref()?.windows.get(at)?;
+        if row != rect.y {
+            return None;
+        }
+        let symbol = seat.symbols(data).0;
+        let name = window.def.name();
+        let line = |command: &str| format!("{symbol}{command} {name}");
+        let mut entries = vec![Entry::new("Edit window...", line("editwindow"))];
+        // The story and the command line are never hidden from here.
+        let needed = matches!(
+            window.def,
+            crate::layout::vellum_schema::WindowDef::CommandInput { .. }
+        ) || window.tabs.contains(&Widget::Story);
+        if !needed {
+            entries.push(Entry::new("Hide window", line("hidewindow")));
+        }
+        entries.push(if window.base().locked {
+            Entry::new("Unlock", line("unlock"))
+        } else {
+            Entry::new("Lock", line("lock"))
+        });
+        entries.push(Entry::new("Add a widget...", format!("{symbol}addwidget")));
+        entries.push(Entry::new("Arrange", format!("{symbol}arrange")));
+        entries.push(Entry::new("Main menu", format!("{symbol}menu")));
+        Some(entries)
     }
 
     /// The window of the layout named `was` made `def`, its tab shown
@@ -680,6 +769,28 @@ impl SeatScreen {
         } else {
             (self.focus + count - 1) % count
         };
+    }
+
+    /// How many windows have a tab with lines it has not shown.
+    #[must_use]
+    pub fn unread(&self, seat: &Seat) -> usize {
+        let story = seat.story();
+        let Some(layout) = &self.layout else {
+            return 0;
+        };
+        layout
+            .windows
+            .iter()
+            .enumerate()
+            .filter(|(at, window)| {
+                window.tabs.iter().enumerate().any(|(tab, widget)| {
+                    tab != window.showing
+                        && Self::heard(widget, &story).is_some_and(|heard| {
+                            self.seen.get(&(*at, tab)).is_some_and(|seen| heard > *seen)
+                        })
+                })
+            })
+            .count()
     }
 
     /// The first tab with lines it has not shown, shown and in use.
@@ -875,6 +986,15 @@ impl SeatScreen {
         if self.arranging {
             return Some(self.arrange_key(key, seat, data));
         }
+        if key.name == "KeyC"
+            && key.mods == Mods(Mods::CTRL)
+            && let Some(chosen) = self.input.chosen()
+        {
+            return Some(Asked {
+                down: vec![Down::Copy(chosen.to_owned())],
+                ..Asked::default()
+            });
+        }
         match key.name.as_str() {
             "Enter" if !key.mods.commands() => self.enter(seat, data),
             "ArrowLeft" if key.mods == Mods(Mods::ALT) => self.step_tab(false),
@@ -931,20 +1051,27 @@ impl SeatScreen {
     /// (`tab`), when both are text, which alone has tabs; else a window of
     /// its own beside it.
     /// Out of arranging, the layout is kept at once.
-    pub fn add(&mut self, widget: Widget, tab: bool, seat: &Seat, data: &Path) {
-        self.add_to_layout(widget, tab, seat, data);
+    pub fn add(&mut self, pick: arrange::Pick, tab: bool, seat: &Seat, data: &Path) {
+        self.add_to_layout(pick, tab, seat, data);
         if !self.arranging {
             self.keep_layout(seat, data);
         }
     }
 
     /// [`Self::add`], the layout not yet kept.
-    fn add_to_layout(&mut self, widget: Widget, tab: bool, seat: &Seat, data: &Path) {
+    fn add_to_layout(
+        &mut self,
+        (widget, whose): arrange::Pick,
+        tab: bool,
+        seat: &Seat,
+        data: &Path,
+    ) {
         let area = self.area;
         let focus = self.focus;
         let layout = self.layout(seat, data, area);
         let text = |widget: &Widget| matches!(widget, Widget::Story | Widget::Stream(_));
         if tab
+            && whose.is_none()
             && text(&widget)
             && let Some(window) = layout.windows.get_mut(focus)
             && window.tabs.iter().all(text)
@@ -956,8 +1083,21 @@ impl SeatScreen {
             let at = window.rect();
             (at.x + 2, at.y + 1)
         });
-        layout.windows.push(arrange::new_window(widget, at, area));
+        let mut window = arrange::new_window(widget, at, area);
+        window.def.base_mut().follows = whose;
+        layout.windows.push(window);
         self.focus = layout.windows.len() - 1;
+    }
+
+    /// The widgets the layout's windows show, for the catalog to mark.
+    #[must_use]
+    pub fn widgets_shown(&self) -> Vec<Widget> {
+        self.layout
+            .iter()
+            .flat_map(|layout| layout.drawn())
+            .filter(|window| window.follows().is_none())
+            .flat_map(|window| window.tabs.iter().cloned())
+            .collect()
     }
 
     /// The streams the character has heard, for the catalog.
@@ -1248,18 +1388,7 @@ impl SeatScreen {
             .filter(|(count, menu)| Some(*count) > asking.after && menu.id == number)?;
         let state = snapshot.as_ref().map(|snapshot| &snapshot.state);
         let groups = object_menu(menu, (&asking.exist, &asking.noun), state);
-        let mut entries = Vec::new();
-        for group in groups {
-            if !group.under.is_empty() {
-                entries.push(Entry::heading(group.under.join(" › ")));
-            }
-            for entry in group.entries {
-                entries.push(match entry.command {
-                    Some(command) => Entry::new(entry.label, command),
-                    None => Entry::dim(entry.label),
-                });
-            }
-        }
+        let entries = menu_entries(hydra_ui::menu_tree(&groups));
         let shown = Menu::new(asking.noun.clone(), entries, asking.at);
         drop(story);
         self.asking = None;
@@ -1475,6 +1604,7 @@ impl SeatScreen {
             .map(|command| one(command, 0, windows.to_vec()))
             .collect();
         arguments.push(one("loadlayout", 0, layouts));
+        arguments.push(one("vellum", 0, vec!["import".to_owned()]));
         arguments.push(one(
             "sharededges",
             0,
@@ -1728,13 +1858,16 @@ impl SeatScreen {
         );
         let width = area.width.saturating_sub(took + 1);
         let (shown, at) = self.input.shown(usize::from(width));
+        // The whole line chosen is drawn so.
+        let typed_style = if self.input.chosen().is_some() {
+            colors.chosen()
+        } else {
+            Style::default().fg(typed_color).bg(ground)
+        };
         let typed = draw_row(
             buf,
             (area.x + took, area.y, width),
-            &[Piece::new(
-                shown,
-                Style::default().fg(typed_color).bg(ground),
-            )],
+            &[Piece::new(shown, typed_style)],
             &mut Hits::default(),
             None,
         );
@@ -1947,8 +2080,31 @@ fn border(layout: &mut Layout, words: &[&str]) -> String {
     format!("{name}'s border is {}.", frame.said())
 }
 
+/// An object's menu as the game nests it, as entries: each category a
+/// menu of its own within.
+fn menu_entries(items: Vec<hydra_ui::MenuItem>) -> Vec<Entry<String>> {
+    items
+        .into_iter()
+        .map(|item| match item {
+            hydra_ui::MenuItem::Entry(entry) => match entry.command {
+                Some(command) => Entry::new(entry.label, command),
+                None => Entry::dim(entry.label),
+            },
+            hydra_ui::MenuItem::Sub { label, items } => Entry::sub(label, menu_entries(items)),
+        })
+        .collect()
+}
+
+/// What `.vellum` says when it is not given `import`.
+const VELLUM_HELP: &str = "vellum import [folder]: Vellum's folder, .vellum-fe in the home folder \
+                           unless named, into Hydra: keys and highlights, every character's \
+                           and each character's own; terminal layouts; the hotbars and the \
+                           controller when Hydra has none; each character's history.";
+
 /// The screen's own commands, finished by Tab as the session's are.
 const SCREEN_WORDS: &[&str] = &[
+    "vellum",
+    "menu",
     "arrange",
     "savelayout",
     "loadlayout",
@@ -1957,6 +2113,7 @@ const SCREEN_WORDS: &[&str] = &[
     "keys",
     "windows",
     "addwindow",
+    "addwidget",
     "deletewindow",
     "delwindow",
     "hidewindow",
@@ -2288,6 +2445,42 @@ mod tests {
             completing.ghost(".editwindow roo", &history).as_deref(),
             Some("m")
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A window's top row, pressed with the right button, offers its
+    /// commands; the story is never offered to hide; elsewhere, nothing.
+    #[test]
+    fn a_windows_top_row_offers_its_menu() {
+        let dir = folder("window-menu");
+        let (seat, _typed) = Seat::idle(1, "Ashryn");
+        let mut screen = SeatScreen::new(1);
+        screen.use_layout(Layout::default_for((122, 69)));
+        let _ = drawn(&mut screen, &seat, &dir);
+        let layout = screen.layout_now().expect("laid out").clone();
+        let at = |name: &str| {
+            layout
+                .windows
+                .iter()
+                .position(|window| window.def.name() == name)
+                .expect("a window")
+        };
+        let room = at("room");
+        let top = screen.placed()[room].y;
+        let labels = |entries: Vec<crate::menu::Entry<String>>| {
+            entries
+                .into_iter()
+                .map(|entry| (entry.label, entry.does.unwrap_or_default()))
+                .collect::<Vec<_>>()
+        };
+        let menu = labels(screen.window_menu(room, top, &seat, &dir).expect("a menu"));
+        assert!(menu.contains(&("Hide window".to_owned(), ".hidewindow room".to_owned())));
+        assert!(menu.iter().any(|(label, _)| label == "Main menu"));
+        assert!(screen.window_menu(room, top + 1, &seat, &dir).is_none());
+        let story = at("primary");
+        let top = screen.placed()[story].y;
+        let menu = labels(screen.window_menu(story, top, &seat, &dir).expect("a menu"));
+        assert!(!menu.iter().any(|(label, _)| label == "Hide window"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

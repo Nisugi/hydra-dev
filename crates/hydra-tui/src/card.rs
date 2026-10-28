@@ -5,7 +5,10 @@
 //! The design is laid out in points; a terminal has cells. A column is
 //! [`COL`] points wide and a row [`ROW`] points tall, a line of the
 //! windows' text, so a card keeps its shape; no card is smaller than
-//! [`NARROWEST`] by [`SHORTEST`]. Each cell's widget draws as it does on a
+//! [`NARROWEST`] by [`SHORTEST`]. A terminal's letters are wider than the
+//! windows', so each part is given at least the columns its words take,
+//! and parts beside one another keep their order and a cell between them,
+//! those after pushed along and the card widened ([`layout`]). Each cell's widget draws as it does on a
 //! character's screen, from the character's state and story; the card's
 //! own parts are the hub's: the name and how it is connected, where it is
 //! and who with, and its buttons. A Field says one value of the game state,
@@ -57,15 +60,99 @@ fn cells(points: f32, per: f32) -> u16 {
     cells
 }
 
-/// The card's inside, in columns and rows: the design's, never smaller than
-/// [`NARROWEST`] by [`SHORTEST`].
+/// The card's inside, in columns and rows, as [`layout`] has it.
 #[must_use]
 pub fn size(design: &Custom) -> (u16, u16) {
+    layout(design).1
+}
+
+/// The columns a part showing `widget` takes at the least: what its words
+/// take, its label and the most its numbers say; none for one that takes
+/// what the design gives it.
+fn needs(widget: &Widget) -> u16 {
+    let width = |text: &str| u16::try_from(text.chars().count()).unwrap_or(u16::MAX);
+    match widget {
+        // A name, its nickname and how it is connected, said at most so.
+        Widget::Card(CardPart::Name) => 30,
+        Widget::Card(CardPart::Character) => 16,
+        Widget::Card(CardPart::Connection) => width("Reconnecting"),
+        Widget::Card(CardPart::Buttons) => [false, true]
+            .into_iter()
+            .map(|closed| {
+                Button::shown(closed)
+                    .iter()
+                    .map(|button| width(button.label()) + 3)
+                    .sum::<u16>()
+                    .saturating_sub(1)
+            })
+            .max()
+            .unwrap_or(0),
+        Widget::Health => width("HP 100%"),
+        Widget::Mana => width("MP 100%"),
+        Widget::Stamina => width("SP 100%"),
+        Widget::Spirit => width("Sp 100%"),
+        Widget::FieldExperience => width("Field 100%"),
+        Widget::BloodPoints => width("Blood 100%"),
+        Widget::Indicator(which) => width(which.name()) + 2,
+        _ => 0,
+    }
+}
+
+/// Each of `design`'s cells' place, from the card's inside's top left --
+/// none for a cell that shows nothing -- and the card's inside, in columns
+/// and rows: each cell as scaled, at least as wide as its words
+/// ([`needs`]), and pushed along past those before it on its rows, a cell
+/// between them at the least; the inside the design's, as wide as its
+/// cells reach, never smaller than [`NARROWEST`] by [`SHORTEST`].
+#[must_use]
+pub fn layout(design: &Custom) -> (Vec<Option<Rect>>, (u16, u16)) {
+    let mut places: Vec<Option<Rect>> = design
+        .cells
+        .iter()
+        .map(|cell| {
+            let placed = cell.shown()?;
+            let mut at = scaled(cell.rect);
+            at.width = at.width.max(needs(&placed.widget));
+            Some(at)
+        })
+        .collect();
+    let arranged: Vec<Option<Rect>> = design
+        .cells
+        .iter()
+        .map(|cell| cell.shown().map(|_| scaled(cell.rect)))
+        .collect();
+    let mut order: Vec<usize> = (0..places.len())
+        .filter(|at| places[*at].is_some())
+        .collect();
+    order.sort_by_key(|at| arranged[*at].map_or(0, |rect| rect.x));
+    let beside = |a: Rect, b: Rect| a.y < b.bottom() && b.y < a.bottom();
+    for (done, at) in order.iter().enumerate() {
+        let (Some(was), Some(mut now)) = (arranged[*at], places[*at]) else {
+            continue;
+        };
+        let after = order[..done]
+            .iter()
+            .filter_map(|before| Some((arranged[*before]?, places[*before]?)))
+            .filter(|(their_was, _)| their_was.right() <= was.x && beside(*their_was, was))
+            .map(|(their_was, their_now)| their_now.right() + (was.x - their_was.right()).max(1))
+            .max();
+        if let Some(after) = after {
+            now.x = now.x.max(after);
+        }
+        places[*at] = Some(now);
+    }
     let [width, height] = design.inside;
-    (
-        cells(width, COL).max(NARROWEST),
+    let reach = places
+        .iter()
+        .flatten()
+        .map(|place| place.right())
+        .max()
+        .unwrap_or(0);
+    let size = (
+        cells(width, COL).max(reach).max(NARROWEST),
         cells(height, ROW).max(SHORTEST),
-    )
+    );
+    (places, size)
 }
 
 /// A cell's rect of the design -- x, y, width, height in points -- as
@@ -118,7 +205,7 @@ impl Button {
         if closed {
             &[Self::Reconnect, Self::Remove, Self::Log]
         } else {
-            &[Self::Window, Self::Terminal, Self::Log, Self::Quit]
+            &[Self::Window, Self::Log, Self::Quit]
         }
     }
 
@@ -191,11 +278,11 @@ pub fn draw(
 ) {
     let snapshot = seat.snapshot();
     let state = snapshot.as_deref().map(|snapshot| &snapshot.state);
-    for cell in &design.cells {
-        let Some(placed) = cell.shown() else {
+    let (spots, _) = layout(design);
+    for (cell, at) in design.cells.iter().zip(spots) {
+        let (Some(placed), Some(at)) = (cell.shown(), at) else {
             continue;
         };
-        let at = scaled(cell.rect);
         let area = Rect::new(
             inside.x.saturating_add(at.x),
             inside.y.saturating_add(at.y),
@@ -219,11 +306,20 @@ pub fn draw(
                 );
                 line(buf, area, &[Piece::new(said, colors.canvas())]);
             }
-            widget @ (Widget::Health | Widget::Mana | Widget::Stamina | Widget::Spirit) => {
+            widget @ (Widget::Health
+            | Widget::Mana
+            | Widget::Stamina
+            | Widget::Spirit
+            | Widget::FieldExperience
+            | Widget::BloodPoints) => {
                 let (label, amount) = match widget {
                     Widget::Health => ("HP", state.and_then(GameState::health)),
                     Widget::Mana => ("MP", state.and_then(GameState::mana)),
                     Widget::Stamina => ("SP", state.and_then(GameState::stamina)),
+                    Widget::FieldExperience => {
+                        ("Field", state.and_then(hydra_ui::sheet::field_experience))
+                    }
+                    Widget::BloodPoints => ("Blood", state.and_then(hydra_ui::sheet::blood_points)),
                     _ => ("Sp", state.and_then(GameState::spirit)),
                 };
                 let token = widget.bar_token().unwrap_or(Token::Accent);
@@ -430,12 +526,14 @@ mod tests {
             .collect()
     }
 
-    /// Hydra's own card, 312 by 84 points, is 39 columns by 4 rows; each of
-    /// its rows of widgets a row of cells, the last as tall as what is left.
+    /// Hydra's own card, 312 by 84 points, is 39 columns by 4 rows as
+    /// scaled; each of its rows of widgets a row of cells, the last as tall
+    /// as what is left. Its vitals take their words, a cell between, so the
+    /// card is 42 across.
     #[test]
     fn a_design_scales_to_cells() {
         let design = hydras();
-        assert_eq!(size(&design), (39, 4));
+        assert_eq!(size(&design), (42, 4));
         let rects: Vec<Rect> = design.cells.iter().map(|cell| scaled(cell.rect)).collect();
         assert_eq!(rects[0], Rect::new(0, 0, 39, 1), "the name, across");
         assert_eq!(rects[1].y, 1, "the vitals under it");
@@ -462,8 +560,31 @@ mod tests {
                 tab_height: None,
             }],
         };
-        assert_eq!(size(&tiny), (NARROWEST, SHORTEST));
+        assert_eq!(
+            size(&tiny),
+            (needs(&Widget::Card(CardPart::Name)), SHORTEST)
+        );
+        assert!(size(&tiny).0 >= NARROWEST);
         assert_eq!(scaled(tiny.cells[0].rect), Rect::new(0, 0, 1, 1));
+    }
+
+    /// No two parts of a card overlap, and each has what its words take.
+    #[test]
+    fn a_cards_parts_take_their_words_and_never_overlap() {
+        let design = hydras();
+        let (places, (width, _)) = layout(&design);
+        let parts: Vec<(Rect, &Widget)> = places
+            .iter()
+            .zip(&design.cells)
+            .filter_map(|(at, cell)| Some(((*at)?, &cell.shown()?.widget)))
+            .collect();
+        for (at, (one, widget)) in parts.iter().enumerate() {
+            assert!(one.width >= needs(widget), "{widget:?} {one:?}");
+            assert!(one.right() <= width);
+            for (other, _) in &parts[at + 1..] {
+                assert!(one.intersection(*other).is_empty(), "{one:?} {other:?}");
+            }
+        }
     }
 
     /// A button's verb names it back.
@@ -506,12 +627,7 @@ mod tests {
         let shown: String = room.chars().take(20).collect();
         assert!(row(&buf, 2).contains(&shown), "{}", row(&buf, 2));
         let buttons = row(&buf, 3);
-        assert!(
-            buttons.starts_with("[Window] [Terminal] [Log] [Quit]"),
-            "{buttons}"
-        );
-        let terminal = u16::try_from(buttons.find("[Terminal]").unwrap_or(0)).unwrap_or(0);
-        assert_eq!(hits.at(terminal + 1, 3), Some(&Button::Terminal.target(7)));
+        assert!(buttons.starts_with("[Window] [Log] [Quit]"), "{buttons}");
         let quit = u16::try_from(buttons.find("[Quit]").unwrap_or(0)).unwrap_or(0);
         assert_eq!(hits.at(quit + 1, 3), Some(&Button::Quit.target(7)));
     }

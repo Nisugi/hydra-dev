@@ -511,6 +511,7 @@ a.link, span.link {
 .sheet .entry { display: block; width: 100%; text-align: left; margin: 4px 0; }
 .sheet .entry:disabled { color: var(--t-muted); opacity: 0.6; }
 .sheet details { margin: 6px 0; }
+.sheet details details { margin-left: 14px; }
 .sheet summary { padding: 8px 4px; color: var(--t-muted); cursor: pointer; }
 .sheet hr { border: none; border-top: 1px solid var(--t-line); margin: 8px 0; }
 

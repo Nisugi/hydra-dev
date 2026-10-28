@@ -71,6 +71,9 @@ const WINDOWS: &str = "windows";
 /// The hub a terminal's.
 const TERMINAL: &str = "terminal";
 
+/// What a terminal's title says unless chosen.
+pub const TERMINAL_TITLE: &str = "{character} - Hydra";
+
 /// The variable that overrides the file's recording switch: `1` or `0`.
 pub const RECORD_ENV: &str = "HYDRA_RECORD";
 
@@ -139,6 +142,8 @@ struct File {
     hub: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     own_terminals: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    terminal_title: Option<String>,
 }
 
 /// How the windows are drawn on Windows: the graphics API wgpu opens.
@@ -271,6 +276,18 @@ impl Own {
     #[must_use]
     pub fn own_terminals(&self) -> bool {
         self.file.own_terminals.unwrap_or(false)
+    }
+
+    /// What a terminal's title says, its words in braces filled
+    /// (`{character}`, `{room}`, `{health}`, `{mana}`, `{stamina}`,
+    /// `{unread}`): [`TERMINAL_TITLE`] unless chosen; empty, the title is
+    /// left as the terminal has it.
+    #[must_use]
+    pub fn terminal_title(&self) -> &str {
+        self.file
+            .terminal_title
+            .as_deref()
+            .unwrap_or(TERMINAL_TITLE)
     }
 
     /// How loud every sound plays, a percent: 100 unless chosen.
@@ -478,6 +495,7 @@ impl Own {
                 heading("Terminals"),
                 self.hub_row(),
                 self.own_terminals_row(),
+                self.terminal_title_row(),
                 heading("Sound"),
                 self.volume_row(),
                 heading("Merchants"),
@@ -593,6 +611,25 @@ impl Own {
             kind: RowKind::Toggle,
             value: Value::On(self.own_terminals()),
             here: self.file.own_terminals.is_some(),
+            from: None,
+            needs: None,
+        }
+    }
+
+    /// The *Terminal title* row of the page.
+    fn terminal_title_row(&self) -> Row {
+        Row {
+            key: "terminal_title".to_owned(),
+            label: "Terminal title".to_owned(),
+            help: format!(
+                "What a terminal's title says, kept up as it changes: {{character}}, \
+                 {{room}}, {{health}}, {{mana}}, {{stamina}} and {{unread}} (the windows \
+                 with lines not yet seen) are filled in. {TERMINAL_TITLE} unless chosen; \
+                 empty, the title is left as the terminal has it."
+            ),
+            kind: RowKind::Text,
+            value: Value::Text(self.terminal_title().to_owned()),
+            here: self.file.terminal_title.is_some(),
             from: None,
             needs: None,
         }
@@ -1059,6 +1096,17 @@ impl Own {
                 return Ok(format!("The light theme is {}.", self.light_theme()));
             }
             "web_port" => return self.set_web_port(named),
+            "terminal_title" => {
+                // Empty is kept: it leaves the title alone.
+                let mut file = self.file.clone();
+                file.terminal_title = to.map(str::to_owned);
+                self.keep(file)?;
+                return Ok(if self.terminal_title().is_empty() {
+                    "A terminal's title is left as the terminal has it.".to_owned()
+                } else {
+                    format!("A terminal's title is {}.", self.terminal_title())
+                });
+            }
             _ => {}
         }
         let on = match to {
@@ -1325,6 +1373,26 @@ mod tests {
             own.file.zoom = written;
             assert!((own.zoom() - read).abs() < f32::EPSILON, "{written:?}");
         }
+    }
+
+    /// A terminal's title is the default until chosen; chosen empty, it is
+    /// kept empty, which leaves the title alone; put back, the default.
+    #[test]
+    fn the_terminal_title_is_kept_even_empty() {
+        let data = std::env::temp_dir().join(format!("hydra-own-title-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mut own = Own::load(&data);
+        assert_eq!(own.terminal_title(), TERMINAL_TITLE);
+        assert!(
+            own.change("terminal_title", Some("{character} in {room}"))
+                .is_ok()
+        );
+        assert_eq!(Own::load(&data).terminal_title(), "{character} in {room}");
+        assert!(own.change("terminal_title", Some("")).is_ok());
+        assert_eq!(Own::load(&data).terminal_title(), "");
+        assert!(own.change("terminal_title", None).is_ok());
+        assert_eq!(Own::load(&data).terminal_title(), TERMINAL_TITLE);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     /// The build's default until the switch is turned; turned to the

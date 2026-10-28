@@ -334,15 +334,42 @@ pub fn new_window(widget: Widget, at: (u16, u16), (cols, rows): (u16, u16)) -> W
     Window::new((row, col), (height, width), &[widget], border)
 }
 
-/// The catalog to choose a widget from: each group under its heading, the
-/// streams the character has heard besides those Hydra names.
+/// What the catalog adds: a widget, and the character it follows, by its
+/// roster name, when another than the screen's own.
+pub type Pick = (Widget, Option<String>);
+
+/// The catalog to choose a widget from: each group a menu of its widgets,
+/// opened beside it, the streams the character has heard besides those
+/// Hydra names among the streams, and each kind `shown` already marked.
+/// Last, *Advanced*: each of the `others`, by roster name, a menu of the
+/// same, added following that character; a story is the screen's own.
 #[must_use]
-pub fn catalog(streams: &[String]) -> Vec<Entry<Widget>> {
+pub fn catalog(streams: &[String], shown: &[Widget], others: &[String]) -> Vec<Entry<Pick>> {
+    let mut entries = groups(streams, shown, None);
+    if !others.is_empty() {
+        let followed = others
+            .iter()
+            .map(|name| {
+                Entry::sub(
+                    format!("Following {name}"),
+                    groups(streams, &[], Some(name)),
+                )
+            })
+            .collect();
+        entries.push(Entry::sub("Advanced", followed));
+    }
+    entries
+}
+
+/// The catalog's groups, each a menu of its widgets, those `shown` marked,
+/// added following `whose` when another's: no story then.
+fn groups(streams: &[String], shown: &[Widget], whose: Option<&String>) -> Vec<Entry<Pick>> {
     let mut every: Vec<Widget> = Widget::all()
         .into_iter()
         .filter(|widget| !widget.is_hidden())
+        .filter(|widget| whose.is_none() || !widget.is_story())
         .collect();
-    for stream in streams {
+    for stream in streams.iter().filter(|_| whose.is_none()) {
         let widget = Widget::Stream(stream.clone());
         if !every.contains(&widget) {
             every.push(widget);
@@ -350,17 +377,23 @@ pub fn catalog(streams: &[String]) -> Vec<Entry<Widget>> {
     }
     let mut entries = Vec::new();
     for group in Group::ALL {
-        let mut shown = every
+        let mut in_group = every
             .iter()
             .filter(|widget| widget.group() == group)
             .peekable();
-        if shown.peek().is_none() {
+        if in_group.peek().is_none() {
             continue;
         }
-        entries.push(Entry::heading(group.name()));
-        for widget in shown {
-            entries.push(Entry::new(widget.name().into_owned(), widget.clone()));
-        }
+        let widgets = in_group
+            .map(|widget| {
+                let mut label = widget.name().into_owned();
+                if shown.contains(widget) {
+                    label.push_str(" (shown)");
+                }
+                Entry::new(label, (widget.clone(), whose.cloned()))
+            })
+            .collect();
+        entries.push(Entry::sub(group.name(), widgets));
     }
     entries
 }
@@ -487,21 +520,47 @@ mod tests {
     /// heard besides.
     #[test]
     fn the_catalog_holds_every_group_and_the_streams_heard() {
-        let entries = catalog(&["loot".to_owned()]);
-        assert!(
-            entries
-                .iter()
-                .any(|entry| entry.heading && entry.label == "Streams")
+        let entries = catalog(
+            &["loot".to_owned()],
+            &[Widget::Room],
+            &["GS3:Kaelith".to_owned()],
         );
+        let streams = entries
+            .iter()
+            .find(|entry| entry.label == "Streams")
+            .expect("a group of its own");
         assert!(
-            entries
+            streams
+                .sub
                 .iter()
-                .any(|entry| entry.does == Some(Widget::Stream("loot".to_owned())))
+                .any(|entry| entry.does == Some((Widget::Stream("loot".to_owned()), None)))
         );
+        let room = entries
+            .iter()
+            .flat_map(|entry| &entry.sub)
+            .find(|entry| entry.does == Some((Widget::Room, None)))
+            .expect("the room");
+        assert_eq!(room.label, "Room (shown)");
+        let advanced = entries.last().expect("Advanced");
+        assert_eq!(advanced.label, "Advanced");
+        let theirs = &advanced.sub[0];
+        assert_eq!(theirs.label, "Following GS3:Kaelith");
+        let followed: Vec<&Pick> = theirs
+            .sub
+            .iter()
+            .flat_map(|group| &group.sub)
+            .filter_map(|entry| entry.does.as_ref())
+            .collect();
+        assert!(followed.contains(&&(Widget::Room, Some("GS3:Kaelith".to_owned()))));
         assert!(
-            entries
-                .iter()
-                .all(|entry| entry.does != Some(Widget::Spellbook))
+            !followed.iter().any(|(widget, _)| widget.is_story()),
+            "no story"
         );
+        assert!(entries.iter().flat_map(|entry| &entry.sub).all(|entry| {
+            entry
+                .does
+                .as_ref()
+                .is_none_or(|(widget, _)| *widget != Widget::Spellbook)
+        }));
     }
 }

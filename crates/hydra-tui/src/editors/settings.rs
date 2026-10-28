@@ -216,10 +216,19 @@ impl Settings {
     /// binary for the character's.
     fn apply(&mut self, change: Change, own: bool, context: &Context) -> Next {
         if own {
-            let said = context
-                .sessions
-                .own()
-                .change(&change.key, change.to.as_deref());
+            // The lookout's trigger is the highlights', not Hydra's own.
+            let said = if change.key == hydra_board::lookout::TRIGGER_KEY {
+                hydra_board::lookout::set_trigger(
+                    &context.data,
+                    &context.sessions.highlights(),
+                    change.to.as_deref() == Some("on"),
+                )
+            } else {
+                context
+                    .sessions
+                    .own()
+                    .change(&change.key, change.to.as_deref())
+            };
             if change.key.starts_with("web") {
                 let web = context.sessions.own().web();
                 context.sessions.want_web(web);

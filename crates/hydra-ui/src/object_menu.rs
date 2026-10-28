@@ -30,6 +30,146 @@ pub struct MenuGroup {
     pub entries: Vec<MenuEntry>,
 }
 
+/// One line of an object's menu as the game nests it: an entry, or a
+/// category below the top, which opens a menu of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuItem {
+    /// An entry.
+    Entry(MenuEntry),
+    /// A category: its name, and what it holds.
+    Sub {
+        /// Its name: `roleplay`, `swear`.
+        label: String,
+        /// Its entries and the categories below it.
+        items: Vec<MenuItem>,
+    },
+}
+
+impl MenuItem {
+    /// What it says.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Entry(entry) => &entry.label,
+            Self::Sub { label, .. } => label,
+        }
+    }
+
+    /// The entries it sends from, itself or within, in order: depth first,
+    /// as a menu read down each opened category in turn lists them.
+    #[must_use]
+    pub fn sendable(items: &[Self]) -> Vec<&MenuEntry> {
+        let mut found = Vec::new();
+        for item in items {
+            match item {
+                Self::Entry(entry) if entry.command.is_some() => found.push(entry),
+                Self::Entry(_) => {}
+                Self::Sub { items, .. } => found.extend(Self::sendable(items)),
+            }
+        }
+        found
+    }
+
+    /// The places of the categories that lead to the `nth` entry of
+    /// [`Self::sendable`], each its place in the one before: empty for one
+    /// at the top, none past the last.
+    #[must_use]
+    pub fn path_to(items: &[Self], nth: usize) -> Option<Vec<usize>> {
+        let mut seen = 0;
+        path_within(items, nth, &mut seen)
+    }
+}
+
+/// [`MenuItem::path_to`], `seen` the entries to send from passed so far.
+fn path_within(items: &[MenuItem], nth: usize, seen: &mut usize) -> Option<Vec<usize>> {
+    for (at, item) in items.iter().enumerate() {
+        match item {
+            MenuItem::Entry(entry) if entry.command.is_some() => {
+                if *seen == nth {
+                    return Some(Vec::new());
+                }
+                *seen += 1;
+            }
+            MenuItem::Entry(_) => {}
+            MenuItem::Sub { items, .. } => {
+                if let Some(mut path) = path_within(items, nth, seen) {
+                    path.insert(0, at);
+                    return Some(path);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// `groups` nested as the game names them: a top-level category's entries
+/// in place, one a level down a category of its own, `roleplay`, and one
+/// below it within it, `swear` in `roleplay`. Among entries in the order of
+/// the alphabet, as a category's verbs are, a category goes in its place
+/// by name; among others, after them.
+#[must_use]
+pub fn menu_tree(groups: &[MenuGroup]) -> Vec<MenuItem> {
+    let mut top = Vec::new();
+    for group in groups {
+        let items = within(&mut top, &group.under);
+        items.extend(group.entries.iter().cloned().map(MenuItem::Entry));
+    }
+    settle(&mut top);
+    top
+}
+
+/// The items of the category at `path` within `items`, each step made
+/// when there is none yet.
+fn within<'a>(items: &'a mut Vec<MenuItem>, path: &[String]) -> &'a mut Vec<MenuItem> {
+    let Some((first, rest)) = path.split_first() else {
+        return items;
+    };
+    let at = items
+        .iter()
+        .position(|item| matches!(item, MenuItem::Sub { label, .. } if label == first))
+        .unwrap_or_else(|| {
+            items.push(MenuItem::Sub {
+                label: first.clone(),
+                items: Vec::new(),
+            });
+            items.len() - 1
+        });
+    match &mut items[at] {
+        MenuItem::Sub { items, .. } => within(items, rest),
+        MenuItem::Entry(_) => unreachable!("found as a category"),
+    }
+}
+
+/// Each category put in its place among `items`, and its own settled: by
+/// name among entries in the order of the alphabet, else after them.
+fn settle(items: &mut Vec<MenuItem>) {
+    let (mut subs, mut entries): (Vec<MenuItem>, Vec<MenuItem>) = std::mem::take(items)
+        .into_iter()
+        .partition(|item| matches!(item, MenuItem::Sub { .. }));
+    for sub in &mut subs {
+        if let MenuItem::Sub { items, .. } = sub {
+            settle(items);
+        }
+    }
+    let key = |item: &MenuItem| item.label().to_lowercase();
+    let sorted = entries.len() > 1
+        && entries
+            .windows(2)
+            .all(|pair| key(&pair[0]) <= key(&pair[1]));
+    for sub in subs {
+        let at = if sorted {
+            entries
+                .iter()
+                .position(|entry| key(entry) > key(&sub))
+                .unwrap_or(entries.len())
+        } else {
+            entries.len()
+        };
+        entries.insert(at, sub);
+    }
+    *items = entries;
+}
+
 /// `menu` for the object clicked, its id and noun, as `state` has taught the
 /// dictionary. The dictionary's `_dialog` entries are left out: each opens a
 /// dialog of the Wrayth client's own, which no frontend here has.
@@ -198,5 +338,59 @@ mod tests {
                 (vec![], vec![entry("(9999,9999)", None)]),
             ]
         );
+    }
+
+    /// The groups nest as the game names them: a category a level down
+    /// opens its own menu, one below it within it; among verbs in the
+    /// order of the alphabet a category takes its place by name, among
+    /// others it comes after them.
+    #[test]
+    fn a_menu_nests_its_categories() {
+        let entry = |label: &str| MenuEntry {
+            label: label.to_owned(),
+            command: Some(label.to_owned()),
+        };
+        let group = |under: &[&str], labels: &[&str]| MenuGroup {
+            under: under.iter().map(|word| (*word).to_owned()).collect(),
+            entries: labels.iter().map(|label| entry(label)).collect(),
+        };
+        let groups = [
+            group(&[], &["look at", "go"]),
+            group(&["roleplay"], &["chuckle", "stare", "touch", "wink"]),
+            group(&["roleplay", "swear"], &["swear", "swear at"]),
+        ];
+        let tree = menu_tree(&groups);
+        let labels = |items: &[MenuItem]| {
+            items
+                .iter()
+                .map(|item| item.label().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(&tree), ["look at", "go", "roleplay"]);
+        let MenuItem::Sub {
+            items: roleplay, ..
+        } = &tree[2]
+        else {
+            panic!("a category");
+        };
+        assert_eq!(
+            labels(roleplay),
+            ["chuckle", "stare", "swear", "touch", "wink"]
+        );
+        let MenuItem::Sub { items: swear, .. } = &roleplay[2] else {
+            panic!("a category within");
+        };
+        assert_eq!(labels(swear), ["swear", "swear at"]);
+        let sendable: Vec<&str> = MenuItem::sendable(&tree)
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(
+            sendable[..5],
+            ["look at", "go", "chuckle", "stare", "swear"]
+        );
+        assert_eq!(MenuItem::path_to(&tree, 1), Some(vec![]));
+        assert_eq!(MenuItem::path_to(&tree, 4), Some(vec![2, 2]));
+        assert_eq!(MenuItem::path_to(&tree, 99), None);
     }
 }

@@ -355,8 +355,8 @@ impl Overlay for WindowEditor {
         self.form.draw(buf, area, &page, (colors, hits))
     }
 
-    fn size(&self) -> (u16, u16) {
-        (70, 85)
+    fn cells(&self) -> Option<(u16, u16)> {
+        Some(crate::form::wants(&self.page()))
     }
 }
 
@@ -396,6 +396,20 @@ mod tests {
         assert_eq!(value("show_border"), Some(Value::On(true)));
         assert!(page.rows.iter().any(|row| row.label == "This widget's own"));
         assert!(value("wordwrap").is_some(), "a text window's own");
+    }
+
+    /// The editor is as big as its rows and their values, not a share of
+    /// the screen.
+    #[test]
+    fn the_editor_is_as_big_as_its_form() {
+        let editor = editor();
+        let (wide, tall) = editor.cells().expect("its own size");
+        let rows = editor.page().rows.len();
+        assert!((40..80).contains(&wide), "{wide} across");
+        assert!(
+            usize::from(tall) > rows && usize::from(tall) < rows + 12,
+            "{tall} down"
+        );
     }
 
     /// A change is made to the window handed over; a name changed is told

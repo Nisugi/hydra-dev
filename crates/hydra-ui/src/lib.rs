@@ -71,7 +71,7 @@ pub use hub::{
 };
 pub use input::{InputError, MAX_COMMAND_BYTES, validate_line};
 pub use merge::{MergedHistory, MergedLine, Merger};
-pub use object_menu::{MenuEntry, MenuGroup, link_command, object_menu};
+pub use object_menu::{MenuEntry, MenuGroup, MenuItem, link_command, menu_tree, object_menu};
 pub use run::{
     PROMPT, RunLink, StyledRun, TIMESTAMP, game_line, is_web, preset_token, prompt_coloured,
     run_rgb, run_token, styled,
