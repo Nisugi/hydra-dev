@@ -2,8 +2,9 @@
 //! a few times a second on the binary's runtime: the highlights and stream
 //! rules files read again when they change, the highlights' redirects made
 //! stream rules, Hydra's volume and merchant switches, each character's
-//! container looks sorted and its story kept as long as its file says, and
-//! what a write that failed has to tell.
+//! container looks sorted and its story kept as long as its file says, the
+//! performance log while *Performance* is on, and what a write that failed
+//! has to tell.
 //!
 //! While no window is open -- Hydra at rest, a character headless or played
 //! from the web page or a terminal -- it also wears Hydra's theme for the
@@ -48,6 +49,8 @@ pub struct Upkeep {
     /// Each character's macros' runs, by seat: their states and when each
     /// last ran.
     runs: std::collections::HashMap<u32, hydra_ui::macros::Runs>,
+    /// The performance log.
+    perf: crate::perf_log::PerfLog,
 }
 
 impl Upkeep {
@@ -63,6 +66,7 @@ impl Upkeep {
             themes: None,
             since_themes: THEMES_EVERY,
             runs: std::collections::HashMap::new(),
+            perf: crate::perf_log::PerfLog::default(),
         }
     }
 
@@ -95,6 +99,12 @@ impl Upkeep {
         highlights.set_volume(volume);
         highlights.set_merchants(merchants.0, merchants.1);
         let seats = sessions.seats();
+        self.perf.tick(
+            sessions.perf(),
+            &self.data,
+            &seats,
+            std::time::Instant::now(),
+        );
         for seat in &seats {
             let Some(instance) = seat.instance.as_deref() else {
                 continue;

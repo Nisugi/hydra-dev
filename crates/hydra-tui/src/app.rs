@@ -12,6 +12,10 @@
 //! `Character` action) shows that character's. On a character's screen
 //! every other key does what the keybinds say (`keys.rs`), Hydra's own by
 //! default, before the screen's own keys and the command line.
+//!
+//! Covered by work mode (`work.rs`), the screen draws the cover and nothing
+//! else: the keys reach only the character's keybinds and command line,
+//! the mouse nothing, and no menu or overlay opens until it is lifted.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -95,8 +99,13 @@ pub struct App {
     told: Option<(Instant, String)>,
     /// The terminal's title as last set; empty, never set.
     titled: String,
+    /// Work mode is on: the screen is covered.
+    covered: bool,
     /// The colours drawn in.
     colors: Colors,
+    /// The character whose screen the last frame drew, and how long its
+    /// drawing took: timed as the terminal's once the frame is sent.
+    painted: Option<(Arc<Seat>, Duration)>,
 }
 
 impl App {
@@ -123,7 +132,9 @@ impl App {
             told_seen: 0,
             told: None,
             titled: String::new(),
+            covered: false,
             colors: Colors::default(),
+            painted: None,
         };
         // What was told before this terminal came is not news to it.
         app.told_seen = app.context.sessions.told_since(0).0;
@@ -143,6 +154,22 @@ impl App {
     /// What to send the terminal besides the frame, taken.
     pub fn take_out(&mut self) -> Vec<Down> {
         std::mem::take(&mut self.out)
+    }
+
+    /// The frame begun at `began` is sent to the terminal: timed for each
+    /// character's performance as the terminal's (`hydra_ui::perf`), the
+    /// character shown's lines and paint with it.
+    pub fn sent(&mut self, began: Instant) {
+        let now = Instant::now();
+        let took = now.saturating_duration_since(began);
+        for seat in self.context.sessions.seats() {
+            seat.story().terminal.frame.push(took);
+        }
+        if let Some((seat, paint)) = self.painted.take() {
+            let mut story = seat.story();
+            story.painted_in_terminal(began, now);
+            story.terminal.paint.push(paint);
+        }
     }
 
     /// Show the character awaited, once it is seated: one this terminal was
@@ -186,7 +213,11 @@ impl App {
         match up {
             Up::Key(key) => self.key(&key),
             Up::Paste(text) => {
-                if let Some((overlay, _)) = self.overlays.last_mut() {
+                if self.covered {
+                    if let Screen::Seat(id) = self.screen {
+                        self.seat_screen(id).paste(&text);
+                    }
+                } else if let Some((overlay, _)) = self.overlays.last_mut() {
                     let next = overlay.paste(&text, &self.context);
                     self.next(next);
                 } else if let Screen::Seat(id) = self.screen {
@@ -456,6 +487,22 @@ impl App {
 
     /// A key pressed.
     fn key(&mut self, key: &Key) {
+        if key.name == "KeyQ" && key.mods == Mods(Mods::CTRL) {
+            self.leaving = true;
+            return;
+        }
+        if self.covered {
+            // Only the character's keybinds and command line: whatever they
+            // open stays shut.
+            if let Screen::Seat(id) = self.screen {
+                self.seat_key(key, id);
+            }
+            if self.covered {
+                self.overlays.clear();
+                self.menu = None;
+            }
+            return;
+        }
         if let Some((overlay, _)) = self.overlays.last_mut() {
             let next = overlay.key(key, &self.context);
             self.next(next);
@@ -471,10 +518,6 @@ impl App {
         }
         let alt = key.mods == Mods(Mods::ALT);
         match key.name.as_str() {
-            "KeyQ" if key.mods == Mods(Mods::CTRL) => {
-                self.leaving = true;
-                return;
-            }
             "Home" if alt => {
                 self.screen = Screen::Hub;
                 return;
@@ -586,9 +629,35 @@ impl App {
         self.catalog_asked(id, &seat, asked.and_then(|asked| asked.catalog));
     }
 
+    /// Work mode as `.work` asked on `seat`'s screen: covered, every menu
+    /// and overlay shut; the character told, for when the cover lifts.
+    fn cover(&mut self, asked: crate::work::Asked, seat: &Seat) {
+        use crate::work::Asked;
+        let on = match asked {
+            Asked::On => true,
+            Asked::Off => false,
+            Asked::Toggle => !self.covered,
+        };
+        if on == self.covered {
+            return;
+        }
+        self.covered = on;
+        let said = if on {
+            self.overlays.clear();
+            self.menu = None;
+            "Work mode is on: the screen shows a shell and nothing of the game until .work off."
+        } else {
+            "Work mode is off."
+        };
+        SeatScreen::tell(seat, vec![said.to_owned()]);
+    }
+
     /// The catalog opened when a key asked for it (`asked`) or a command
     /// did: to add a window, or a tab (`true`).
     fn catalog_asked(&mut self, id: u32, seat: &Seat, asked: Option<bool>) {
+        if let Some(wanted) = self.seat_screen(id).wants_work.take() {
+            self.cover(wanted, seat);
+        }
         if let Some(folder) = self.seat_screen(id).wants_vellum.take() {
             self.vellum_import(id, seat, &folder);
         }
@@ -625,6 +694,9 @@ impl App {
 
     /// The mouse.
     fn mouse(&mut self, mouse: Mouse) {
+        if self.covered {
+            return;
+        }
         let (col, row) = (mouse.col, mouse.row);
         if let Some((overlay, place)) = self.overlays.last_mut() {
             let inside = (col >= place.x
@@ -735,28 +807,37 @@ impl App {
     /// in, or the hub's.
     fn retitle(&mut self) {
         let template = self.context.sessions.own().terminal_title().to_owned();
-        if template.is_empty() {
-            return;
-        }
-        let (character, values) = match self.screen {
-            Screen::Hub => ("Hub".to_owned(), Vec::new()),
-            Screen::Seat(id) => {
-                let Some(seat) = self.seat(id) else {
-                    return;
-                };
-                let unread = self.seat_screen(id).unread(&seat);
-                (seat.name.clone(), title_values(&seat, unread))
+        let title = if self.covered {
+            crate::work::TITLE.to_owned()
+        } else if template.is_empty() {
+            // The title is the terminal's own, but for one the cover set:
+            // that one cannot be given back, so it is this program's.
+            if self.titled == crate::work::TITLE {
+                "hydra-tui".to_owned()
+            } else {
+                return;
             }
+        } else {
+            let (character, values) = match self.screen {
+                Screen::Hub => ("Hub".to_owned(), Vec::new()),
+                Screen::Seat(id) => {
+                    let Some(seat) = self.seat(id) else {
+                        return;
+                    };
+                    let unread = self.seat_screen(id).unread(&seat);
+                    (seat.name.clone(), title_values(&seat, unread))
+                }
+            };
+            let mut title = template.replace("{character}", &character);
+            for key in ["room", "health", "mana", "stamina", "unread"] {
+                let value = values
+                    .iter()
+                    .find(|(named, _)| *named == key)
+                    .map_or("", |(_, value)| value.as_str());
+                title = title.replace(&format!("{{{key}}}"), value);
+            }
+            title.chars().filter(|c| !c.is_control()).collect()
         };
-        let mut title = template.replace("{character}", &character);
-        for key in ["room", "health", "mana", "stamina", "unread"] {
-            let value = values
-                .iter()
-                .find(|(named, _)| *named == key)
-                .map_or("", |(_, value)| value.as_str());
-            title = title.replace(&format!("{{{key}}}"), value);
-        }
-        let title: String = title.chars().filter(|c| !c.is_control()).collect();
         if title != self.titled {
             self.out
                 .push(Down::Draw(format!("\u{1b}]0;{title}\u{7}").into_bytes()));
@@ -959,6 +1040,22 @@ impl App {
         if area.height < 2 {
             return;
         }
+        if self.covered {
+            // The cover lifts of itself once the character it covered is
+            // gone: nothing is left to hide, and no command line to lift
+            // it from.
+            let Screen::Seat(id) = self.screen else {
+                self.covered = false;
+                return;
+            };
+            let screen = self.seats.entry(id).or_insert_with(|| SeatScreen::new(id));
+            let cursor = crate::work::draw(buf, area, &screen.input);
+            self.retitle();
+            if let Some((x, y)) = cursor {
+                frame.set_cursor_position((x, y));
+            }
+            return;
+        }
         let body = Rect::new(area.x, area.y, area.width, area.height - 1);
         let foot = Rect::new(area.x, area.y + area.height - 1, area.width, 1);
         let mut cursor = None;
@@ -974,12 +1071,14 @@ impl App {
             Screen::Seat(id) => {
                 if let Some(seat) = crate::seat::find(&glance.seats, id).cloned() {
                     let screen = self.seats.entry(id).or_insert_with(|| SeatScreen::new(id));
+                    let drawing = Instant::now();
                     cursor = screen.draw(
                         buf,
                         body,
                         (&seat, &glance.seats, &self.context.data),
                         (&colors, &mut self.hits),
                     );
+                    self.painted = Some((Arc::clone(&seat), drawing.elapsed()));
                     if let Some(why) = screen.layout_problem.take() {
                         self.told = Some((now, why));
                     }

@@ -160,6 +160,7 @@ fn screen(mut stream: TcpStream, seat: Option<String>, context: Context) {
         let now = Instant::now();
         let paced = last_drawn.is_none_or(|at| now.saturating_duration_since(at) >= PACE);
         if dirty && (input || paced) {
+            let began = Instant::now();
             if terminal.draw(|frame| app.draw(frame)).is_err() {
                 return;
             }
@@ -172,6 +173,7 @@ fn screen(mut stream: TcpStream, seat: Option<String>, context: Context) {
                     return;
                 }
             }
+            app.sent(began);
             last_drawn = Some(Instant::now());
             dirty = false;
             input = false;

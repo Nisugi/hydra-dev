@@ -242,6 +242,10 @@ pub fn took(time: Duration) -> String {
     }
 }
 
+/// The stages a screen's drawing takes, which a terminal times apart from
+/// the window: by their keys.
+pub const SCREEN_KEYS: [&str; 6] = ["line", "feed", "wait", "screen", "paint", "frame"];
+
 /// Lag as players mean it: [`STAGES`]' sent-to-reply stage, the network's
 /// and the game's.
 pub const LAG: Stage = STAGES[5];
@@ -314,12 +318,17 @@ impl Perf {
                 columns.push(format!("{}_{what}", stage.key));
             }
         }
+        for key in SCREEN_KEYS {
+            for what in ["n", "median_ms", "p95_ms"] {
+                columns.push(format!("terminal_{key}_{what}"));
+            }
+        }
         columns.join(",")
     }
 
     /// A row of the log, `lich` and `view` as the story has them: what
     /// happened since the last row, which this begins again.
-    pub fn log_row(&mut self, lich: bool, view: &str) -> String {
+    pub fn log_row(&mut self, lich: bool, view: &str, terminal: &mut Self) -> String {
         let now = [self.game_lines, self.lich_lines, self.typed, self.gaps];
         let since: Vec<String> = now
             .iter()
@@ -342,7 +351,44 @@ impl Perf {
         ] {
             cells.extend(samples.take_fresh());
         }
+        for key in SCREEN_KEYS {
+            if let Some(samples) = terminal.screen_stage(key) {
+                cells.extend(samples.take_fresh());
+            }
+        }
         cells.join(",")
+    }
+
+    /// The samples of the stage keyed `key` among [`SCREEN_KEYS`].
+    fn screen_stage(&mut self, key: &str) -> Option<&mut Samples> {
+        Some(match key {
+            "line" => &mut self.line,
+            "feed" => &mut self.feed,
+            "wait" => &mut self.wait,
+            "screen" => &mut self.screen,
+            "paint" => &mut self.paint,
+            "frame" => &mut self.frame,
+            _ => return None,
+        })
+    }
+
+    /// Each stage, with its samples, for a terminal's table: the stages a
+    /// screen's drawing takes from `terminal`, the rest -- Lich, the line
+    /// sent, the game's reply -- from these, which are the session's.
+    #[must_use]
+    pub fn terminal_stages<'a>(
+        &'a self,
+        lichs_text: bool,
+        terminal: &'a Self,
+    ) -> [(Stage, &'a Samples); 9] {
+        let mut stages = self.stages(lichs_text);
+        let theirs = terminal.stages(lichs_text);
+        for (at, (stage, samples)) in stages.iter_mut().enumerate() {
+            if SCREEN_KEYS.contains(&stage.key) {
+                *samples = theirs[at].1;
+            }
+        }
+        stages
     }
 
     /// Each stage, with its samples, for a table: [`STAGES`]' order. While
@@ -422,7 +468,7 @@ mod tests {
         perf.collect(true);
         perf.line.push(ms(20));
         perf.line.push(ms(40));
-        let first = perf.log_row(true, "lich");
+        let first = perf.log_row(true, "lich", &mut Perf::default());
         assert_eq!(
             first.split(',').count(),
             Perf::log_header().split(',').count()
@@ -432,7 +478,7 @@ mod tests {
             "{first}"
         );
         perf.game_lines = 35;
-        let second = perf.log_row(false, "lich");
+        let second = perf.log_row(false, "lich", &mut Perf::default());
         assert!(second.starts_with("off,lich,5,0,0,0,0,,,"), "{second}");
         assert_eq!(perf.line.len(), 2, "the table keeps its own");
     }

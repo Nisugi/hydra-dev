@@ -39,6 +39,7 @@ pub mod theme;
 pub mod vellum;
 pub mod widgets;
 pub mod wire;
+pub mod work;
 
 use std::path::PathBuf;
 

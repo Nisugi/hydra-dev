@@ -499,6 +499,14 @@ what the review said, to be confirmed first:
 
 ## Built, not yet run live
 
+- **Performance in a terminal.** Menu > Performance in the TUI switches the one Performance
+  switch the windows' hub also has, now on the board (`Sessions::perf`), and the log is the
+  board's upkeep's (`hydra_board::perf_log`). Each live card on the TUI hub shows its stages,
+  the drawing ones a terminal's own (`Story::terminal`, timed once a frame is sent); the CSV
+  gains `terminal_*` columns. Check the numbers read sensibly beside the windows'.
+- **Overlays fitted to what they draw.** Every TUI overlay without its own size is drawn aside,
+  measured, and fitted, its foot (a hint at the bottom) kept under the body. Check each editor.
+
 - **Hydra updating itself** (`hydra-update`, `hydra/src/update.rs`, the
   hub's update line, the tray's entry, `Table::resume`): tested against a
   recorded listing, a test key and a running program, but not yet against

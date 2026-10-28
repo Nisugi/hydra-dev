@@ -83,7 +83,8 @@ pub(crate) struct App {
     runtime: tokio::runtime::Handle,
     hub: Hub,
     /// The performance log, while the hub's Performance is on.
-    perf_log: crate::perf_log::PerfLog,
+    /// *Performance* as the hub last had it: a change there is Hydra's.
+    perf_was: bool,
     /// Each seated character's play window, by session.
     characters: BTreeMap<u32, Character>,
     /// Where layouts are kept, and each character's own keys.
@@ -238,7 +239,7 @@ impl App {
             sessions,
             runtime,
             hub: Hub::default(),
-            perf_log: crate::perf_log::PerfLog::default(),
+            perf_was: false,
             characters: BTreeMap::new(),
             presets: Library::load(Some(layouts.clone())),
             layouts,
@@ -1140,18 +1141,18 @@ impl App {
             context.request_repaint_after(after);
         }
         // The whole frame, every window of it, for each character's
-        // performance (`hydra_ui::perf`), and its log while it is shown.
+        // performance (`hydra_ui::perf`).
         let took = began.elapsed();
         for seat in &glance.seats {
             seat.story().perf.frame.push(took);
         }
-        let on = self.hub.perf;
-        if let Some(next) = self
-            .perf_log
-            .tick(on, &self.data, &glance.seats, Instant::now())
-        {
-            context.request_repaint_after(next);
+        // Performance is one switch for the windows and the terminals: the
+        // hub's change is made Hydra's, a terminal's shown here.
+        if self.hub.perf != self.perf_was {
+            self.sessions.set_perf(self.hub.perf);
         }
+        self.hub.perf = self.sessions.perf();
+        self.perf_was = self.hub.perf;
     }
 }
 

@@ -74,6 +74,9 @@ pub struct Sessions {
     own: Arc<Mutex<Own>>,
     /// The hub or the tray asked for the update out to be fetched.
     update_asked: Arc<tokio::sync::Notify>,
+    /// *Performance* is on: each character's stages shown on the hubs and
+    /// logged. One switch for the windows and the terminals.
+    perf: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Default for Sessions {
@@ -214,7 +217,21 @@ impl Sessions {
             closing: watch::Sender::new(false),
             own: Arc::default(),
             update_asked: Arc::default(),
+            perf: Arc::default(),
         }
+    }
+
+    /// Whether *Performance* is on.
+    #[must_use]
+    pub fn perf(&self) -> bool {
+        self.perf.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// *Performance* switched on or off, for every front end: the hubs
+    /// woken to show it.
+    pub fn set_perf(&self, on: bool) {
+        self.perf.store(on, std::sync::atomic::Ordering::Relaxed);
+        self.wake.hub();
     }
 
     /// Hydra's own settings read from the data folder `data`, unless they

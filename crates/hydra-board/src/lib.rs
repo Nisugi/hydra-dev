@@ -32,6 +32,7 @@ pub mod macros;
 pub mod merchants;
 pub mod own;
 pub mod pad;
+pub mod perf_log;
 pub mod push;
 pub mod seat;
 pub mod sessions;

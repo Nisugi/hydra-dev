@@ -119,6 +119,9 @@ pub struct SeatScreen {
     /// Vellum's folder asked to be imported, by the words after
     /// `vellum import`: done by the app, which knows every character.
     pub wants_vellum: Option<String>,
+    /// Work mode asked for by `.work` (`crate::work`): done by the app,
+    /// whose screen it covers, then let go.
+    pub wants_work: Option<crate::work::Asked>,
     /// The layouts kept by name, and when they were read: for finishing
     /// what is typed.
     layout_names: Option<(Instant, Vec<String>)>,
@@ -175,6 +178,7 @@ impl SeatScreen {
             layout_names: None,
             wants_menu: false,
             wants_vellum: None,
+            wants_work: None,
             scrolls: HashMap::new(),
             seen: HashMap::new(),
             placed: Vec::new(),
@@ -421,6 +425,14 @@ impl SeatScreen {
         } else if word.eq_ignore_ascii_case("menu") {
             self.wants_menu = true;
             return Some(Vec::new());
+        } else if word.eq_ignore_ascii_case("work") {
+            match crate::work::asked(rest) {
+                Ok(asked) => {
+                    self.wants_work = Some(asked);
+                    return Some(Vec::new());
+                }
+                Err(help) => help,
+            }
         } else if word.eq_ignore_ascii_case("arrange") {
             self.arranging = true;
             "Arranging: the keys are at the foot; Enter or Escape is done.".to_owned()
@@ -2294,6 +2306,25 @@ mod tests {
         assert_eq!(typed.try_recv().ok().as_deref(), Some("hide"));
         screen.macro_done(&Macro::Fill("cast at ".to_owned()), &seat, &dir);
         assert_eq!(screen.input.text(), "cast at ");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `.work` asks the app for work mode, on, off or the other way; a
+    /// word it does not know is answered with the help, not sent.
+    #[test]
+    fn work_is_asked_of_the_app() {
+        let dir = folder("work");
+        let (seat, mut typed) = Seat::idle(1, "Ashryn");
+        let mut screen = SeatScreen::new(1);
+        screen.command(".work", &seat, &dir);
+        assert_eq!(screen.wants_work.take(), Some(crate::work::Asked::Toggle));
+        screen.command(".work on", &seat, &dir);
+        assert_eq!(screen.wants_work.take(), Some(crate::work::Asked::On));
+        screen.command(".work OFF", &seat, &dir);
+        assert_eq!(screen.wants_work.take(), Some(crate::work::Asked::Off));
+        screen.command(".work please", &seat, &dir);
+        assert_eq!(screen.wants_work, None);
+        assert!(typed.try_recv().is_err(), "nothing was sent to the game");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

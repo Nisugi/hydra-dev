@@ -302,7 +302,13 @@ impl HubScreen {
                 self.per_row = live::draw(
                     buf,
                     body,
-                    (glance, &design, chat.as_ref(), &context.data),
+                    (
+                        glance,
+                        &design,
+                        chat.as_ref(),
+                        &context.data,
+                        context.sessions.perf(),
+                    ),
                     &mut self.chosen[at],
                     (colors, hits, &mut self.kept, now),
                 );

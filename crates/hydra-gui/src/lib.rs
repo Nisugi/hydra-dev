@@ -41,7 +41,6 @@ mod macro_editor;
 mod main_menu;
 mod menu;
 mod pad;
-mod perf_log;
 mod pictures;
 mod placement;
 mod play;

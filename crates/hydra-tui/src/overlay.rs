@@ -99,10 +99,17 @@ pub trait Overlay: Debug + Send {
         seen: (&Context, &Colors, &mut Hits),
     ) -> Option<(u16, u16)>;
 
-    /// How much of the screen it takes: a part of its width and height,
-    /// out of 100 each.
+    /// How much of the screen it takes at the most: a part of its width
+    /// and height, out of 100 each.
     fn size(&self) -> (u16, u16) {
         (80, 80)
+    }
+
+    /// Whether it is drawn only as large as what it draws: measured within
+    /// [`Self::size`] and fitted to that, a line to spare. Not for one that
+    /// fills whatever it is given, as a log does.
+    fn fits(&self) -> bool {
+        true
     }
 
     /// Its inside's size in cells, when it knows what it needs: taken in
@@ -167,10 +174,11 @@ pub fn draw(
     screen: Rect,
     (context, colors, hits): (&Context, &Colors, &mut Hits),
 ) -> (Option<(u16, u16)>, Rect) {
-    let area = overlay.cells().map_or_else(
-        || place(screen, overlay.size()),
-        |cells| fitted(screen, cells),
-    );
+    let area = match overlay.cells() {
+        Some(cells) => fitted(screen, cells),
+        None if overlay.fits() => measured(overlay, screen, (context, colors)),
+        None => place(screen, overlay.size()),
+    };
     Clear.render(area, buf);
     Block::new()
         .borders(Borders::ALL)
@@ -189,6 +197,77 @@ pub fn draw(
     );
     let cursor = overlay.draw(buf, inside, (context, colors, hits));
     (cursor, area)
+}
+
+/// Where `overlay` goes on `screen`: drawn aside in the most it may take,
+/// then fitted to how far its words and cursor reached, a column and a line
+/// to spare, its title and "Esc closes" never cut.
+fn measured(
+    overlay: &mut dyn Overlay,
+    screen: Rect,
+    (context, colors): (&Context, &Colors),
+) -> Rect {
+    let most = place(screen, overlay.size());
+    let inside = Rect::new(
+        0,
+        0,
+        most.width.saturating_sub(2),
+        most.height.saturating_sub(2),
+    );
+    let mut aside = Buffer::empty(inside);
+    let cursor = overlay.draw(&mut aside, inside, (context, colors, &mut Hits::default()));
+    let mut wide = cursor.map_or(0, |(x, _)| x + 1);
+    let mut written = vec![false; usize::from(inside.height)];
+    for y in 0..inside.height {
+        for x in 0..inside.width {
+            if aside.cell((x, y)).is_some_and(|cell| cell.symbol() != " ") {
+                wide = wide.max(x + 1);
+                written[usize::from(y)] = true;
+            }
+        }
+    }
+    if let Some((_, y)) = cursor
+        && let Some(row) = written.get_mut(usize::from(y))
+    {
+        *row = true;
+    }
+    let tall = high(&written);
+    let named = |text: &str| u16::try_from(text.chars().count()).unwrap_or(u16::MAX);
+    let wide = (wide + 1)
+        .max(named(&overlay.title()) + 2)
+        .max(named(CLOSES))
+        .min(inside.width);
+    let tall = tall.max(3).min(inside.height);
+    fitted(screen, (wide, tall))
+}
+
+/// How many lines an overlay needs whose lines with words, top to bottom,
+/// are `written`: its body, a line to spare, and its foot -- the lines with
+/// words held to the bottom, as a hint is, below a gap -- kept under it.
+fn high(written: &[bool]) -> u16 {
+    let lines = |count: usize| u16::try_from(count).unwrap_or(u16::MAX);
+    let count = written.len();
+    // The foot: a run with words ending within the bottom three lines.
+    let last = written.iter().rposition(|row| *row);
+    let foot = last.filter(|last| last + 3 >= count).map(|last| {
+        let start = written[..=last]
+            .iter()
+            .rposition(|row| !*row)
+            .map_or(0, |gap| gap + 1);
+        (start, count - start)
+    });
+    match foot {
+        Some((start, under)) => {
+            let body = written[..start].iter().rposition(|row| *row);
+            match body {
+                Some(body) => lines(body + 2 + under),
+                // Words all the way down, no gap: all of it.
+                None if start == 0 => lines(count),
+                None => lines(under + 1),
+            }
+        }
+        None => lines(last.map_or(0, |last| last + 2)),
+    }
 }
 
 /// One of Hydra's own windows the main menu opens.
@@ -230,7 +309,7 @@ impl Opens {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Settings => "Settings",
-            Self::Highlights => "Highlights",
+            Self::Highlights => "Triggers",
             Self::Hotbars => "Hotbars",
             Self::Theme => "Theme",
             Self::Keys => "Keys",
@@ -502,6 +581,72 @@ mod tests {
         assert!(!closes_at(place, 23, 14), "past the words");
         assert!(!closes_at(place, 11, 13), "above the foot");
         assert!(!closes_at(place, 10, 14), "the corner");
+    }
+
+    /// Two lines of words, drawn in the most it may take.
+    #[derive(Debug)]
+    struct Short;
+
+    impl Overlay for Short {
+        fn title(&self) -> String {
+            "Short".to_owned()
+        }
+
+        fn key(&mut self, _key: &Key, _context: &Context) -> Next {
+            Next::Stay
+        }
+
+        fn draw(
+            &mut self,
+            buf: &mut Buffer,
+            area: Rect,
+            (_, colors, _): (&Context, &Colors, &mut Hits),
+        ) -> Option<(u16, u16)> {
+            say(
+                buf,
+                area,
+                0,
+                "Thirty letters of words, here.",
+                colors,
+                Token::Text,
+            );
+            say(buf, area, 1, "And a second line.", colors, Token::Muted);
+            None
+        }
+    }
+
+    /// A hint held to the bottom is a foot: the overlay is its body, a line
+    /// to spare and the foot, not the whole height between.
+    #[test]
+    fn a_foot_is_kept_under_the_body() {
+        let rows = |shape: &str| -> Vec<bool> { shape.chars().map(|c| c == '#').collect() };
+        // Three lines of list, a gap, the hint on the last line.
+        assert_eq!(high(&rows("###......#")), 3 + 1 + 1);
+        // A hint, then a blank last line under it.
+        assert_eq!(high(&rows("##.......#.")), 2 + 1 + 2);
+        // No foot: the body and a line to spare.
+        assert_eq!(high(&rows("##........")), 3);
+        // Words all the way down: all of it.
+        assert_eq!(high(&rows("##########")), 10);
+        assert_eq!(high(&rows("..........")), 0);
+    }
+
+    /// An overlay is as large as what it draws, a column and a line to
+    /// spare, not the most it may take.
+    #[test]
+    fn an_overlay_is_fitted_to_what_it_draws() {
+        let dir = std::env::temp_dir().join(format!("hydra-tui-fitted-{}", std::process::id()));
+        let context = crate::editors::settings::test_context(&dir);
+        let screen = Rect::new(0, 0, 120, 40);
+        let mut buf = Buffer::empty(screen);
+        let (_, area) = draw(
+            &mut Short,
+            &mut buf,
+            screen,
+            (&context, &Colors::default(), &mut Hits::default()),
+        );
+        assert_eq!((area.width, area.height), (31 + 2, 3 + 2));
+        assert_eq!((area.x, area.y), ((120 - 33) / 2, (40 - 5) / 2), "centred");
     }
 
     /// An overlay is centred, as big as it asks, never bigger than the

@@ -25,11 +25,17 @@ pub fn open(opens: Opens, seat: Option<u32>, context: &Context) -> Next {
         Opens::Hotbars => crate::editors::hotbars(seat, context),
         Opens::Theme => crate::editors::theme(seat, context),
         Opens::Keys => crate::editors::keys(seat, context),
-        Opens::Performance => Next::CloseTelling(
-            "The performance log is the windows' (their hub's Menu): a terminal shows each \
-             character's lag with the Lag widget."
-                .to_owned(),
-        ),
+        Opens::Performance => {
+            let on = !context.sessions.perf();
+            context.sessions.set_perf(on);
+            Next::CloseTelling(if on {
+                "Performance is on: each card on the hub shows how quick its character is, \
+                 logged every 10 seconds in the data folder's perf folder."
+                    .to_owned()
+            } else {
+                "Performance is off.".to_owned()
+            })
+        }
     }
 }
 

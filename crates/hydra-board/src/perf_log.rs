@@ -1,6 +1,8 @@
-//! The performance log: while the hub's *Performance* is on, each live
+//! The performance log: while *Performance* is on -- switched from the
+//! windows' hub or a terminal's, one switch for both -- each live
 //! character's stages (`hydra_ui::perf`) every [`EVERY`], a row each, in
-//! `perf/<date>.csv` in the data folder, for diagnosing a slow window.
+//! `perf/<date>.csv` in the data folder, for diagnosing a slow window or
+//! terminal. The board's upkeep keeps it, whichever is open.
 //!
 //! A row says what happened since the character's last: how many game and
 //! Lich lines and typed lines, and each stage's count, median and 95th
@@ -18,18 +20,18 @@ use hydra_session::lich::View;
 use crate::seat::Seat;
 
 /// How often a row is written for each character.
-pub(crate) const EVERY: Duration = Duration::from_secs(10);
+pub const EVERY: Duration = Duration::from_secs(10);
 
 /// When the log last wrote, while it writes.
 #[derive(Debug, Default)]
-pub(crate) struct PerfLog {
+pub struct PerfLog {
     since: Option<Instant>,
 }
 
 impl PerfLog {
     /// The log, on or off, at `now`: with it on, each of `seats`' rows once
     /// [`EVERY`] has passed, in `data`. When the next is due, while it is on.
-    pub(crate) fn tick(
+    pub fn tick(
         &mut self,
         on: bool,
         data: &Path,
@@ -40,7 +42,7 @@ impl PerfLog {
             if self.since.take().is_some() {
                 // Switched off: nothing more is kept for it.
                 for seat in seats {
-                    seat.story().perf.collect(false);
+                    collect(&mut seat.story(), false);
                 }
             }
             return None;
@@ -50,16 +52,19 @@ impl PerfLog {
             // every sample is kept for its rows.
             for seat in seats {
                 let mut story = seat.story();
+                let story = &mut *story;
                 let (lich, view) = (story.lich_running(), story.view());
-                let _ = story.perf.log_row(lich, view_name(view));
-                story.perf.collect(true);
+                let _ = story
+                    .perf
+                    .log_row(lich, view_name(view), &mut story.terminal);
+                collect(story, true);
             }
             self.since = Some(now);
             return Some(EVERY);
         };
         // A character seated since the log went on collects too.
         for seat in seats {
-            seat.story().perf.collect(true);
+            collect(&mut seat.story(), true);
         }
         let waited = now.saturating_duration_since(since);
         if waited < EVERY {
@@ -72,8 +77,11 @@ impl PerfLog {
             .filter(|seat| seat.lifecycle() != State::Closed)
             .map(|seat| {
                 let mut story = seat.story();
+                let story = &mut *story;
                 let (lich, view) = (story.lich_running(), story.view());
-                let row = story.perf.log_row(lich, view_name(view));
+                let row = story
+                    .perf
+                    .log_row(lich, view_name(view), &mut story.terminal);
                 format!("{time},{}:{},{row}", seat.game, seat.name)
             })
             .collect();
@@ -83,7 +91,7 @@ impl PerfLog {
                 eprintln!("[perf] not written: {why}");
             }
         };
-        // Off the window's thread; under test, at once.
+        // Off the upkeep's thread; under test, at once.
         if cfg!(test) {
             written();
         } else {
@@ -91,6 +99,13 @@ impl PerfLog {
         }
         Some(EVERY)
     }
+}
+
+/// `story`'s samples, the window's and a terminal's, kept for the log's
+/// rows from now, or not.
+fn collect(story: &mut hydra_ui::Story, on: bool) {
+    story.perf.collect(on);
+    story.terminal.collect(on);
 }
 
 /// A view as the log names it.

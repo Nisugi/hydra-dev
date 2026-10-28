@@ -132,6 +132,26 @@ const RECENT: usize = 200;
 /// Lines shown and not yet painted, kept for timing: a story no window
 /// paints keeps no more.
 const UNPAINTED: usize = 2_000;
+
+/// Each line of `unpainted` timed into `perf`, painted in a frame that
+/// began at `began`, done `now`.
+fn timed(
+    unpainted: &mut Vec<(Instant, Instant, bool)>,
+    perf: &mut Perf,
+    began: Instant,
+    now: Instant,
+) {
+    for (arrived, shown, reply) in unpainted.drain(..) {
+        let took = now.saturating_duration_since(arrived);
+        if reply {
+            perf.screen.push(took);
+        } else {
+            perf.line.push(took);
+            perf.feed.push(shown.saturating_duration_since(arrived));
+            perf.wait.push(began.saturating_duration_since(shown));
+        }
+    }
+}
 /// How long a typed line waits to be matched to its writing: one Lich
 /// swallowed is let go.
 const TYPED_FOR: Duration = Duration::from_secs(10);
@@ -301,11 +321,17 @@ pub struct Story {
     view: View,
     /// How quick the window is, stage by stage.
     pub perf: Perf,
+    /// How quick a terminal is at the stages a screen's drawing takes:
+    /// a line to the screen, its feed and wait, a reply to the screen, a
+    /// paint and a frame. Kept apart from the window's.
+    pub terminal: Perf,
     /// When what the session publishes next happened (`Event::Clock`).
     clock: Option<Instant>,
     /// The lines shown and not yet painted, each with when its bytes
     /// arrived, when it was shown, and whether it is a reply's.
     unpainted: Vec<(Instant, Instant, bool)>,
+    /// The same, for a terminal to paint.
+    unpainted_terminal: Vec<(Instant, Instant, bool)>,
     /// When each line typed and not yet written was typed, oldest first.
     typed: VecDeque<Instant>,
     /// When the player's last line was written, until the game answers.
@@ -637,36 +663,34 @@ impl Story {
     /// A window painted the story in a frame that began at `began`, done
     /// `now`: each line shown since is timed.
     pub fn painted(&mut self, began: Instant, now: Instant) {
-        for (arrived, shown, reply) in self.unpainted.drain(..) {
-            let took = now.saturating_duration_since(arrived);
-            if reply {
-                self.perf.screen.push(took);
-            } else {
-                self.perf.line.push(took);
-                self.perf
-                    .feed
-                    .push(shown.saturating_duration_since(arrived));
-                self.perf.wait.push(began.saturating_duration_since(shown));
-            }
-        }
+        timed(&mut self.unpainted, &mut self.perf, began, now);
+    }
+
+    /// A terminal painted the story in a frame that began at `began`, done
+    /// `now`: each line shown since is timed, as the terminal's.
+    pub fn painted_in_terminal(&mut self, began: Instant, now: Instant) {
+        timed(&mut self.unpainted_terminal, &mut self.terminal, began, now);
     }
 
     /// A line is shown whose bytes arrived `arrived`: timed once painted.
     fn paint_later(&mut self, arrived: Option<Instant>) {
-        if self.unpainted.len() >= UNPAINTED {
-            return;
-        }
         let now = Instant::now();
+        let mut shown = Vec::with_capacity(2);
         // The reply's own line, or a later one: in Lich's view, Lich's copy
         // of it, never of a line older than the reply.
         if let Some(reply) = self.reply_at
             && arrived.is_some_and(|arrived| arrived >= reply)
         {
             self.reply_at = None;
-            self.unpainted.push((reply, now, true));
+            shown.push((reply, now, true));
         }
         if let Some(arrived) = arrived {
-            self.unpainted.push((arrived, now, false));
+            shown.push((arrived, now, false));
+        }
+        for queue in [&mut self.unpainted, &mut self.unpainted_terminal] {
+            if queue.len() < UNPAINTED {
+                queue.extend_from_slice(&shown);
+            }
         }
     }
 

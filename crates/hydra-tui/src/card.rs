@@ -513,6 +513,73 @@ fn group(state: &GameState) -> Option<String> {
     }
 }
 
+/// How wide and tall a card's stages are ([`stages`]).
+pub const STAGES_SIZE: (u16, u16) = (42, 12);
+
+/// How quick `seat`'s terminal and session are, drawn in `area` under its
+/// card while *Performance* is on: each stage's median and slow end over its
+/// last samples, coloured by how they read, how many there are, and how
+/// often the screen fell behind. The stages a screen's drawing takes are a
+/// terminal's, apart from the windows'.
+pub fn stages(buf: &mut Buffer, area: Rect, seat: &Seat, colors: &Colors) {
+    use hydra_ui::perf::{Grade, took};
+    let (perf, terminal, lichs_text) = {
+        let story = seat.story();
+        let lichs_text = story.lich_running() && story.view() == hydra_session::lich::View::Lich;
+        (story.perf.clone(), story.terminal.clone(), lichs_text)
+    };
+    let graded = |grade: Grade| {
+        colors.text(match grade {
+            Grade::Quick => Token::Stamina,
+            Grade::Noticeable => Token::Warning,
+            Grade::Slow => Token::Wrong,
+        })
+    };
+    let mut lines: Vec<Vec<Piece>> = vec![vec![Piece::new(
+        format!("{:<17}{:>9}{:>9}{:>6}", "Stage", "median", "95%", "of"),
+        colors.muted(),
+    )]];
+    for (stage, samples) in perf.terminal_stages(lichs_text, &terminal) {
+        let mut line = vec![Piece::new(format!("{:<17}", stage.name), colors.canvas())];
+        match samples.spread() {
+            Some((median, slow)) => {
+                for time in [median, slow] {
+                    line.push(Piece::new(
+                        format!("{:>9}", took(time)),
+                        graded(stage.grade(time)),
+                    ));
+                }
+            }
+            None => line.push(Piece::new(format!("{:>9}{:>9}", "—", "—"), colors.muted())),
+        }
+        line.push(Piece::new(format!("{:>6}", samples.len()), colors.muted()));
+        lines.push(line);
+    }
+    lines.push(vec![
+        Piece::new("quick", graded(Grade::Quick)),
+        Piece::new(" · ", colors.muted()),
+        Piece::new("noticeable", graded(Grade::Noticeable)),
+        Piece::new(" · ", colors.muted()),
+        Piece::new("slow", graded(Grade::Slow)),
+    ]);
+    if perf.gaps > 0 {
+        lines.push(vec![Piece::new(
+            format!("Fell behind {} times", perf.gaps),
+            colors.text(Token::Wrong),
+        )]);
+    }
+    for (row, line) in lines.iter().enumerate().take(usize::from(area.height)) {
+        let y = area.y + u16::try_from(row).unwrap_or(0);
+        draw_row(
+            buf,
+            (area.x, y, area.width),
+            line,
+            &mut Hits::default(),
+            None,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use hydra_board::card::{Bar, Cell, Placed, hydras};

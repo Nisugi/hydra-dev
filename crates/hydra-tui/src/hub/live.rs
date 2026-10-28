@@ -67,7 +67,7 @@ pub(super) fn key(
 pub(super) fn draw(
     buf: &mut Buffer,
     area: Rect,
-    (glance, design, chat, data): (&Glance, &Custom, Option<&Merged>, &Path),
+    (glance, design, chat, data, perf): (&Glance, &Custom, Option<&Merged>, &Path, bool),
     chosen: &mut usize,
     (colors, hits, kept, now): (&Colors, &mut Hits, &mut Kept, Instant),
 ) -> usize {
@@ -93,7 +93,13 @@ pub(super) fn draw(
         return 1;
     }
     *chosen = (*chosen).min(seats.len() - 1);
-    let (width, height) = card::size(design);
+    let (mut width, mut height) = card::size(design);
+    // With Performance on, each card's stages under it.
+    let card_height = height;
+    if perf {
+        width = width.max(card::STAGES_SIZE.0);
+        height += card::STAGES_SIZE.1;
+    }
     let tiles = tiles(cards, (width + 2, height + 2), seats.len(), *chosen);
     for (at, rect) in tiles.places {
         let Some(seat) = seats.get(at) else {
@@ -107,6 +113,15 @@ pub(super) fn draw(
             (seat, design, nickname(glance, seat), data),
             (colors, hits, kept, now),
         );
+        if perf {
+            let under = Rect::new(
+                inside.x,
+                inside.y + card_height,
+                inside.width,
+                inside.height.saturating_sub(card_height),
+            );
+            card::stages(buf, under, seat, colors);
+        }
     }
     tiles.per_row
 }
@@ -134,7 +149,7 @@ mod tests {
         let per_row = draw(
             &mut buf,
             area,
-            (&glance, &hydras(), None, &std::env::temp_dir()),
+            (&glance, &hydras(), None, &std::env::temp_dir(), false),
             &mut chosen,
             (
                 &Colors::default(),

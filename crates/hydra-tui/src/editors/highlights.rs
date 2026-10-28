@@ -14,7 +14,7 @@
 //! or turn a choice; Enter or Ctrl+S saves; Escape goes back to the list,
 //! what was not saved let go. What the form does not show of a highlight --
 //! what it sends, the condition it acts under, its timer, flag, status,
-//! sound's loudness and the rest -- is kept as it was.
+//! and the rest -- is kept as it was.
 
 use hydra_ui::highlight::{HighlightFile, Rule, Say};
 use hydra_ui::theme::{Token, parse_hex};
@@ -110,6 +110,7 @@ enum Row {
     Redirect,
     Copy,
     Sound,
+    Volume,
     Alert,
     AlertWords,
     Notify,
@@ -120,7 +121,7 @@ enum Row {
 
 impl Row {
     /// Every row, in the form's order.
-    const ALL: [Self; 20] = [
+    const ALL: [Self; 21] = [
         Self::Name,
         Self::Category,
         Self::Find,
@@ -135,6 +136,7 @@ impl Row {
         Self::Redirect,
         Self::Copy,
         Self::Sound,
+        Self::Volume,
         Self::Alert,
         Self::AlertWords,
         Self::Notify,
@@ -160,6 +162,7 @@ impl Row {
             Self::Redirect => "Sent to the stream",
             Self::Copy => "Kept here as well",
             Self::Sound => "Sound (a file's name)",
+            Self::Volume => "Sound's loudness",
             Self::Alert => "Banner",
             Self::AlertWords => "Banner's words",
             Self::Notify => "Notification",
@@ -175,6 +178,7 @@ enum Cell<'a> {
     Text(&'a mut LineEdit),
     Switch(&'a mut bool),
     Choice(&'a mut Says),
+    Percent(&'a mut u8),
 }
 
 /// One highlight as the form edits it.
@@ -198,6 +202,8 @@ struct Draft {
     redirect: LineEdit,
     copy: bool,
     sound: LineEdit,
+    /// How loud the sound plays, a percent.
+    volume: u8,
     alert: Says,
     alert_words: LineEdit,
     notify: Says,
@@ -231,6 +237,7 @@ impl Draft {
             redirect: text(rule.redirect.as_ref()),
             copy: rule.copy,
             sound: text(rule.sound.as_ref()),
+            volume: rule.volume.unwrap_or(100).min(100),
             alert,
             alert_words: LineEdit::of(&alert_words),
             notify,
@@ -265,6 +272,7 @@ impl Draft {
         rule.redirect = given(&self.redirect);
         rule.copy = self.copy;
         rule.sound = given(&self.sound);
+        rule.volume = (self.volume != 100).then_some(self.volume);
         rule.alert = self.alert.say(self.alert_words.text());
         rule.notify = self.notify.say(self.notify_words.text());
         rule.characters = self
@@ -296,6 +304,7 @@ impl Draft {
             Row::Redirect => Cell::Text(&mut self.redirect),
             Row::Copy => Cell::Switch(&mut self.copy),
             Row::Sound => Cell::Text(&mut self.sound),
+            Row::Volume => Cell::Percent(&mut self.volume),
             Row::Alert => Cell::Choice(&mut self.alert),
             Row::AlertWords => Cell::Text(&mut self.alert_words),
             Row::Notify => Cell::Choice(&mut self.notify),
@@ -356,6 +365,12 @@ impl Form {
                     *says = says.turned(forward);
                 }
             }
+            // By fives; Space, which turns a switch, steps up.
+            Cell::Percent(volume) => match turn {
+                Some(true) => *volume = volume.saturating_add(5).min(100),
+                Some(false) => *volume = volume.saturating_sub(5),
+                None => {}
+            },
         }
     }
 }
@@ -585,7 +600,7 @@ impl Editor {
             usize::from(room),
             filter_style,
         );
-        let counted = format!("{} highlights, {} shown", file.rules.len(), rows.len());
+        let counted = format!("{} triggers, {} shown", file.rules.len(), rows.len());
         say(buf, area, 1, &counted, colors, Token::Muted);
         let height = usize::from(area.height.saturating_sub(3));
         let skip = (self.marked + 1).saturating_sub(height);
@@ -683,6 +698,10 @@ impl Editor {
                     let shown = format!("‹ {} ›", says.name());
                     buf.set_string(x, y, shown, colors.text(Token::Accent));
                 }
+                Cell::Percent(volume) => {
+                    let shown = format!("‹ {volume}% ›");
+                    buf.set_string(x, y, shown, colors.text(Token::Accent));
+                }
             }
         }
         let foot = area.height.saturating_sub(1);
@@ -746,9 +765,9 @@ impl Overlay for Editor {
         match &self.form {
             Some(Form {
                 was: Some(name), ..
-            }) => format!("Highlight: {name}"),
-            Some(Form { was: None, .. }) => "A new highlight".to_owned(),
-            None => "Highlights".to_owned(),
+            }) => format!("Trigger: {name}"),
+            Some(Form { was: None, .. }) => "A new trigger".to_owned(),
+            None => "Triggers".to_owned(),
         }
     }
 
@@ -868,6 +887,27 @@ mod tests {
         );
     }
 
+    /// The sound's loudness steps by fives within 0 and 100; at 100 the file
+    /// keeps none.
+    #[test]
+    fn the_volume_steps_and_is_kept() {
+        let mut form = Form::of(None);
+        assert_eq!(form.draft.volume, 100);
+        form.at = Row::ALL
+            .iter()
+            .position(|row| *row == Row::Volume)
+            .unwrap_or(0);
+        form.edit(&Key::named("ArrowRight"));
+        assert_eq!(form.draft.volume, 100, "no louder than 100");
+        for _ in 0..3 {
+            form.edit(&Key::named("ArrowLeft"));
+        }
+        assert_eq!(form.draft.volume, 85);
+        assert_eq!(form.draft.rule(Rule::default()).volume, Some(85));
+        form.draft.volume = 100;
+        assert_eq!(form.draft.rule(Rule::default()).volume, None);
+    }
+
     fn typed(editor: &mut Editor, text: &str, context: &Context) {
         for c in text.chars() {
             editor.key(&Key::typing(c), context);
@@ -891,7 +931,7 @@ mod tests {
         };
         let mut editor = Editor::default();
         typed(&mut editor, "n", &context);
-        assert_eq!(editor.title(), "A new highlight");
+        assert_eq!(editor.title(), "A new trigger");
         typed(&mut editor, "Bob", &context);
         editor.key(&Key::named("ArrowDown"), &context);
         editor.key(&Key::named("ArrowDown"), &context);
@@ -922,7 +962,7 @@ mod tests {
             editor.notice.as_ref().map(|(said, _)| said.as_str()),
             Some("Bob saved.")
         );
-        assert_eq!(editor.title(), "Highlight: Bob");
+        assert_eq!(editor.title(), "Trigger: Bob");
         let kept = HighlightFile::load(&data).expect("reads");
         let bob = &kept.rules["Bob"];
         assert_eq!(bob.text.as_deref(), Some("Bob"));

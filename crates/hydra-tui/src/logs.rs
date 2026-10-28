@@ -199,6 +199,10 @@ impl Overlay for Log {
         (90, 85)
     }
 
+    fn fits(&self) -> bool {
+        false
+    }
+
     fn due(&self) -> Option<Duration> {
         self.inbox.as_ref().map(|_| Duration::from_millis(200))
     }
