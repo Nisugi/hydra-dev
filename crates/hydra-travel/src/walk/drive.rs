@@ -17,7 +17,9 @@
 //!   beside someone dead.
 //!
 //! A walk that cannot tell where it is for [`LOST_WAIT`] ends, rather than
-//! wait for ever.
+//! wait for ever -- unless a crossing is waiting on the game to carry the
+//! walker or answer it: a caravan's sleigh is on no map, and the ride is
+//! waited out, for [`RIDE_WAIT`] at most.
 //!
 //! # Nothing is sent into roundtime
 //!
@@ -79,6 +81,10 @@ const LONGEST_ROUNDTIME: Duration = Duration::from_mins(1);
 
 /// How long the walker may not know where it is before the walk ends.
 pub const LOST_WAIT: Duration = Duration::from_secs(10);
+
+/// [`LOST_WAIT`] while a crossing waits to be carried: as long as the
+/// crossing itself would wait for the game's word.
+pub const RIDE_WAIT: Duration = Duration::from_millis(super::run::MAX_WAIT_MS);
 
 /// How long one command of a deed may go unanswered: long enough for a
 /// society power's answer.
@@ -412,8 +418,15 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         }
         if here.is_some() {
             self.lost_since = None;
-        } else if self.lost_since.get_or_insert_with(Instant::now).elapsed() >= LOST_WAIT {
-            return Err(Ended::Failed(Why::OffTheMap));
+        } else {
+            let patience = if trip.awaiting() {
+                RIDE_WAIT
+            } else {
+                LOST_WAIT
+            };
+            if self.lost_since.get_or_insert_with(Instant::now).elapsed() >= patience {
+                return Err(Ended::Failed(Why::OffTheMap));
+            }
         }
         let now = Now {
             here,

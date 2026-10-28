@@ -8,11 +8,17 @@
 //! Add up what the route's exits charge -- and the way back, if the Travel
 //! page says so -- and compare it with `wealth`. Short, and allowed the bank
 //! (`get_silvers`): walk to the nearest bank the silver in hand can reach,
-//! price the walk again from there, withdraw the difference, and look again.
-//! Short and not allowed: say so, and go; the ferryman will say no soon
-//! enough, and the trip plans round him. **The walk halts** when the walker
-//! is too poor to reach a bank, or the bank has not enough -- both for the
-//! player to settle.
+//! ask it `bank account`, which any teller answers with every town's
+//! balance, and withdraw from the nearest bank whose balance covers the
+//! shortfall priced from it: this one, or another the silver in hand can
+//! reach -- Mist Harbor's by the trinket, for a Premium walker who names
+//! one. Price the walk again from the bank chosen, withdraw the difference,
+//! and look again. A listing the model could not read, or one giving a
+//! single figure, leaves the bank walked to as the one asked. Short and not
+//! allowed: say so, and go; the ferryman will say no soon enough, and the
+//! trip plans round him. **The walk halts** when the walker is too poor to
+//! reach a bank, no bank it can reach holds enough, or the teller still
+//! gives too little -- all for the player to settle.
 //!
 //! **Silver nobody has stated is not no silver**: if `wealth quiet` leaves
 //! the model unable to say what is carried, this says so and goes, rather
@@ -225,19 +231,22 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         Ok(self.state.character.currency.silver)
     }
 
-    async fn by_way_of_the_bank(
-        &mut self,
-        trip: &mut Trip,
+    /// Every bank the silver in hand can pay the way to from `here`, the
+    /// nearest first, with `here` itself first of all when it is one.
+    fn banks_reachable(
+        &self,
+        trip: &Trip,
         map: &cena_map::Map,
         setting: &Setting,
-        (here, goal): (RoomId, RoomId),
+        here: RoomId,
         have: u64,
-    ) -> Result<(), Ended> {
+    ) -> Vec<RoomId> {
         let walker = self.walker(setting);
+        let is_bank = |room: &cena_map::Room| room.tags.iter().any(|tag| tag == "bank");
         let mut banks: Vec<(f64, RoomId)> = map
             .rooms()
             .iter()
-            .filter(|room| room.tags.iter().any(|tag| tag == "bank"))
+            .filter(|room| is_bank(room) && room.id != here)
             .filter_map(|room| {
                 let path = trip.path_from(map, &walker, here, room.id)?;
                 (silver_for(map, &path) <= have).then_some(())?;
@@ -246,16 +255,89 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
             })
             .collect();
         banks.sort_by(|(a, _), (b, _)| a.total_cmp(b));
-        let Some((_, bank)) = banks.first().copied() else {
+        let mut ordered: Vec<RoomId> = banks.into_iter().map(|(_, bank)| bank).collect();
+        if map.room(here).is_some_and(is_bank) {
+            ordered.insert(0, here);
+        }
+        ordered
+    }
+
+    /// What the listing says the bank in `room` holds: nothing when the
+    /// listing names no bank for the room's location.
+    fn balance_at(&self, map: &cena_map::Map, room: RoomId) -> Option<u64> {
+        let location = map.room(room)?.location.as_deref()?;
+        Some(self.state.bank.local(location)?.silver)
+    }
+
+    /// The nearest bank from `bank`, itself first, whose balance covers the
+    /// shortfall priced from it, by the listing `bank account` gave. `bank`
+    /// itself when the listing is unread or names no town, and the teller
+    /// is the one to say; none when no reachable bank covers the trip.
+    fn bank_that_covers(
+        &self,
+        trip: &Trip,
+        map: &cena_map::Map,
+        setting: &Setting,
+        (bank, goal): (RoomId, RoomId),
+        have: u64,
+    ) -> Option<RoomId> {
+        if !self.state.bank.is_known() || self.state.bank.balances().is_empty() {
+            return Some(bank);
+        }
+        self.banks_reachable(trip, map, setting, bank, have)
+            .into_iter()
+            .find(|candidate| {
+                let short = self
+                    .silver_needed(trip, map, setting, *candidate, goal)
+                    .saturating_sub(have);
+                self.balance_at(map, *candidate)
+                    .is_some_and(|balance| balance >= short)
+            })
+    }
+
+    async fn by_way_of_the_bank(
+        &mut self,
+        trip: &mut Trip,
+        map: &cena_map::Map,
+        setting: &Setting,
+        (here, goal): (RoomId, RoomId),
+        have: u64,
+    ) -> Result<(), Ended> {
+        let Some(bank) = self
+            .banks_reachable(trip, map, setting, here, have)
+            .first()
+            .copied()
+        else {
             return Err(halted("you are too poor to reach a bank."));
         };
         if !self.walk_to(trip, map, setting, bank).await? {
             return Err(halted("I could not get to the bank."));
         }
-        let needed = self.silver_needed(trip, map, setting, bank, goal);
+        // Any teller lists every town's balance; the model keeps the
+        // listing, and the bank to withdraw from is chosen by it.
+        self.put(trip, "bank account").await?;
         // Known before the walk here, and the model keeps a stated amount;
         // were it to forget, the amount known before withdraws the most.
-        let have = self.silver(trip).await?.unwrap_or(have);
+        let mut have = self.silver(trip).await?.unwrap_or(have);
+        let Some(chosen) = self.bank_that_covers(trip, map, setting, (bank, goal), have) else {
+            return Err(halted(
+                "no bank you can reach holds enough silver for the trip.",
+            ));
+        };
+        if chosen != bank {
+            let town = map
+                .room(chosen)
+                .and_then(|room| room.location.clone())
+                .unwrap_or_else(|| "another town".to_owned());
+            self.warn(&format!(
+                "this bank holds too little for the trip; going to the bank of {town}."
+            ));
+            if !self.walk_to(trip, map, setting, chosen).await? {
+                return Err(halted("I could not get to the bank."));
+            }
+            have = self.silver(trip).await?.unwrap_or(have);
+        }
+        let needed = self.silver_needed(trip, map, setting, chosen, goal);
         // Priced again from the bank, the walk may ask for nothing: then
         // nothing is asked of the teller.
         let short = needed.saturating_sub(have);

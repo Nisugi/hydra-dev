@@ -323,6 +323,14 @@ impl Trip {
         &self.wrong
     }
 
+    /// Whether the crossing under way is waiting on the game to carry the
+    /// walker or answer it ([`Run::awaiting`]): a room the map does not
+    /// know is then the ride, not the walker lost.
+    #[must_use]
+    pub fn awaiting(&self) -> bool {
+        self.run.as_ref().is_some_and(Run::awaiting)
+    }
+
     /// A line of text from the game. Kept for the next [`Self::tick`]: see
     /// the module docs for why nothing happens here.
     pub fn heard(&mut self, line: &str) {

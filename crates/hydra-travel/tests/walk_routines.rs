@@ -343,6 +343,7 @@ async fn a_walker_short_of_the_fare_goes_by_the_bank() {
         [
             "wealth quiet",
             "east",
+            "bank account",
             "wealth quiet",
             "withdraw 40 silvers",
             "wealth quiet",
@@ -375,6 +376,123 @@ async fn a_bank_that_cannot_cover_the_fare_stops_the_trip() {
     session.cancel();
 }
 
+/// The FERRY map with a second bank south of the first, on the Isle of
+/// Four Winds.
+const TWO_BANKS: &str = r#"[
+  {"id":1,"uid":[1001],"tags":["silver-cost:2:50"],"exits":[
+     {"to":2,"kind":"cardinal","cmd":"north","cost":5},
+     {"to":3,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":3,"uid":[1003],"location":"Wehnimer's Landing","tags":["bank"],"exits":[
+     {"to":1,"kind":"cardinal","cmd":"west","cost":1},
+     {"to":4,"kind":"cardinal","cmd":"south","cost":1}]},
+  {"id":4,"uid":[1004],"location":"the Isle of Four Winds","tags":["bank"],"exits":[
+     {"to":3,"kind":"cardinal","cmd":"north","cost":1}]},
+  {"id":2,"uid":[1002]}
+]"#;
+
+/// A `bank account` listing: the Landing's account and Four Winds'.
+fn listing(landing: u32, four_winds: u32) -> Vec<u8> {
+    format!(
+        "You currently have the following amounts on deposit:\n\
+         \x20    First Elanith Secured Bank: {landing}\n\
+         \x20              Four Winds Bank: {four_winds}\n\
+         \x20                       Total: {}\n\
+         <prompt time=\"2\">&gt;</prompt>\n",
+        landing + four_winds
+    )
+    .into_bytes()
+}
+
+/// The listing says the nearest bank holds too little and another that
+/// the walker can reach holds enough: the withdrawal is made there.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_bank_too_poor_sends_the_walker_to_one_that_can_pay() {
+    let (walk, transcript, session) =
+        set_out_on(map_of(TWO_BANKS).unwrap(), 2, with(&["get_silvers"])).await;
+    transcript.answer("wealth quiet", &wealth(10));
+    transcript.answer("east", &arrival(1003));
+    transcript.answer("bank account", &listing(5, 1000));
+    transcript.answer("wealth quiet", &wealth(10));
+    transcript.answer("south", &arrival(1004));
+    transcript.answer("wealth quiet", &wealth(10));
+    transcript.answer("wealth quiet", &wealth(50));
+    transcript.answer("north", &arrival(1003));
+    transcript.answer("west", &arrival(1001));
+    transcript.answer("north", &arrival(1002));
+    let travelled = walk.await.expect("the walk must not panic");
+    assert_eq!(travelled.ended, Ended::Arrived);
+    assert_eq!(
+        transcript.lines(),
+        [
+            "wealth quiet",
+            "east",
+            "bank account",
+            "wealth quiet",
+            "south",
+            "wealth quiet",
+            "withdraw 40 silvers",
+            "wealth quiet",
+            "north",
+            "west",
+            "north"
+        ]
+    );
+    session.cancel();
+}
+
+/// The listing says the nearest bank holds enough: no other is walked to.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_bank_that_can_pay_is_the_one_asked() {
+    let (walk, transcript, session) =
+        set_out_on(map_of(TWO_BANKS).unwrap(), 2, with(&["get_silvers"])).await;
+    transcript.answer("wealth quiet", &wealth(10));
+    transcript.answer("east", &arrival(1003));
+    transcript.answer("bank account", &listing(100, 1000));
+    transcript.answer("wealth quiet", &wealth(10));
+    transcript.answer("wealth quiet", &wealth(50));
+    transcript.answer("west", &arrival(1001));
+    transcript.answer("north", &arrival(1002));
+    let travelled = walk.await.expect("the walk must not panic");
+    assert_eq!(travelled.ended, Ended::Arrived);
+    assert_eq!(
+        transcript.lines(),
+        [
+            "wealth quiet",
+            "east",
+            "bank account",
+            "wealth quiet",
+            "withdraw 40 silvers",
+            "wealth quiet",
+            "west",
+            "north"
+        ]
+    );
+    session.cancel();
+}
+
+/// No bank the walker can reach holds enough: the trip stops at the
+/// listing, asking no teller.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn no_bank_that_can_pay_stops_the_trip() {
+    let (walk, transcript, session) =
+        set_out_on(map_of(TWO_BANKS).unwrap(), 2, with(&["get_silvers"])).await;
+    transcript.answer("wealth quiet", &wealth(10));
+    transcript.answer("east", &arrival(1003));
+    transcript.answer("bank account", &listing(5, 7));
+    transcript.answer("wealth quiet", &wealth(10));
+    let travelled = walk.await.expect("the walk must not panic");
+    assert!(
+        matches!(&travelled.ended, Ended::Halted(why) if why.contains("no bank you can reach")),
+        "{:?}",
+        travelled.ended
+    );
+    assert_eq!(
+        transcript.lines(),
+        ["wealth quiet", "east", "bank account", "wealth quiet"]
+    );
+    session.cancel();
+}
+
 /// Enough in hand: the bank is never visited and nothing is withdrawn.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_walker_with_the_fare_just_goes() {
@@ -401,6 +519,39 @@ async fn silver_nobody_stated_is_not_taken_for_none() {
     let travelled = walk.await.expect("the walk must not panic");
     assert_eq!(travelled.ended, Ended::Arrived);
     assert_eq!(transcript.lines(), ["wealth quiet", "north"]);
+    session.cancel();
+}
+
+/// A caravan: ordered at 1, it carries the walker through a sleigh no map
+/// knows, and the game says when it stops, at 2.
+const CARAVAN: &str = r#"[
+  {"id":1,"uid":[1001],"exits":[
+     {"to":2,"kind":"scripted","cost":3600,"steps":[
+        {"put":"inquire"},{"put":"order 3"},{"put":"order confirm"},
+        {"await_any":["The wagon comes to a halt","the caravan comes to a stop"]}]}]},
+  {"id":2,"uid":[1002]}
+]"#;
+
+/// Boarding lands the walker in a room the map does not know, and the ride
+/// takes far longer than a lost walker is given: the crossing is waiting
+/// for the game's word, so the walk waits with it, and goes on from where
+/// the caravan stops.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_ride_through_rooms_off_the_map_is_waited_out() {
+    let (walk, transcript, session) =
+        set_out_on(map_of(CARAVAN).unwrap(), 2, TravelNotes::default()).await;
+    transcript.answer("inquire", PROMPT);
+    transcript.answer("order 3", PROMPT);
+    transcript.answer("order confirm", &arrival(9_999_999));
+    let game = transcript.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(150)).await;
+        game.say(b"With a groan and a creak, the caravan comes to a stop.\n");
+        game.say(&arrival(1002));
+    });
+    let travelled = walk.await.expect("the walk must not panic");
+    assert_eq!(travelled.ended, Ended::Arrived);
+    assert_eq!(transcript.lines(), ["inquire", "order 3", "order confirm"]);
     session.cancel();
 }
 

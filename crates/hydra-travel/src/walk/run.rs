@@ -243,6 +243,29 @@ impl Run {
         }
     }
 
+    /// Whether the crossing is waiting to be carried: on a line, the room,
+    /// a clock, or a spell cast to carry the walker -- or on a command's
+    /// answer, with a wait for the game's word still to come in this
+    /// crossing, as a caravan ordered is. The walker may then be somewhere
+    /// no map knows -- the sleigh -- and is not lost.
+    #[must_use]
+    pub fn awaiting(&self) -> bool {
+        let carried = matches!(
+            self.job,
+            Some(Job::Pause(_) | Job::Line(..) | Job::Arrival(..) | Job::Carried(..))
+        );
+        let word_to_come = self.job.is_some()
+            && self.steps[self.at.min(self.steps.len())..]
+                .iter()
+                .any(|step| {
+                    matches!(
+                        step.action,
+                        Action::Await(_) | Action::AwaitAny(_) | Action::AwaitArrival
+                    )
+                });
+        carried || word_to_come
+    }
+
     pub fn tick(&mut self, tick: &Tick<'_>) -> Out {
         if tick.here != self.from {
             self.moved = true;

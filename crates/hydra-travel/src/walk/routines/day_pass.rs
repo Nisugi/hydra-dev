@@ -6,8 +6,9 @@
 //! unhide, and ask twice -- the first asking is quoted a price, the second
 //! pays it. Short of silver, and allowed to fetch it, walk to the bank once,
 //! `withdraw 5000`, walk back and ask again. Look at the new pass, step back,
-//! `raise` the pass, drag it into the sack, fill the hands, shut the sack if
-//! this opened it. The clerk's word, the step in and out, and the walk to the
+//! `raise` the pass, drag it into the sack -- `put` it in, when the sack is
+//! known only by its name -- fill the hands, shut the sack if this opened
+//! it. The clerk's word, the step in and out, and the walk to the
 //! bank are the town's ([`TOWNS`]); what to ask for is the destination's.
 //!
 //! # How it behaves, and why
@@ -623,12 +624,15 @@ impl Solver for DayPass {
                 }
                 None => self.end(true),
             },
+            // Dragging takes two ids; a sack known only by its name is
+            // `put ... in`.
             At::Raised => {
-                let put = format!(
-                    "_drag #{} {}",
-                    self.pass.as_deref().unwrap_or_default(),
-                    self.sack
-                );
+                let pass = self.pass.as_deref().unwrap_or_default();
+                let put = if self.sack.starts_with('#') {
+                    format!("_drag #{pass} {}", self.sack)
+                } else {
+                    format!("put #{pass} in {}", self.sack)
+                };
                 self.at = At::Ending(true);
                 Next::Put(put)
             }

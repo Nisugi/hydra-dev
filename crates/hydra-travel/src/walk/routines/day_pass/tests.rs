@@ -93,7 +93,10 @@ fn a_valid_pass_in_the_sack_is_raised_and_put_back() {
         put("get #77")
     );
     assert_eq!(scene(None, 3_600).ask(&mut pass), put("raise #77"));
-    assert_eq!(scene(None, 3_600).ask(&mut pass), put("_drag #77 my cloak"));
+    assert_eq!(
+        scene(None, 3_600).ask(&mut pass),
+        put("put #77 in my cloak")
+    );
     assert_eq!(scene(None, 3_600).ask(&mut pass), steps(Action::FillHands));
     assert_eq!(scene(None, 3_600).ask(&mut pass), Next::Done);
 }
@@ -291,7 +294,7 @@ fn none_and_buying_asks_twice_and_raises_the_new_pass() {
     assert_eq!(scene(Some("Yes"), 0).ask(&mut pass), put("raise #88"));
     assert_eq!(
         scene(Some("Yes"), 0).ask(&mut pass),
-        put("_drag #88 my cloak")
+        put("put #88 in my cloak")
     );
     assert_eq!(
         scene(Some("Yes"), 0).ask(&mut pass),

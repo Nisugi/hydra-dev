@@ -106,6 +106,7 @@ async fn the_fare_is_fetched_from_the_bank_first() {
         [
             "wealth quiet",
             "east",
+            "bank account",
             "wealth quiet",
             "withdraw 40 silvers",
             "wealth quiet",
