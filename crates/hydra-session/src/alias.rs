@@ -22,6 +22,8 @@
 //! - no rest: each `\?` is dropped;
 //! - a target with a `\?`: each is the rest; a command `;e… "\?"`, run by
 //!   the player's Lich, takes it as a quoted string;
+//! - a target with `\1`, `\2`...: each is that word of the rest, or nothing
+//!   when fewer words were typed; `\?` beside them is still the whole rest;
 //! - a target of one command and no `\?`: the rest goes after it, `ls in
 //!   bag` as `look in bag`;
 //! - a target of several and no `\?`: the rest has nowhere to go, and is
@@ -217,6 +219,13 @@ fn expanded(target: &str, rest: &str) -> Result<(Vec<Step>, Option<String>), Str
         .map(|piece| piece.replace(',', "\\,"))
         .collect();
     let mut dropped = None;
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let takes_words = pieces.iter().any(|piece| has_word_mark(piece));
+    if takes_words {
+        for piece in &mut pieces {
+            *piece = with_words(piece, &words);
+        }
+    }
     if rest.is_empty() {
         for piece in &mut pieces {
             *piece = piece.replace(REST, "");
@@ -229,6 +238,8 @@ fn expanded(target: &str, rest: &str) -> Result<(Vec<Step>, Option<String>), Str
                 piece.replace(REST, rest)
             };
         }
+    } else if takes_words {
+        // The words went where the marks are.
     } else {
         let commands: Vec<usize> = pieces
             .iter()
@@ -248,6 +259,34 @@ fn expanded(target: &str, rest: &str) -> Result<(Vec<Step>, Option<String>), Str
     }
     let steps = steps::steps(&pieces.join("\r"))?;
     Ok((steps, dropped))
+}
+
+/// Whether `piece` holds a word mark, `\1` to `\9`.
+fn has_word_mark(piece: &str) -> bool {
+    piece
+        .match_indices('\\')
+        .any(|(at, _)| piece[at + 1..].starts_with(|c: char| c.is_ascii_digit() && c != '0'))
+}
+
+/// `piece` with each word mark `\N` as the Nth of `words`, or nothing when
+/// fewer were typed.
+fn with_words(piece: &str, words: &[&str]) -> String {
+    let mut out = String::with_capacity(piece.len());
+    let mut letters = piece.chars().peekable();
+    while let Some(letter) = letters.next() {
+        if letter == '\\'
+            && let Some(digit) = letters.peek().copied()
+            && digit.is_ascii_digit()
+            && digit != '0'
+        {
+            letters.next();
+            let at = usize::from(digit as u8 - b'1');
+            out.push_str(words.get(at).copied().unwrap_or_default());
+            continue;
+        }
+        out.push(letter);
+    }
+    out
 }
 
 /// `text` as a quoted string Lich's Ruby reads back as `text`.
@@ -471,6 +510,39 @@ mod tests {
                 .unwrap()
                 .steps[0],
             Step::Wait(Duration::from_secs(2))
+        );
+    }
+
+    #[test]
+    fn the_words_typed_go_by_number() {
+        let aliases = file(&[], &[("s", "get \\1 from my \\2\\rsell \\1\\rstow all")]);
+        assert_eq!(
+            sent(&aliases, "s sword back"),
+            Some((
+                vec![
+                    "get sword from my back".to_owned(),
+                    "sell sword".to_owned(),
+                    "stow all".to_owned()
+                ],
+                None
+            ))
+        );
+        // Fewer words than marks: the missing one is nothing.
+        assert_eq!(
+            sent(&aliases, "s sword"),
+            Some((
+                vec![
+                    "get sword from my".to_owned(),
+                    "sell sword".to_owned(),
+                    "stow all".to_owned()
+                ],
+                None
+            ))
+        );
+        let both = file(&[], &[("w", "whisper \\1 \\?")]);
+        assert_eq!(
+            sent(&both, "w zoleta hello there"),
+            Some((vec!["whisper zoleta zoleta hello there".to_owned()], None))
         );
     }
 

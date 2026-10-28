@@ -25,7 +25,8 @@ const HELP: &[&str] = &[
     "alias list                                everyone's and this character's",
     "A line typed that starts with a trigger is sent as its target instead:",
     "  a comma or \\r between two commands, s1.5 a wait of a second and a half, rt and ct the clock's, and \\? what was typed",
-    "  after the trigger. With no \\?, a one-command target has it put after it.",
+    "  after the trigger, \\1 \\2... its first, second... word. With no \\?, a one-command target has it put after it.",
+    "Typed with Hydra's symbol too, .s sword back, when the word is not one of Hydra's commands.",
     "Examples: alias add ls = look    alias add zap = prep 901\\rcast \\?",
     "Aliases are kept in aliases.json in Hydra's data folder.",
 ];

@@ -44,6 +44,8 @@ const VELLUM_HELP: &str = "vellum import [folder]: Vellum's folder, .vellum-fe i
                            controller when Hydra has none; each character's history.";
 
 /// What `.keys` says when it is not given `import` and a file.
+const WIZARD_HELP: &str = "wizard import <folder>: a Wizard front end folder into Hydra: its                            scripts (.Cmd, .Wiz) as this character's aliases, its profile's                            macros (.Mac) as this character's keys, and its highlight strings                            and names (.His, .Nam, .Colors) as everyone's highlights. Folders                            one deep are looked in too.";
+
 const USAGE: &str = "keys import <file>: a Wrayth settings file's key sets, or one of \
                      Vellum's keybinds.toml, into this character's keys; keys import global \
                      <file>: into every character's; keys import <Vellum's .vellum-fe \
@@ -68,6 +70,8 @@ impl App {
             self.vellum_command(seat, rest)
         } else if word.eq_ignore_ascii_case("keys") {
             self.keys_command(seat, rest)
+        } else if word.eq_ignore_ascii_case("wizard") {
+            self.wizard_command(seat, rest)
         } else if word.eq_ignore_ascii_case("doll") {
             self.doll_command(seat, rest)
         } else if word.eq_ignore_ascii_case("controller") {
@@ -359,6 +363,155 @@ impl App {
                     read.defaults
                 ),
             );
+        }
+        lines
+    }
+
+    /// `.wizard import [global] <folder>`: a Wizard front end folder into
+    /// Hydra: its scripts as this character's aliases, or everyone's with
+    /// `global`; its profiles' macros as this character's keys, or every
+    /// character's; and its highlights, asked of Hydra with `.trigger
+    /// import`. What was done, a line at a time.
+    fn wizard_command(&mut self, seat: &Seat, rest: &str) -> Vec<String> {
+        let (verb, given) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let (every, given) = match given.trim().strip_prefix("global") {
+            Some(after) if after.starts_with(char::is_whitespace) => (true, after.trim()),
+            _ => (false, given.trim()),
+        };
+        let given = given.trim_matches('"');
+        if !verb.eq_ignore_ascii_case("import") || given.is_empty() {
+            return vec![WIZARD_HELP.to_owned()];
+        }
+        let folder = Path::new(given);
+        if !folder.is_dir() {
+            return vec![format!("There is no folder at {}.", folder.display())];
+        }
+        let mut lines = self.wizard_scripts(seat, folder, every);
+        let profiles = hydra_board::wizard_import::profiles(folder);
+        lines.extend(self.wizard_keys(seat, &profiles, every));
+        if profiles
+            .values()
+            .any(|p| p.strings.is_some() || p.names.is_some())
+        {
+            lines.push("Highlights: asked of Hydra; its answer follows.".to_owned());
+            let symbol = self.symbol_of(seat);
+            seat.send(&format!("{symbol}trigger import {}", folder.display()));
+        }
+        if lines.is_empty() {
+            lines.push(format!(
+                "Nothing of the Wizard's in {}: no .Cmd or .Wiz scripts, no .Mac, .His or .Nam.",
+                folder.display()
+            ));
+        }
+        lines
+    }
+
+    /// The Wizard scripts of `folder` as aliases: this character's, or
+    /// everyone's when `every`. What was done.
+    fn wizard_scripts(&self, seat: &Seat, folder: &Path, every: bool) -> Vec<String> {
+        let (scripts, mut said) = hydra_board::wizard_import::scripts(folder);
+        if scripts.is_empty() {
+            return said;
+        }
+        let key = seat
+            .instance
+            .as_deref()
+            .map(|instance| hydra_session::alias::character(instance, &seat.name));
+        let (whose, named) = match (&key, every) {
+            (_, true) => (
+                hydra_session::alias::Whose::Everyone,
+                "everyone's".to_owned(),
+            ),
+            (Some(key), false) => (
+                hydra_session::alias::Whose::Own(key),
+                format!("{}'s", seat.name),
+            ),
+            (None, false) => {
+                return vec![
+                    "This character's game is not known yet; try once it is in.".to_owned(),
+                ];
+            }
+        };
+        let count = scripts.len();
+        let skipped: usize = scripts.iter().map(|s| s.skipped.len()).sum();
+        let put = hydra_session::alias::change(&self.data, |file| {
+            for script in &scripts {
+                file.put(whose, &script.trigger, &script.target)
+                    .map_err(|why| format!("{}: {why}", script.trigger))?;
+            }
+            Ok(())
+        });
+        let mut lines = vec![match put {
+            Ok(()) => format!(
+                "Aliases: {count} script(s) brought in as {named}{}.",
+                if skipped > 0 {
+                    format!(", {skipped} line(s) skipped")
+                } else {
+                    String::new()
+                }
+            ),
+            Err(why) => format!("Aliases: {why}. None was brought in."),
+        }];
+        // A script named like one of Hydra's commands: typed with the dot,
+        // Hydra's runs; without it, the alias does.
+        let commands = seat
+            .handle()
+            .map(hydra_session::SessionHandle::command_words)
+            .unwrap_or_default();
+        let symbol = self.symbol_of(seat);
+        for script in &scripts {
+            if commands
+                .iter()
+                .any(|word| word.eq_ignore_ascii_case(&script.trigger))
+            {
+                lines.push(format!(
+                    "{} is one of Hydra's commands: {symbol}{} runs Hydra's, so type `{}` \
+                     without the {symbol}, or rename the alias.",
+                    script.trigger, script.trigger, script.trigger
+                ));
+            }
+            if let Some(seconds) = script.every {
+                lines.push(format!(
+                    "{} looped every {seconds} seconds: run it as `.every {seconds} {}`.",
+                    script.trigger, script.trigger
+                ));
+            }
+        }
+        lines.append(&mut said);
+        lines
+    }
+
+    /// Each profile's `.Mac` as keys: this character's, or every
+    /// character's when `every`. What was done.
+    fn wizard_keys(
+        &mut self,
+        seat: &Seat,
+        profiles: &std::collections::BTreeMap<String, hydra_board::wizard_import::Profile>,
+        every: bool,
+    ) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (name, profile) in profiles {
+            let Some(path) = &profile.macros else {
+                continue;
+            };
+            let text = match std::fs::read_to_string(path) {
+                Ok(text) => text,
+                Err(why) => {
+                    lines.push(format!("Keys: {} could not be read: {why}", path.display()));
+                    continue;
+                }
+            };
+            let (imported, said) = hydra_board::keys::wizard::read(&text);
+            let whom = if every {
+                self.every_characters()
+            } else {
+                Whom {
+                    path: self.mine_path(seat),
+                    whose: Whose::Character,
+                    named: format!("{}'s keys", seat.name),
+                }
+            };
+            lines.extend(self.bind_imported(&whom, &imported, said, ("Wizard", name)));
         }
         lines
     }

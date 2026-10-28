@@ -717,7 +717,15 @@ impl SessionHandle {
     /// aliases, so two characters' aliases cannot pass a line back and
     /// forth without end.
     pub async fn send_as_typed(&self, line: &str) -> Outcome {
-        if self.claim(line, Origin::Player).is_some() {
+        if let Some(claimed) = self.claim(line, Origin::Player) {
+            // A word Hydra has no command for, but the aliases have: `.s
+            // sword back` runs the alias `s`, as a front end ran a script
+            // of that name by its dot.
+            if claimed == crate::claimant::Claimed::Unknown
+                && let Some(expanded) = self.alias_behind_symbol(line)
+            {
+                return self.run_alias(expanded).await;
+            }
             return Outcome::Claimed;
         }
         if self.lichs(line) {
@@ -798,7 +806,8 @@ impl SessionHandle {
         let claimed = desk
             .claim(line, origin)
             .unwrap_or(crate::claimant::Claimed::Unknown);
-        if claimed == crate::claimant::Claimed::Unknown {
+        if claimed == crate::claimant::Claimed::Unknown && self.alias_behind_symbol(line).is_none()
+        {
             let symbol = desk.symbol();
             let word = line.trim_start().trim_start_matches(symbol).trim();
             self.say(
@@ -810,6 +819,16 @@ impl SessionHandle {
             );
         }
         Some(claimed)
+    }
+
+    /// What `line`, Hydra's symbol first, expands to as an alias when its
+    /// word is not one of Hydra's commands: `.s sword back` as `s sword
+    /// back`. `None` when no alias fits, or the alias cannot be sent, which
+    /// the plain line says in its own way.
+    fn alias_behind_symbol(&self, line: &str) -> Option<crate::alias::Expanded> {
+        let symbol = self.symbol()?;
+        let bare = line.trim_start().strip_prefix(symbol)?.trim_start();
+        self.aliases.get()?.expand(bare)?.ok()
     }
 
     /// Queue `line` for the game, and wait up to `deadline` for its round

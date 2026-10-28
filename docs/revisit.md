@@ -411,6 +411,22 @@ heading held in it, not over rooms alone. Open with it:
   recording (a note withdrawal's amount is the `withdraw` typed, which a
   recording holds among its sent bytes); silver picked up or sold, which
   the model does not yet read.
+- **Wizard import** (`.wizard import <folder>`): built 2026-10-28, not
+  run live, on an unpacked `Wizard Scripts.7z` and `Wizardfe Configs.7z`.
+  Read as the files say: a `.His`/`.Nam` line's leading `$` is taken as
+  "Highlight Entire Line" (the dialog's other two boxes leave no mark in
+  the file, so whole words and capitals aside are assumed); a `.Mac`
+  line's `{token}` has no Hydra action and is said. A script that
+  runs another has its lines put in; one loop (label, pause, goto back)
+  is an alias to run as `.every`; `%1`/`%2` are the alias's ``/``
+  (new in the alias language). Matching, other labels, counters and
+  variables are refused with a word that Lich runs Wizard scripts as they
+  are. `.wizard import global <folder>` makes the aliases everyone's and
+  the keys every character's. An alias runs typed with Hydra's symbol too
+  (`.s sword back`) when the word is not a command; the import names a
+  clash. Wanted next: an alias editor in the Editors window (list with
+  search, one alias as steps on lines, a try-out, save/delete, mine or
+  everyone's, `.alias edit <trigger>`).
 - **Loot tracked**: `hydra-loot` holds item identity (an item row and
   the ids it has worn: `items`, `item_ids`; the relog walk of two
   inventories; the pool link by short name and order), tested, wired to

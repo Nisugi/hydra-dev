@@ -440,5 +440,6 @@ mod names;
 #[cfg(test)]
 mod tests;
 pub mod vellum;
+pub mod wizard;
 pub mod wrayth;
 pub mod write;

@@ -19,7 +19,9 @@ use std::sync::Arc;
 
 use hydra_session::claimant::Claimed;
 use hydra_session::{Notice, NoticeKind, SessionHandle};
-use hydra_ui::highlight::{HighlightFile, VellumFile, change, import_vellum, import_wrayth};
+use hydra_ui::highlight::{
+    HighlightFile, VellumFile, WizardProfile, change, import_vellum, import_wizard, import_wrayth,
+};
 
 /// What `.trigger help` says.
 const HELP: &[&str] = &[
@@ -185,6 +187,13 @@ fn list(file: &HighlightFile, words: &str) -> Vec<String> {
 fn import(dir: &Path, file: &Path) -> Result<String, String> {
     let file = &home_expanded(file);
     if file.is_dir() {
+        let profiles = hydra_board::wizard_import::profiles(file);
+        if profiles
+            .values()
+            .any(|p| p.strings.is_some() || p.names.is_some())
+        {
+            return wizard(dir, &profiles);
+        }
         return vellum_folder(dir, file);
     }
     let text = std::fs::read_to_string(file)
@@ -362,6 +371,52 @@ fn left_out(notes: &[String]) -> String {
             String::new()
         }
     )
+}
+
+/// Import each Wizard profile of `profiles` that has highlights: its
+/// strings, names and palette, marked `Wizard: <profile>`.
+fn wizard(
+    dir: &Path,
+    profiles: &std::collections::BTreeMap<String, hydra_board::wizard_import::Profile>,
+) -> Result<String, String> {
+    let mut said = Vec::new();
+    for (name, files) in profiles {
+        if files.strings.is_none() && files.names.is_none() {
+            continue;
+        }
+        let read = |path: &Option<PathBuf>| {
+            path.as_ref()
+                .and_then(|path| std::fs::read_to_string(path).ok())
+        };
+        let profile = WizardProfile {
+            strings: read(&files.strings),
+            names: read(&files.names),
+            colors: read(&files.colors),
+        };
+        let origin = format!("Wizard: {name}");
+        let imported = change(dir, |highlights| {
+            import_wizard(highlights, &profile, &origin).map_err(|why| format!("{name}: {why}."))
+        })
+        .map_err(|why| format!("{why} Nothing was imported."))?;
+        let [strings, names, _] = imported.counts;
+        let mut line = format!(
+            "Triggers: from the Wizard profile {name}, {strings} highlight(s) and {names} name(s)"
+        );
+        if imported.replaced > 0 {
+            let _ = write!(
+                line,
+                ", in place of the {} it brought before",
+                imported.replaced
+            );
+        }
+        line.push('.');
+        if files.colors.is_none() {
+            line.push_str(" No .Colors file: the Wizard's own sixteen colours served.");
+        }
+        line.push_str(&left_out(&imported.notes));
+        said.push(line);
+    }
+    Ok(said.join(" "))
 }
 
 /// Import the Wrayth settings file `file`, its text `xml`.

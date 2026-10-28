@@ -48,10 +48,12 @@ mod file;
 mod matcher;
 pub mod sound;
 mod vellum;
+mod wizard;
 mod wrayth;
 
 pub use edit::change;
 pub use file::{FILE, HighlightFile, Mark, Rule, Say};
 pub use matcher::{Compiled, Fired, Matcher, Response, Timing, caught};
 pub use vellum::{FromVellum, VellumFile, import_vellum};
+pub use wizard::{Profile as WizardProfile, import_wizard};
 pub use wrayth::{Imported, import_wrayth};

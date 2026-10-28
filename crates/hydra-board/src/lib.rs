@@ -43,6 +43,7 @@ pub mod tracked;
 pub mod trainer;
 pub mod upkeep;
 pub mod vellum_import;
+pub mod wizard_import;
 
 use hydra_session::State;
 use hydra_ui::theme::Token;

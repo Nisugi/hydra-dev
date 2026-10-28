@@ -1,4 +1,4 @@
-# Bring your setup from Wrayth or Vellum
+# Bring your setup from Wrayth, Vellum or the Wizard
 
 Hydra reads what Wrayth and Vellum keep, so your keys, highlights and bars
 come with you. Some of it comes over with a command typed in a play window,
@@ -74,6 +74,36 @@ once; `.controller reload` reads the controller files again.
 `.doll import <folder>` brings a folder of doll pictures into Hydra's
 `dolls` folder, each with the calibration Vellum keeps beside it. Pick one
 on the Injuries widget's page.
+
+## From the Wizard
+
+`.wizard import <folder>` brings a Wizard front end folder in, looking one
+folder deep as an unpacked archive is laid out; `.wizard import global
+<folder>` makes the aliases everyone's and the keys every character's, for
+a player whose characters all share them:
+
+- **Scripts** (`.Cmd`, `.Wiz`) become this character's aliases, each named
+  for its file: `put` lines are the commands, `pause 2` a two-second wait,
+  `waitrt` the roundtime, `%1` and `%2` the first and second word typed
+  after the alias (`.s sword back`). A script that runs another
+  (`put .nexus`) gets that script's lines in its place. A script that is
+  one loop, a label at the top and a jump back to it after a pause, becomes
+  the alias of its lines, and the import says to run it on the clock:
+  `.every 60 acorn`. A `.Wiz` whose name a `.Cmd` also has is named
+  `<name>-wiz`. A script that matches text, jumps elsewhere or keeps a
+  counter needs Lich, which runs Wizard scripts as they are, and is named,
+  not imported. An alias runs typed with the dot too, `.s sword back`, as
+  the script did, unless its name is one of Hydra's commands, which the
+  import points out.
+- **Macros** (`.Mac`) become this character's keys: Alt and Ctrl letters,
+  and the keypad with or without a modifier. A macro that places the cursor
+  (`@`), prompts (`\?`) or uses one of the Wizard's own `{tokens}` is
+  named, not bound.
+- **Highlight strings and names** (`.His`, `.Nam`) become everyone's
+  highlights, in the categories *Wizard strings* and *Wizard names*, each
+  in its colour from the profile's `.Colors` palette, or the Wizard's own
+  sixteen without one. A string the Wizard marks with a leading `$` paints
+  its whole line.
 
 ## Your scripts
 

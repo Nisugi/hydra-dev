@@ -121,7 +121,7 @@ fn in_set(set: u8) -> String {
 
 /// One Wrayth key and its action, made Hydra's; `None` for one that does
 /// nothing.
-fn one(key: &str, action: &str) -> Result<Option<(Chord, Macro)>, String> {
+pub(super) fn one(key: &str, action: &str) -> Result<Option<(Chord, Macro)>, String> {
     let chord = chord(key)?;
     if let Some(why) = chord.refused() {
         return Err(why);

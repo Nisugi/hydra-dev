@@ -195,7 +195,7 @@ impl Imported {
 
 /// `words` as a name no highlight in `taken` has: the words, then `(2)`,
 /// `(3)`.
-fn unique(words: &str, taken: &BTreeMap<String, Rule>) -> String {
+pub(super) fn unique(words: &str, taken: &BTreeMap<String, Rule>) -> String {
     let mut name = words.to_owned();
     let mut count = 1;
     while taken.contains_key(&name) {
