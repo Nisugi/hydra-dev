@@ -3,9 +3,12 @@
 //! by one test at a time. Devices made and dropped by tests running at once
 //! crash the graphics driver now and then, an access violation that ends
 //! the whole program; and an OpenGL device, as a machine with no Vulkan
-//! draws on, can be used from one thread at a time.
+//! draws on, can be used from one thread at a time. One renderer is made
+//! first and kept for the whole run: dropping the last device unloads the
+//! graphics driver's libraries, and the next device made on another thread
+//! then crashes inside the Vulkan loader.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 
 use egui_kittest::TestRenderer;
 use egui_kittest::wgpu::WgpuTestRenderer;
@@ -21,7 +24,9 @@ fn turn() -> MutexGuard<'static, ()> {
 /// `Harness::builder().renderer(renderer())` rather than `.wgpu()`.
 #[must_use]
 pub fn renderer() -> Turns {
+    static KEPT: Once = Once::new();
     let _turn = turn();
+    KEPT.call_once(|| std::mem::forget(WgpuTestRenderer::new()));
     Turns(Some(WgpuTestRenderer::new()))
 }
 

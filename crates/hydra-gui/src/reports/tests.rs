@@ -72,7 +72,7 @@ fn an_empty_ledger_answers_with_no_characters_and_a_plain_report() {
         panic!("a word that writes is refused");
     };
     assert!(why.contains("never clicked"), "{why}");
-    let Reply::Report(_, _, Err(why)) = run(&dir, Ask::Report(nisugi(), "loot today".to_owned()))
+    let Reply::Report(_, _, Err(why)) = run(&dir, Ask::Report(nisugi(), "bogus today".to_owned()))
     else {
         panic!("not a combat report");
     };
