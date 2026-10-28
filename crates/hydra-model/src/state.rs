@@ -37,6 +37,7 @@ pub mod kit;
 pub mod known_spells;
 pub mod lines;
 mod login;
+pub mod loot;
 pub mod maneuvers;
 pub mod menu;
 pub mod message;
@@ -176,6 +177,11 @@ pub struct GameState {
     pub custom_timers: custom_timers::CustomTimers,
     /// The whole-inventory snapshot.
     pub inventory_snapshot: inventory_snapshot::InventorySnapshot,
+    /// What the game said of loot: searches, mugs, boxes, appraisals and
+    /// sales, as events for a recorder. Boxed, as the ship is: a snapshot
+    /// of the state travels in futures, which are the size of what they
+    /// hold.
+    pub loot: Box<loot::Loot>,
     /// The ship the character sails, and the ocean. Boxed: it is large,
     /// and most characters never board one.
     pub ship: Box<ship::Ship>,

@@ -11,6 +11,10 @@ use std::collections::HashMap;
 use hydra_ledger::{Error, Ledger, Who};
 use rusqlite::{Connection, params};
 
+/// How long an id seen by another character still names the same thing:
+/// a day, well past any hunt and short of the game reusing it.
+const SAME_ID_SECONDS: i64 = 24 * 60 * 60;
+
 /// An item's row id in the ledger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ItemId(pub i64);
@@ -49,6 +53,13 @@ impl Identity {
             self.seen(id, exist, at)?;
             return Ok(id);
         }
+        // Another character of the household saw this id lately: the game
+        // names one thing by one id for everyone in the room, so what they
+        // found is what this character holds.
+        if let Some(id) = self.seen_by_another(exist, at)? {
+            self.wears(id, exist, at)?;
+            return Ok(id);
+        }
         self.conn.execute(
             "INSERT INTO items (instance, character, name, noun, first_seen, last_seen)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
@@ -57,6 +68,12 @@ impl Identity {
         let id = ItemId(self.conn.last_insert_rowid());
         self.wears(id, exist, at)?;
         Ok(id)
+    }
+
+    /// The connection the keeper writes on, for rows written beside its own.
+    #[must_use]
+    pub fn connection(&self) -> &Connection {
+        &self.conn
     }
 
     /// The item an id names, if the keeper has seen the id.
@@ -79,6 +96,29 @@ impl Identity {
     /// one's ids are new.
     pub fn session_ended(&mut self) {
         self.by_exist.clear();
+    }
+
+    /// The item of this instance that wore the id `exist` within the last
+    /// day, if one did: another character's, seen in the same room.
+    fn seen_by_another(&self, exist: &str, at: i64) -> Result<Option<ItemId>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_ids.item_id FROM item_ids
+             JOIN items ON items.id = item_ids.item_id
+             WHERE item_ids.exist_id = ?1 AND items.instance = ?2
+               AND item_ids.last_seen > ?3
+             ORDER BY item_ids.last_seen DESC LIMIT 1",
+        )?;
+        let found = stmt
+            .query_row(
+                params![exist, self.who.instance, at - SAME_ID_SECONDS],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(ItemId);
+        match found {
+            Ok(id) => Ok(Some(id)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// The item `id` wears the id `exist` from `at`.
@@ -143,6 +183,38 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e}"));
         rows.map(|row| row.unwrap_or_else(|e| panic!("{e}")))
             .collect()
+    }
+
+    #[test]
+    fn an_id_another_character_saw_lately_is_the_same_item() {
+        let scratch = Scratch::new("household");
+        let ledger = Ledger::open(scratch.file()).unwrap_or_else(|e| panic!("{e}"));
+        let mut hers =
+            Identity::open(&ledger, Who::new("prime", "Zoleta")).unwrap_or_else(|e| panic!("{e}"));
+        let mut his =
+            Identity::open(&ledger, Who::new("prime", "Nisugi")).unwrap_or_else(|e| panic!("{e}"));
+        let mut other = Identity::open(&ledger, Who::new("platinum", "Nisugi"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let ruby = hers
+            .item("892682691", "flickering snowfire ruby", "ruby", 1_000)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let his_ruby = his
+            .item("892682691", "flickering snowfire ruby", "ruby", 1_300)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(his_ruby, ruby, "the same id in the same room");
+        let elsewhere = other
+            .item("892682691", "flickering snowfire ruby", "ruby", 1_300)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_ne!(elsewhere, ruby, "another instance's id is another thing");
+        let later = his
+            .item(
+                "892682692",
+                "some dashing samite boots",
+                "boots",
+                1_300 + SAME_ID_SECONDS,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_ne!(later, ruby);
     }
 
     #[test]

@@ -414,9 +414,21 @@ heading held in it, not over rooms alone. Open with it:
 - **Loot tracked**: `hydra-loot` holds item identity (an item row and
   the ids it has worn: `items`, `item_ids`; the relog walk of two
   inventories; the pool link by short name and order), tested, wired to
-  nothing yet. Next: the model reads searches, mugs, box contents and
-  appraisals; a recorder writes item rows and events and links sales; the
-  reports by finder and by household, the monthly cap. Open: the relog
+  nothing yet. The model reads loot (`state/loot.rs`): a search's
+  creature, silver and items, a mug's silver, a box opened and its coins,
+  a shop appraisal, a sale with its item; each a `LootEvent` the session
+  sends as `Event::Loot`; `hydra-loot`'s recorder (a thread a session)
+  writes each as `loot_events` rows against item rows the keeper makes,
+  and forgets the session's ids on a reconnect. Not run live. The pool
+  link and the relog walk are not wired: the pool needs the drop-off and
+  return lines read (the model does not yet), the walk the inventory at
+  login. Not read: what a mug
+  scatters (only the room's objects after it say), gem and skin
+  appraisals by the character (none in the logs), the furrier. `.loot` (today, all, creatures, cap) and the Reports
+  window's Loot family read it; the keeper adopts an item another
+  character of the household saw under the same id within a day, so a
+  find sold by another is credited to the finder. Next: the pool and
+  relog wiring; the reports grow with play. Open: the relog
   walk needs the inventory at login, which only `_inventory manager`
   gives, so a quiet ask at login is wanted (the author's call); the
   snapshot lists a container's items by id, not the game's order, so two

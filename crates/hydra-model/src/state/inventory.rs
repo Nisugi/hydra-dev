@@ -138,6 +138,7 @@ impl super::GameState {
             } => {
                 self.inventory
                     .declare(id, title.as_deref(), target.as_deref());
+                self.loot.container_declared(id, title.as_deref());
             }
             // Emptied, still declared: a window that lost its title while
             // the wire refills it would flicker.

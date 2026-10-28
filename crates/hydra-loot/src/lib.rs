@@ -12,11 +12,24 @@
 //!   together, so each item's old id becomes its new one.
 //! - [`pool`]: a box dropped at the locksmith pool and the box handed back,
 //!   linked by name and order.
+//! - [`recorder`]: each loot event the model read, written as rows against
+//!   its items.
+//! - [`task`]: the recorder on a session.
+//! - [`catalog`]: the reports named, for a window that lists them.
+//! - [`report`]: lines from rows, and `.loot`.
 
+pub mod catalog;
 pub mod identity;
 pub mod pool;
+pub mod recorder;
 pub mod relog;
+pub mod report;
+pub mod task;
 
+pub use catalog::{CATALOG, Entry};
 pub use identity::{Identity, ItemId};
 pub use pool::{Pool, Returned};
+pub use recorder::Recorder;
 pub use relog::{Carried, walk};
+pub use report::{HELP, answer, run};
+pub use task::start;

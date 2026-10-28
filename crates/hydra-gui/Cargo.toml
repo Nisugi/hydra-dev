@@ -31,6 +31,7 @@ hydra-ledger = { path = "../hydra-ledger" }
 hydra-exp = { path = "../hydra-exp" }
 hydra-rewards = { path = "../hydra-rewards" }
 hydra-silver = { path = "../hydra-silver" }
+hydra-loot = { path = "../hydra-loot" }
 hydra-combat-log = { path = "../hydra-combat-log" }
 # A theme's fonts: the computer's installed ones, found by family, and a
 # font file checked before egui is given it (egui stops on one it cannot

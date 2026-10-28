@@ -8,8 +8,18 @@ publish.workspace = true
 [dependencies]
 # The rows written, and the file they go to.
 hydra-ledger = { path = "../hydra-ledger" }
+# What the game said of loot, as the model read it.
+hydra-model = { path = "../hydra-model" }
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
+# The game's calendar: when an event happened.
+hydra-net = { path = "../hydra-net" }
+# A session joined and its loot events heard.
+hydra-session = { path = "../hydra-session" }
 # The item rows, written as they are resolved, so an id's item is known at once.
 rusqlite = { version = "0.37", features = ["bundled"] }
+# The recorder's task, and the channel to its thread.
+tokio = { version = "1", features = ["rt", "sync"] }
 
 [lints]
 workspace = true

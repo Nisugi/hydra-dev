@@ -30,6 +30,8 @@ hydra-exp = { path = "../hydra-exp" }
 hydra-rewards = { path = "../hydra-rewards" }
 # Silver and bounty points recorded, and reported on.
 hydra-silver = { path = "../hydra-silver" }
+# Loot recorded: items as things, and what happened to each.
+hydra-loot = { path = "../hydra-loot" }
 # Combat recorded as hunts, and reported on.
 hydra-combat-log = { path = "../hydra-combat-log" }
 # The lookout: `.lookout`.

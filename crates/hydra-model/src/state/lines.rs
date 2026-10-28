@@ -199,6 +199,10 @@ impl super::GameState {
             self.note_incidents(super::incident::classify(&chunk));
             self.kits.read_chunk(&chunk);
             self.order_menu.read_chunk(&chunk);
+            // A box opened this chunk: its listing, as the inventory keeps it.
+            let inventory = &self.inventory;
+            self.loot
+                .read_chunk(&chunk, |id| super::loot::listing(inventory, id));
             // Counted on its own: its patterns' matching keeps memory.
             hydra_mem::part(hydra_mem::Part::Combat, || {
                 self.combat.parse_chunk(&chunk, at)

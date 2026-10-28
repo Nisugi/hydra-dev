@@ -28,6 +28,7 @@ pub mod lich_command;
 #[path = "lich_off.rs"]
 pub mod lich_command;
 mod lookout_command;
+mod loot_command;
 mod macro_command;
 mod note_command;
 pub mod pages;

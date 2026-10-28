@@ -61,6 +61,10 @@ pub enum Event {
     /// What the combat reader made of the chunk the last prompt closed:
     /// its attacks and the facts beside them, for a recorder.
     Combat(Facts),
+    /// What the game said of loot in the chunk the last prompt closed: a
+    /// search, a mug, a box, an appraisal or a sale, for a recorder. Boxed:
+    /// the event is many words, and every event is the size of its largest.
+    Loot(Box<hydra_model::state::loot::LootEvent>),
     /// From here (`true`) until the prompt that ends its answer
     /// (`false`), the story is answering a question Hydra asked quietly
     /// (`SessionHandle::write_quietly`): the main window's lines, the line

@@ -84,9 +84,12 @@ impl GameState {
             learned_commands,
             dialogs,
             custom_timers,
+            loot,
         } = self;
         // --- Forgotten: who and what is here, and what was under way -------
         room.forget_contents();
+        // An appraisal or a box left half-read is not answered after a login.
+        loot.lapse();
         // A ship left at sea is back at its port by the next login.
         ship.lapse();
         *group = Group::default();

@@ -11,7 +11,7 @@
 //! The families so far: `help`, `version`, `history`, `theme`, `targetid`,
 //! `sorter`, `alias`, `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
 //! (`travel_command`), `quick`, `timer`, `inventory`, `bestiary`, `exp`, `rewards`, `silver`,
-//! `cstats`, `lookout`, and `stop`.
+//! `loot`, `cstats`, `lookout`, and `stop`.
 
 use std::sync::Arc;
 
@@ -128,6 +128,11 @@ pub const HELP: &[(&str, &[Entry])] = &[
                 "silver help",
                 Some("silver help"),
                 "silver banked and bounty points earned",
+            ),
+            (
+                "loot help",
+                Some("loot help"),
+                "what was found and what it came to",
             ),
             (
                 "lookout help",
@@ -264,6 +269,7 @@ pub fn install(
         crate::exp_command::family(handle.clone(), roster_name.clone()),
         crate::rewards_command::family(handle.clone(), roster_name.clone()),
         crate::silver_command::family(handle.clone(), roster_name.clone()),
+        crate::loot_command::family(handle.clone(), roster_name.clone()),
         crate::sync::family(handle.clone(), crate::account::data_dir()),
         crate::cstats_command::family(handle.clone(), roster_name.clone()),
         crate::lookout_command::family(handle.clone(), roster_name.clone()),

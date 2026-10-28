@@ -360,6 +360,27 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (item_id, exist_id)
     );
     CREATE INDEX item_ids_exist ON item_ids(exist_id, last_seen);",
+    // 7: what happened to loot, one row an event: `searched` and `mugged`
+    // (a creature, `subject` its name and `exist` its id, `amount` the
+    // silver), `found` (an item taken off a creature or out of a box,
+    // `item_id` the item, `subject` where from), `box_opened` and
+    // `box_coins` (`item_id` the box), `appraised` (`item_id`, `subject`
+    // the shop, `amount` offered, `worth` said), `sold` (`item_id`,
+    // `subject` the shop, `amount` paid).
+    "CREATE TABLE loot_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        item_id INTEGER REFERENCES items(id),
+        subject TEXT,
+        exist TEXT,
+        amount INTEGER,
+        worth INTEGER
+    );
+    CREATE INDEX loot_events_who ON loot_events(instance, character, at);
+    CREATE INDEX loot_events_item ON loot_events(item_id, at);",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the

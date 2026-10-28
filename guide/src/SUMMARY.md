@@ -34,6 +34,7 @@
 - [Reports](reports.md)
 - [Login rewards and store Simucoins](rewards.md)
 - [Silver and bounty points](silver.md)
+- [Loot](loot.md)
 
 # Reference
 

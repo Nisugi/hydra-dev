@@ -423,6 +423,9 @@ impl<S: ByteSource> SessionActor<S> {
                 if !marks.is_empty() {
                     let _ = self.events.send(Event::Marked(marks));
                 }
+                for event in self.state.loot.take_events() {
+                    let _ = self.events.send(Event::Loot(Box::new(event)));
+                }
                 // Where the stream rules put the chunk's lines, for the
                 // windows: after the marks, so a line marked goes to its
                 // stream marked.

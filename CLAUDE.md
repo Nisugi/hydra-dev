@@ -39,7 +39,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-ledger` | the ledger: one database file shared by every character, written by one thread and read by the reports |
 | `hydra-exp` | experience tracked: every absorption pulse recorded as the mind-state bar states it, and reported on |
 | `hydra-rewards` | the daily login reward: the game's two login lines recorded once a character a day (Eastern), and reported on (`.rewards`) |
-| `hydra-loot` | items as things across sessions: one row for an item however many ids the game gives it, across a relog and the locksmith pool |
+| `hydra-loot` | loot recorded: items as things, one row however many ids the game gives one, and what happened to each (searched, mugged, found, boxed, appraised, sold) |
 | `hydra-silver` | silver and bounty points: every deposit, withdrawal, fee and bounty the teller, the locksmith and the bounty office state, kept in the ledger and reported on (`.silver`) |
 | `hydra-combat-log` | combat recorded: every attack, flare, hit and status the reader found, kept as hunts in the ledger, and reported on (`.cstats`) |
 | `hydra-import` | a recording read back into the ledger: every hunt and pulse a `.bytes` file holds, never twice (`hydra import`) |
