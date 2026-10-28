@@ -1,50 +1,58 @@
-//! One graphics device for every picture a test program takes, each test
-//! given a renderer of its own on it. Devices made and dropped by tests
-//! running at once crash the graphics driver now and then, an access
-//! violation that ends the whole program; the one device here is made once
-//! and kept until the program ends.
+//! A renderer for one test's pictures, its own graphics device as
+//! `.wgpu()` gives, that takes its turn: made, fed, drawn with and dropped
+//! by one test at a time. Devices made and dropped by tests running at once
+//! crash the graphics driver now and then, an access violation that ends
+//! the whole program; and an OpenGL device, as a machine with no Vulkan
+//! draws on, can be used from one thread at a time.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use eframe::egui_wgpu::{self, WgpuConfiguration, WgpuSetup, WgpuSetupExisting};
+use egui_kittest::TestRenderer;
 use egui_kittest::wgpu::WgpuTestRenderer;
 
-/// A renderer of its own for one test's pictures, on the program's one
-/// device: `Harness::builder().renderer(renderer())` rather than `.wgpu()`.
-///
-/// # Panics
-///
-/// No graphics device can be made.
+/// The graphics' turn: held while a test makes, feeds, draws with or drops
+/// its renderer.
+fn turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A renderer of its own for one test's pictures, taking its turn:
+/// `Harness::builder().renderer(renderer())` rather than `.wgpu()`.
 #[must_use]
-pub fn renderer() -> WgpuTestRenderer {
-    static DEVICE: OnceLock<WgpuSetupExisting> = OnceLock::new();
-    let existing = DEVICE.get_or_init(|| {
-        let setup = egui_kittest::wgpu::default_wgpu_setup();
-        let made = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .expect("a runtime to make the device on")
-            .block_on(async {
-                let instance = setup.new_instance().await;
-                let state = egui_wgpu::RenderState::create(
-                    &WgpuConfiguration {
-                        wgpu_setup: setup,
-                        ..WgpuConfiguration::default()
-                    },
-                    &instance,
-                    None,
-                    egui_wgpu::RendererOptions::PREDICTABLE,
-                )
-                .await
-                .expect("a graphics device");
-                (instance, state)
-            });
-        let (instance, state) = made;
-        WgpuSetupExisting {
-            instance,
-            adapter: state.adapter,
-            device: state.device,
-            queue: state.queue,
+pub fn renderer() -> Turns {
+    let _turn = turn();
+    Turns(Some(WgpuTestRenderer::new()))
+}
+
+/// A test's renderer that waits its turn for everything it does, its
+/// dropping too.
+pub struct Turns(Option<WgpuTestRenderer>);
+
+impl TestRenderer for Turns {
+    fn handle_delta(&mut self, delta: &egui::TexturesDelta) {
+        let _turn = turn();
+        if let Some(renderer) = &mut self.0 {
+            renderer.handle_delta(delta);
         }
-    });
-    WgpuTestRenderer::from_setup(WgpuSetup::Existing(existing.clone()))
+    }
+
+    fn render(
+        &mut self,
+        ctx: &egui::Context,
+        output: &egui::FullOutput,
+    ) -> Result<image::RgbaImage, String> {
+        let _turn = turn();
+        self.0.as_mut().map_or_else(
+            || Err("no renderer".to_owned()),
+            |renderer| renderer.render(ctx, output),
+        )
+    }
+}
+
+impl Drop for Turns {
+    fn drop(&mut self) {
+        let _turn = turn();
+        drop(self.0.take());
+    }
 }

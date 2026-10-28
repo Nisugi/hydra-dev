@@ -26,6 +26,16 @@ fn data_with_lich(name: &str) -> PathBuf {
     dir
 }
 
+/// Whether this machine has a Ruby to run the stand-in with; said on the
+/// test's output when it has none, and the test then checks nothing.
+fn has_ruby() -> bool {
+    let found = hydra_lich::find_ruby().is_some();
+    if !found {
+        eprintln!("skipped: no Ruby on this machine to run the stand-in Lich");
+    }
+    found
+}
+
 /// Whether `handle`'s Lich runs, once it has settled to `running`.
 async fn settles(handle: &SessionHandle, running: bool) -> bool {
     tokio::time::timeout(DEADLINE, async {
@@ -42,6 +52,9 @@ async fn settles(handle: &SessionHandle, running: bool) -> bool {
 /// starts again.
 #[tokio::test(flavor = "multi_thread")]
 async fn lich_on_and_off_are_kept_for_the_character() {
+    if !has_ruby() {
+        return;
+    }
     let dir = data_with_lich("switch");
     let (source, _game) = AnsweringSource::logged_in(b"<prompt time=\"1\">&gt;</prompt>\n");
     let session = Session::new(source);
@@ -76,6 +89,9 @@ async fn lich_on_and_off_are_kept_for_the_character() {
 /// not while it is still logging in.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lich_kept_on_starts_once_the_character_is_in() {
+    if !has_ruby() {
+        return;
+    }
     let dir = data_with_lich("ready");
     let seat = Seat {
         character: "GS3:Tester".to_owned(),
