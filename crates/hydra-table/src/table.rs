@@ -1027,8 +1027,8 @@ pub fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name:
         let _ = handle.set_aliases(aliases);
     }
     if let Some(instance) = hydra_net::instance(game_code) {
-        let taker = hydra_cast::start(handle, dir, (instance.to_owned(), name.to_owned()));
-        let _ = handle.set_taker(taker);
+        let caster = hydra_cast::start(handle, dir, (instance.to_owned(), name.to_owned()));
+        let _ = handle.set_taker(crate::deposit_rule::start(handle, caster));
         if let Some((ledger, writer)) = crate::ledger::open() {
             hydra_exp::start(
                 handle,

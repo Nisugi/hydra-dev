@@ -394,9 +394,11 @@ heading held in it, not over rooms alone. Open with it:
   and note deposits, a coin withdrawal, a note withdrawal off the typed
   `withdraw`). `deposit note` states no amount (`You deposit your note into
   your account.`) where `deposit all` states it (`They add up to N
-  silvers`): everything Hydra itself banks uses `deposit all`, and any
-  `deposit ...` typed at a bank is to be sent as `deposit all`, so the row
-  is never lost (the author's rule, 2026-10-28; not built yet). Otherwise the gap closes by keeping note values by exist id
+  silvers`): everything Hydra itself banks uses `deposit all`, and a note
+  deposited by name at a bank (`deposit note|scrip|chit`) is sent as
+  `deposit all`
+  (`hydra-table`'s `deposit_rule`, built, not yet run live; a bank is a
+  room the map tags `bank`). Otherwise the gap closes by keeping note values by exist id
   (the withdraw-note line hands the note as a link, the jeweler's line and a
   look state a note's value) and reading a `deposit note` off them. Left
   for later: `hydra import` reading transactions out of a

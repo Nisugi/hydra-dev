@@ -11,6 +11,11 @@ it from the `withdraw` you typed just before, so a note written for a
 withdrawal typed elsewhere (by a script behind Hydra, say) records only its
 surcharge.
 
+Because of that, a note you deposit by name while standing in a bank
+(`deposit note`, `deposit scrip`, `deposit chit`) is sent as `deposit all`.
+Coins deposited by amount, and anything typed outside a bank, go as typed.
+A bank is a room the map knows as one.
+
 Ask for it on the command line:
 
 - `.silver` shows today's sums for this character: what was banked
