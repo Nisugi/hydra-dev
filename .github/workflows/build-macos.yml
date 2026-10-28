@@ -1,4 +1,4 @@
-# Hydra for macOS on Apple silicon: the binary zipped on its own, and a
+# Hydra for macOS on Apple silicon: the binaries zipped on their own, and a
 # Hydra.app on a dmg. With the Developer ID secrets set, both are signed
 # with the hardened runtime, notarized and the dmg stapled; without them
 # the same files ship unsigned, with a warning. Called by release.yml, or
@@ -46,7 +46,7 @@ jobs:
         if: runner.environment == 'github-hosted'
 
       - name: Build release
-        run: cargo build --release -p hydra
+        run: cargo build --release -p hydra -p hydra-tui
 
       - name: Decide whether signing secrets exist
         id: signing
@@ -98,6 +98,8 @@ jobs:
           APP=work/Hydra.app
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp target/release/hydra "$APP/Contents/MacOS/hydra"
+          # Hydra starts a terminal's program beside its own.
+          cp target/release/hydra-tui "$APP/Contents/MacOS/hydra-tui"
           cp crates/hydra/assets/hydra.icns "$APP/Contents/Resources/Hydra.icns"
           cat > "$APP/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
@@ -125,14 +127,17 @@ jobs:
         run: |
           set -euo pipefail
           codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" target/release/hydra
+          codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" target/release/hydra-tui
+          # The app's second program signed inside it before the app is.
+          codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" work/Hydra.app/Contents/MacOS/hydra-tui
           codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" work/Hydra.app
 
       - name: Package the zip and the dmg
         run: |
           set -euo pipefail
           # The signature lives in the Mach-O, so cp keeps it.
-          cp target/release/hydra work/hydra
-          (cd work && zip -9 ../dist/hydra-macos-arm64.zip hydra && rm -f hydra)
+          cp target/release/hydra target/release/hydra-tui work/
+          (cd work && zip -9 ../dist/hydra-macos-arm64.zip hydra hydra-tui && rm -f hydra hydra-tui)
           mkdir -p work/dmgroot
           cp -R work/Hydra.app work/dmgroot/
           ln -s /Applications work/dmgroot/Applications

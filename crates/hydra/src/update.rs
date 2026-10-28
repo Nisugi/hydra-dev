@@ -69,6 +69,15 @@ async fn keep(sessions: Sessions, data: PathBuf, exe: PathBuf) {
             return;
         }
     };
+    // A program that comes with Hydra and is missing beside it -- brought
+    // by an update from a Hydra before it came -- put back from this
+    // Hydra's own release, alongside the looking.
+    tokio::spawn(repair(
+        sessions.clone(),
+        releases.clone(),
+        own.clone(),
+        exe.clone(),
+    ));
     let asked = sessions.update_asked();
     let mut offer: Option<Offer> = None;
     let mut next_look = Instant::now();
@@ -116,6 +125,31 @@ async fn keep(sessions: Sessions, data: PathBuf, exe: PathBuf) {
         };
         tried = Some(offer.version.clone());
         ready = fetch(&sessions, &releases, offer, &exe).await;
+    }
+}
+
+/// Put back each program that comes with Hydra and is missing beside
+/// `exe`, from `own`'s release, saying what was put back, or why not: tried
+/// again at the next start.
+async fn repair(sessions: Sessions, releases: Releases, own: Version, exe: PathBuf) {
+    let repaired = tokio::time::timeout(FETCH_FOR, releases.repair(&own, &exe))
+        .await
+        .unwrap_or_else(|_| {
+            Err(format!(
+                "not fetched in {} minutes",
+                FETCH_FOR.as_secs() / 60
+            ))
+        });
+    match repaired {
+        Ok(names) if names.is_empty() => {}
+        Ok(names) => sessions.tell(format!(
+            "{} put back beside Hydra, from Hydra {own}'s release.",
+            names.join(" and ")
+        )),
+        Err(why) => sessions.tell(format!(
+            "A program that comes with Hydra is missing beside it and could not be put \
+             back: {why}. Hydra tries again at its next start."
+        )),
     }
 }
 

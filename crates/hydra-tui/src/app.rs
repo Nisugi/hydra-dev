@@ -693,6 +693,8 @@ impl App {
                         self.context.sessions.highlights().cover();
                     }
                     self.work = Some(work);
+                    let data = self.context.data.clone();
+                    self.seat_screen(seat.id).settle(seat, &data);
                     self.overlays.clear();
                     self.menu = None;
                     "Work mode is on: the screen shows a shell and nothing of the game until \
@@ -1358,4 +1360,46 @@ fn title_values(seat: &Seat, unread: usize) -> Vec<(&'static str, String)> {
         }
     }
     values
+}
+
+#[cfg(test)]
+mod tests {
+    use hydra_board::Sessions;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    use super::*;
+
+    /// Work mode coming on over a screen held in Find and in arranging --
+    /// as the idle timer brings it, with no key pressed -- lets go of both,
+    /// so `.work off` typed reaches the command line and lifts it.
+    #[test]
+    fn work_mode_lets_go_of_find_and_arranging_so_work_off_is_heard() {
+        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+        let sessions = Sessions::default();
+        let (seat, _typed) = Seat::idle(1, "Ashryn");
+        sessions.attach(Arc::clone(&seat));
+        let data = std::env::temp_dir().join("hydra-tui-work-input");
+        let context = Context {
+            sessions,
+            runtime: runtime.handle().clone(),
+            data: data.clone(),
+        };
+        let mut app = App::new(context, Some("GS3:Ashryn".to_owned()), false);
+        let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("a terminal");
+        terminal.draw(|frame| app.draw(frame)).expect("drawn");
+        app.seat_screen(1).act(Action::Find, &seat, &data);
+        app.seat_screen(1).arranging = true;
+        assert!(app.seat_screen(1).finding().is_some(), "find is open");
+        app.cover(crate::work::Asked::On, &seat);
+        assert!(app.work.is_some(), "covered");
+        assert!(app.seat_screen(1).finding().is_none(), "find let go");
+        assert!(!app.seat_screen(1).arranging, "arranging let go");
+        for c in ".work off".chars() {
+            app.up(Up::Key(Key::typing(c)));
+        }
+        app.up(Up::Key(Key::named("Enter")));
+        assert!(app.work.is_none(), ".work off was heard");
+        let _ = std::fs::remove_dir_all(&data);
+    }
 }

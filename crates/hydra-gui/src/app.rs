@@ -355,7 +355,7 @@ impl App {
                 .iter()
                 .position(|(game, name, _)| *game == seat.game && *name == seat.name)
                 .map(|at| left.swap_remove(at).2);
-            let play = match carried {
+            let mut play = match carried {
                 Some(mut play) => {
                     play.reseat(seat.id);
                     play
@@ -367,6 +367,7 @@ impl App {
                     Some(self.layouts.clone()),
                 ),
             };
+            play.share_menus(seat.menus());
             self.characters.insert(
                 seat.id,
                 Character {

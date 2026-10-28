@@ -1,4 +1,4 @@
-# Hydra for Windows: hydra.exe built in release, signed when the Azure
+# Hydra for Windows: hydra.exe and hydra-tui.exe built in release, signed when the Azure
 # Trusted Signing secrets are set, and zipped. Runs on the author's own
 # Windows machine by default. Called by release.yml, or run by hand to try
 # one platform alone.
@@ -48,7 +48,7 @@ jobs:
       - name: Build release
         env:
           RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release -p hydra
+        run: cargo build --release -p hydra -p hydra-tui
 
       # An unsigned Rust exe with few downloads trips Defender's heuristics.
       # Without the secrets the exe ships unsigned, with a warning. The
@@ -81,7 +81,8 @@ jobs:
           }
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
 
-      - name: Sign hydra.exe
+      # Every exe in the folder: hydra.exe and hydra-tui.exe.
+      - name: Sign hydra.exe and hydra-tui.exe
         if: steps.winsign.outputs.enabled == 'true'
         uses: azure/trusted-signing-action@v0.5.1
         with:
@@ -102,7 +103,7 @@ jobs:
         shell: cmd
         run: |
           if not exist dist mkdir dist
-          tar -a -c -f dist\hydra-windows-x86_64.zip -C target\release hydra.exe
+          tar -a -c -f dist\hydra-windows-x86_64.zip -C target\release hydra.exe hydra-tui.exe
 
       - uses: actions/upload-artifact@v4
         with:

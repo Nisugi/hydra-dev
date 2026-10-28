@@ -9,7 +9,7 @@
 //! Lines typed in the window go to the session in order, each written at
 //! once (`SessionHandle::send_typed`), as the terminal client sends them.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -238,6 +238,10 @@ pub struct Seat {
     /// Its play window was open as the windows last closed, or it came
     /// since: the windows, opened again, open it.
     keeps_window: AtomicBool,
+    /// The number the last object's menu was asked by, from any window,
+    /// terminal or page: the game's answers are shared, so no two may share
+    /// a number.
+    menus_asked: Arc<AtomicU32>,
     /// Its session; `None` for a seat over none, in a test.
     handle: Option<SessionHandle>,
     /// The runtime the session runs on, where a chain is run: a window
@@ -306,6 +310,7 @@ impl Seat {
             log: std::sync::OnceLock::new(),
             team: std::sync::OnceLock::new(),
             keeps_window: AtomicBool::new(true),
+            menus_asked: Arc::default(),
             handle: Some(handle.clone()),
             runtime: Some(runtime.clone()),
             trainer: Mutex::default(),
@@ -347,6 +352,7 @@ impl Seat {
             log: std::sync::OnceLock::new(),
             team: std::sync::OnceLock::new(),
             keeps_window: AtomicBool::new(true),
+            menus_asked: Arc::default(),
             handle: None,
             runtime: None,
             trainer: Mutex::default(),
@@ -503,6 +509,19 @@ impl Seat {
     #[must_use]
     pub fn handle(&self) -> Option<&SessionHandle> {
         self.handle.as_ref()
+    }
+
+    /// A number for an object's menu to be asked by: one no other window,
+    /// terminal or page on this character holds. Never 0.
+    pub fn next_menu(&self) -> u32 {
+        next_menu(&self.menus_asked)
+    }
+
+    /// What [`Seat::next_menu`] counts by, for a window that keeps it
+    /// rather than the seat.
+    #[must_use]
+    pub fn menus(&self) -> Arc<AtomicU32> {
+        Arc::clone(&self.menus_asked)
     }
 
     /// The story, held while the window draws it.
@@ -811,6 +830,19 @@ async fn send(handle: SessionHandle, mut lines: mpsc::UnboundedReceiver<String>)
     }
 }
 
+/// The next number `asked` gives an object's menu: one past the last, never
+/// 0.
+pub fn next_menu(asked: &AtomicU32) -> u32 {
+    let mut was = asked.load(Ordering::Relaxed);
+    loop {
+        let next = was.wrapping_add(1).max(1);
+        match asked.compare_exchange_weak(was, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return next,
+            Err(now) => was = now,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use hydra_net::AnsweringSource;
@@ -818,6 +850,31 @@ mod tests {
     use hydra_ui::Shown;
 
     use super::*;
+
+    /// Two screens on one character -- a window keeping the seat's count,
+    /// a terminal asking the seat -- never ask a menu by the same number,
+    /// so neither takes the other's answer.
+    #[test]
+    fn every_screen_on_a_character_asks_its_menus_by_numbers_of_its_own() {
+        let (seat, _typed) = Seat::idle(1, "Ashryn");
+        let window = seat.menus();
+        let asked = [
+            next_menu(&window),
+            seat.next_menu(),
+            next_menu(&window),
+            seat.next_menu(),
+        ];
+        assert_eq!(asked, [1, 2, 3, 4]);
+        let (other, _typed) = Seat::idle(2, "Nisugi");
+        assert_eq!(other.next_menu(), 1, "each character counts its own");
+    }
+
+    /// The count wraps past the last number to 1, never 0.
+    #[test]
+    fn a_menu_number_is_never_0() {
+        let asked = AtomicU32::new(u32::MAX);
+        assert_eq!(next_menu(&asked), 1);
+    }
 
     const PROMPT: &[u8] = b"<prompt time=\"100\">&gt;</prompt>\n";
 

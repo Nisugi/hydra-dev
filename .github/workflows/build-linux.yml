@@ -1,4 +1,4 @@
-# Hydra for Linux: hydra built in release and tarred. Runs on the author's
+# Hydra for Linux: hydra and hydra-tui built in release and tarred. Runs on the author's
 # own Ubuntu machine, registered as a runner, by default: the binary then
 # needs glibc 2.39 or newer (what that machine has), which a release's
 # notes say. Called by release.yml, or run by hand to try this platform alone.
@@ -31,16 +31,16 @@ jobs:
         if: runner.environment == 'github-hosted'
 
       - name: Build release
-        run: cargo build --release -p hydra
+        run: cargo build --release -p hydra -p hydra-tui
 
       - name: Package
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp target/release/hydra dist/hydra
-          strip dist/hydra || true
-          tar -czf dist/hydra-linux-x86_64.tar.gz -C dist hydra
-          rm dist/hydra
+          cp target/release/hydra target/release/hydra-tui dist/
+          strip dist/hydra dist/hydra-tui || true
+          tar -czf dist/hydra-linux-x86_64.tar.gz -C dist hydra hydra-tui
+          rm dist/hydra dist/hydra-tui
 
       - uses: actions/upload-artifact@v4
         with:

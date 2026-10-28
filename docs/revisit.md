@@ -443,6 +443,10 @@ heading held in it, not over rooms alone. Open with it:
 
 ## Smaller findings not yet taken up
 
+- **`hydra-gui`'s bar picture tests crash in a full workspace run**: `tests/bar.rs` ends
+  with an access violation (0xc0000005) when every test program runs at once, twice in a row;
+  run alone it passes. The crash is in drawing on the graphics card, not an assertion. Not yet
+  looked into.
 - **`hydra-web`'s socket tests time out now and then**: a different test each
   run (`a_paired_page_plays_the_character_from_the_hub`,
   `the_phones_own_are_kept_on_the_computer_and_read_back`), about one run in
@@ -499,6 +503,12 @@ what the review said, to be confirmed first:
 
 ## Built, not yet run live
 
+- **The terminal and the programs beside Hydra updated together.** A release now carries
+  `hydra-tui` beside `hydra`; an update writes both, sets each old one aside (`.old`, or
+  `.old-1` and on while a terminal still runs the one set aside before) and puts both back
+  if any step fails. A Hydra that finds `hydra-tui` missing fetches its own version's release
+  and puts it back, saying so on the hub. Check an update from beta.7 brings `hydra-tui`, and
+  an update with a terminal attached.
 - **Performance in a terminal.** Menu > Performance in the TUI switches the one Performance
   switch the windows' hub also has, now on the board (`Sessions::perf`), and the log is the
   board's upkeep's (`hydra_board::perf_log`). Each live card on the TUI hub shows its stages,

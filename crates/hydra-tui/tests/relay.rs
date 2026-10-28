@@ -129,3 +129,36 @@ fn ctrl_q_leaves_and_says_so() {
         assert!(Instant::now() < until, "never left");
     }
 }
+
+/// A screen Hydra ends lets go of its connection whole: the terminal hears
+/// it closed after the goodbye, and no thread is left reading it.
+#[test]
+fn a_screen_ended_closes_its_connection() {
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let sessions = Sessions::default();
+    let (seat, _typed) = Seat::idle(1, "Ashryn");
+    sessions.attach(seat);
+    let mut terminal = attach(&sessions, &runtime, "GS3:Ashryn");
+    wire::send_up(
+        &mut terminal,
+        &Up::Hello {
+            cols: 80,
+            rows: 24,
+            remote: false,
+            kitty: false,
+        },
+    )
+    .expect("hello");
+    drawn_until(&mut terminal, "Ashryn ›");
+    sessions.close();
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        assert!(Instant::now() < until, "the connection was never closed");
+        match wire::read_down(&mut terminal) {
+            Ok(_) => {}
+            Err(why) if why.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(why) if why.kind() == std::io::ErrorKind::ConnectionReset => break,
+            Err(why) => panic!("not closed but {why}"),
+        }
+    }
+}

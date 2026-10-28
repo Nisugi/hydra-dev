@@ -114,8 +114,15 @@ fn hello(wakes: &Receiver<Wakeup>) -> Option<(Size, bool)> {
     }
 }
 
-/// The screen's thread.
+/// The screen's thread: the connection shut down however it ends, so the
+/// reading thread ends with it.
 fn screen(mut stream: TcpStream, seat: Option<String>, context: Context) {
+    keep(&mut stream, seat, context);
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+}
+
+/// Keep the screen for the terminal on `stream` until it ends.
+fn keep(stream: &mut TcpStream, seat: Option<String>, context: Context) {
     let _ = stream.set_write_timeout(Some(WRITE_WAIT));
     let (wakes, woken) = mpsc::channel();
     let Ok(reading) = stream.try_clone() else {
@@ -147,12 +154,12 @@ fn screen(mut stream: TcpStream, seat: Option<String>, context: Context) {
     let mut input = true;
     loop {
         if *closing.borrow_and_update() {
-            let _ = wire::send_down(&mut stream, &Down::Bye("Hydra has shut down.".to_owned()));
+            let _ = wire::send_down(stream, &Down::Bye("Hydra has shut down.".to_owned()));
             return;
         }
         if app.leaving() {
             let _ = wire::send_down(
-                &mut stream,
+                stream,
                 &Down::Bye("Left; the characters play on.".to_owned()),
             );
             return;
@@ -165,11 +172,11 @@ fn screen(mut stream: TcpStream, seat: Option<String>, context: Context) {
                 return;
             }
             let bytes = terminal.backend_mut().take();
-            if !bytes.is_empty() && wire::send_down(&mut stream, &Down::Draw(bytes)).is_err() {
+            if !bytes.is_empty() && wire::send_down(stream, &Down::Draw(bytes)).is_err() {
                 return;
             }
             for down in app.take_out() {
-                if wire::send_down(&mut stream, &down).is_err() {
+                if wire::send_down(stream, &down).is_err() {
                     return;
                 }
             }
@@ -204,7 +211,7 @@ fn screen(mut stream: TcpStream, seat: Option<String>, context: Context) {
                 Wakeup::Gone => return,
                 Wakeup::Board => {}
                 Wakeup::Url(url) => {
-                    if wire::send_down(&mut stream, &Down::OpenUrl(url)).is_err() {
+                    if wire::send_down(stream, &Down::OpenUrl(url)).is_err() {
                         return;
                     }
                 }

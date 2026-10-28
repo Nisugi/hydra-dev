@@ -66,6 +66,23 @@ pub(crate) fn newest(listing: &str, own: &Version, file: &str) -> Result<Option<
         .max_by(|a, b| a.version.cmp(&b.version)))
 }
 
+/// The release in `listing`, GitHub's answer, of `own`, this Hydra's
+/// version, with the release file `file` and signed checksums: what a
+/// program missing beside Hydra is put back from. Drafts are passed over.
+///
+/// # Errors
+///
+/// `listing` is not a list of releases: why.
+pub(crate) fn exact(listing: &str, own: &Version, file: &str) -> Result<Option<Offer>, String> {
+    let listed: Vec<Listed> = serde_json::from_str(listing)
+        .map_err(|why| format!("The releases could not be read: {why}"))?;
+    Ok(listed
+        .into_iter()
+        .filter(|release| !release.draft)
+        .filter_map(|release| offer(release, file))
+        .find(|offer| offer.version == *own))
+}
+
 /// `release` as an offer, when its tag is a version and it has `file`, the
 /// checksums and their signature.
 fn offer(release: Listed, file: &str) -> Option<Offer> {
@@ -188,6 +205,30 @@ mod tests {
             format!("https://x/v0.1.0-beta.3/{SIGNATURE}")
         );
         assert_eq!(offer.file.size, 24_635_040);
+    }
+
+    /// A program missing beside Hydra is put back from this Hydra's own
+    /// release, not a newer one; a build of no release, or of a draft's,
+    /// has none.
+    #[test]
+    fn this_hydras_own_release_is_found_to_repair_from() {
+        let all: &[&str] = &[WINDOWS, SUMS, SIGNATURE];
+        let text = listing(&[
+            ("v0.1.0-beta.9", true, all),
+            ("v0.1.0-beta.8", false, all),
+            ("v0.1.0-beta.7", false, all),
+        ]);
+        let own = exact(&text, &version("0.1.0-beta.8"), WINDOWS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(own.tag, "v0.1.0-beta.8");
+        assert_eq!(own.file.url, format!("https://x/v0.1.0-beta.8/{WINDOWS}"));
+        assert!(
+            exact(&text, &version("0.1.0-beta.9"), WINDOWS)
+                .unwrap()
+                .is_none()
+        );
+        assert!(exact(&text, &version("0.2.0"), WINDOWS).unwrap().is_none());
     }
 
     /// Nothing is offered to the newest Hydra, or to one newer still.

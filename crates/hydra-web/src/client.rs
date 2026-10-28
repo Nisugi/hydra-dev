@@ -65,10 +65,6 @@ const HOTBARS_EVERY: Duration = Duration::from_secs(1);
 /// How often Hydra's General page's picture settings are read again, while a
 /// character is shown.
 const PICTURES_EVERY: Duration = Duration::from_secs(2);
-/// The first number a page's object menus are asked by: well clear of a
-/// window's, which count from 1, so neither takes the other's answer.
-const FIRST_MENU: u32 = 900_000;
-
 /// An object's menu asked of the game, until it answers.
 struct Asking {
     /// The number the answer carries as its `id`.
@@ -381,7 +377,6 @@ struct Page {
     /// The theme the page chose to wear, and its colours; none, the
     /// window's.
     worn: Option<(String, hydra_ui::theme::Palette)>,
-    menus_asked: u32,
     /// The page's highlights editor, while it is open.
     highlights: Option<Editing>,
     /// What to send it next.
@@ -445,7 +440,6 @@ pub async fn run<S>(
         hub: None,
         theme: None,
         worn: None,
-        menus_asked: FIRST_MENU,
         highlights: None,
         out: vec![Out::Welcome { login: here }, Out::Themes { names: themes }],
         here,
@@ -1101,8 +1095,7 @@ impl Page {
                     self.game_said(&command);
                     return;
                 }
-                self.menus_asked = self.menus_asked.wrapping_add(1).max(FIRST_MENU);
-                let number = self.menus_asked;
+                let number = shown.seat.next_menu();
                 let after = shown.seat.story().menu.as_ref().map(|(count, _)| *count);
                 shown.seat.send(&format!("_menu #{exist} {number}"));
                 shown.asking = Some(Asking {

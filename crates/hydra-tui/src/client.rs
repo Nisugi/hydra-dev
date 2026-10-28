@@ -37,6 +37,8 @@ impl Raw {
     /// `kitty`.
     fn new(kitty: bool) -> io::Result<Self> {
         terminal::enable_raw_mode()?;
+        // Made at once, so a step below that fails gives the terminal back.
+        let mut raw = Self { kitty: false };
         let mut out = io::stdout();
         execute!(
             out,
@@ -47,6 +49,7 @@ impl Raw {
             cursor::Hide,
         )?;
         if kitty {
+            raw.kitty = true;
             // Pushed on the alternate screen, so they go with it even on a
             // crash: the numpad's keys and every shifted key told exactly.
             let _ = execute!(
@@ -58,7 +61,7 @@ impl Raw {
                 )
             );
         }
-        Ok(Self { kitty })
+        Ok(raw)
     }
 }
 
@@ -145,6 +148,9 @@ pub fn attach(stream: TcpStream, kitty: bool) -> Result<String, String> {
 /// ends; then say it is over, and why.
 fn draw(mut stream: TcpStream, remote: bool, over: &AtomicBool, said: &Mutex<Option<String>>) {
     let mut out = io::stdout();
+    // Kept for the whole attachment: on Linux the text copied lives only as
+    // long as the clipboard that set it.
+    let mut clipboard = None;
     loop {
         match wire::read_down(&mut stream) {
             Ok(Down::Draw(bytes)) => {
@@ -157,7 +163,7 @@ fn draw(mut stream: TcpStream, remote: bool, over: &AtomicBool, said: &Mutex<Opt
                     break;
                 }
             }
-            Ok(Down::Copy(text)) => copy(&mut out, &text, remote),
+            Ok(Down::Copy(text)) => copy(&mut out, &mut clipboard, &text, remote),
             Ok(Down::OpenUrl(url)) => open(&url),
             Ok(Down::Bye(why)) => {
                 *said.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
@@ -171,11 +177,20 @@ fn draw(mut stream: TcpStream, remote: bool, over: &AtomicBool, said: &Mutex<Opt
 
 /// `text` on the clipboard: this computer's, or, over SSH, the terminal's
 /// own through OSC 52, which also serves when this computer has none.
-fn copy(out: &mut io::Stdout, text: &str, remote: bool) {
+/// `clipboard` is this computer's, opened the first time.
+fn copy(
+    out: &mut io::Stdout,
+    clipboard: &mut Option<arboard::Clipboard>,
+    text: &str,
+    remote: bool,
+) {
+    if !remote && clipboard.is_none() {
+        *clipboard = arboard::Clipboard::new().ok();
+    }
     let here = !remote
-        && arboard::Clipboard::new()
-            .and_then(|mut clipboard| clipboard.set_text(text.to_owned()))
-            .is_ok();
+        && clipboard
+            .as_mut()
+            .is_some_and(|clipboard| clipboard.set_text(text.to_owned()).is_ok());
     if !here {
         let _ = execute!(
             out,

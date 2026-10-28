@@ -106,8 +106,7 @@ impl Play {
                     self.out = Some(Asked::FromGame(command));
                     return;
                 }
-                self.menus_asked = self.menus_asked.wrapping_add(1);
-                let number = self.menus_asked;
+                let number = hydra_board::seat::next_menu(&self.menus_asked);
                 self.out = Some(Asked::Quietly(format!("_menu #{exist} {number}")));
                 self.asking = Some(Asking {
                     number,

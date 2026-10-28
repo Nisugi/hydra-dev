@@ -44,9 +44,9 @@ struct Feed {
     view: View,
     /// The number each tab's next line will have.
     fed: Vec<u64>,
-    /// The line Hydra's scroll last held at its foot; `None`, following
-    /// the newest.
-    held: Option<u64>,
+    /// The line Hydra's scroll last held at each tab's foot; `None`,
+    /// following the newest.
+    held: Vec<Option<u64>>,
 }
 
 /// A text window, or one of tabs.
@@ -107,7 +107,11 @@ impl Texts {
         let last = lines_of(window.tabs.get(window.showing), seen)
             .last()
             .map_or(0, |(number, _, _)| *number);
-        follow(feed, scroll, last);
+        // The tab shown first, so the scroll moves it and no other.
+        if let View::Tabs(view) = &mut feed.view {
+            view.switch_to_tab(window.showing);
+        }
+        follow(feed, window.showing, scroll, last);
         let selection = hex(seen.colors.color(Token::Selection));
         let accent = seen.colors.color(Token::Accent);
         let drawn = Drawn {
@@ -123,7 +127,6 @@ impl Texts {
                 view.get_visible_lines_info(usize::from(area.height)).1
             }
             View::Tabs(view) => {
-                view.switch_to_tab(window.showing);
                 let theme = AppTheme {
                     window_border_focused: accent,
                     ..AppTheme::default()
@@ -172,7 +175,7 @@ fn fresh(key: String, window: &Window) -> Feed {
         key,
         view,
         fed: vec![0; window.tabs.len()],
-        held: None,
+        held: vec![None; window.tabs.len().max(1)],
     }
 }
 
@@ -311,12 +314,16 @@ fn lines_of(widget: Option<&Widget>, seen: &Seen<'_>) -> Vec<(u64, Option<Stamp>
         .collect()
 }
 
-/// A window scrolled as Hydra's scroll asks: by as many lines as the line
-/// it holds at its foot moved, or to the newest when it follows it again.
-/// The window keeps its place among its lines as new ones come, so lines
+/// Tab `tab`, the one shown, scrolled as Hydra's scroll asks: by as many
+/// lines as the line it holds at its foot moved, or to the newest when it
+/// follows it again. Each tab keeps its own place. The window keeps its place among its lines as new ones come, so lines
 /// heard while it is scrolled back move nothing.
-fn follow(feed: &mut Feed, scroll: Scroll, last: u64) {
-    let (up, down) = moves(feed.held, scroll.at, last);
+fn follow(feed: &mut Feed, tab: usize, scroll: Scroll, last: u64) {
+    let Some(held) = feed.held.get_mut(tab) else {
+        return;
+    };
+    let (up, down) = moves(*held, scroll.at, last);
+    *held = scroll.at;
     match &mut feed.view {
         View::One(view) if up > 0 => view.scroll_up(up),
         View::One(view) if down > 0 => view.scroll_down(down),
@@ -324,7 +331,6 @@ fn follow(feed: &mut Feed, scroll: Scroll, last: u64) {
         View::Tabs(view) if down > 0 => view.scroll_down(down),
         _ => {}
     }
-    feed.held = scroll.at;
 }
 
 /// How far a window holding line `held` at its foot is scrolled up and
@@ -467,7 +473,80 @@ fn hex(color: Color) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::moves;
+    use super::*;
+
+    /// Tabs `A` and `B` of fifty lines each, both following the newest.
+    fn two_tabs() -> Feed {
+        let mut view = TabbedTextWindow::new("", TabBarPosition::Top);
+        for name in ["A", "B"] {
+            view.add_tab(name.to_owned(), 100, false, false);
+            for n in 0..50 {
+                view.add_text_to_tab(
+                    name,
+                    StyledText {
+                        content: format!("{name} {n}"),
+                        fg: None,
+                        bg: None,
+                        bold: false,
+                        span_type: SpanType::Normal,
+                        link_data: None,
+                    },
+                );
+                view.finish_line_for_tab(name, 40);
+            }
+        }
+        Feed {
+            key: String::new(),
+            view: View::Tabs(Box::new(view)),
+            fed: vec![50, 50],
+            held: vec![None; 2],
+        }
+    }
+
+    /// The first line tab `tab` shows, ten high.
+    fn top(feed: &mut Feed, tab: usize) -> String {
+        let View::Tabs(view) = &mut feed.view else {
+            unreachable!("made with tabs")
+        };
+        view.switch_to_tab(tab);
+        let (_, lines) = view.get_visible_lines_info(10);
+        lines
+            .first()
+            .map(|line| {
+                line.segments
+                    .iter()
+                    .map(|piece| piece.text.as_str())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// One tab scrolled back keeps its place while another, following the
+    /// newest, is shown and shown again.
+    #[test]
+    fn a_tab_scrolled_back_keeps_its_place_while_another_is_shown() {
+        let mut feed = two_tabs();
+        let back = Scroll { at: Some(30) };
+        let newest = Scroll { at: None };
+        let View::Tabs(view) = &mut feed.view else {
+            unreachable!("made with tabs")
+        };
+        view.switch_to_tab(0);
+        follow(&mut feed, 0, back, 49);
+        let kept = top(&mut feed, 0);
+        let View::Tabs(view) = &mut feed.view else {
+            unreachable!("made with tabs")
+        };
+        view.switch_to_tab(1);
+        follow(&mut feed, 1, newest, 49);
+        let View::Tabs(view) = &mut feed.view else {
+            unreachable!("made with tabs")
+        };
+        view.switch_to_tab(0);
+        follow(&mut feed, 0, back, 49);
+        assert_eq!(top(&mut feed, 0), kept, "A kept its place");
+        assert_ne!(kept, top(&mut feed, 1), "A is scrolled back of B");
+    }
 
     /// Scrolled back, the window moves only as far as the line held moves:
     /// lines heard meanwhile move nothing; following again goes to the

@@ -140,8 +140,6 @@ pub struct SeatScreen {
     top: u16,
     /// An object's menu asked for.
     asking: Option<Asking>,
-    /// Menus asked on this screen, for each request's number.
-    menus_asked: u32,
     /// Lines a key's macro sends once its wait is over, oldest first.
     later: Vec<(Instant, String)>,
     /// The find line, while it is open (`find.rs`).
@@ -185,7 +183,6 @@ impl SeatScreen {
             area: (80, 24),
             top: 0,
             asking: None,
-            menus_asked: 0,
             later: Vec::new(),
             finding: None,
             selecting: None,
@@ -1282,6 +1279,20 @@ impl SeatScreen {
         }
     }
 
+    /// Every mode a key is held in let go, as work mode covers the screen:
+    /// the find line shut, the arranging kept and ended, a drag, a choice
+    /// and an object's menu dropped. Keys then reach the command line.
+    pub fn settle(&mut self, seat: &Seat, data: &Path) {
+        self.finding = None;
+        self.drag = None;
+        self.selecting = None;
+        self.asking = None;
+        if self.arranging {
+            self.arranging = false;
+            self.keep_layout(seat, data);
+        }
+    }
+
     /// `key` offered to the find line while it is open: whether it took
     /// it.
     pub fn find_key(&mut self, key: &Key) -> bool {
@@ -1364,8 +1375,7 @@ impl SeatScreen {
                     from_game(seat, &command, context);
                     return asked;
                 }
-                self.menus_asked = self.menus_asked.wrapping_add(1);
-                let number = self.menus_asked;
+                let number = seat.next_menu();
                 seat.send(&format!("_menu #{exist} {number}"));
                 self.asking = Some(Asking {
                     number,
@@ -2638,6 +2648,106 @@ mod tests {
             "the whole row"
         );
         assert_eq!(rows[2].trim(), "", "nothing below");
+    }
+
+    /// A tab scrolled back keeps its place while another tab of its window,
+    /// following the newest, is shown, and is as it was when shown again.
+    #[test]
+    fn a_tab_scrolled_back_keeps_its_place_while_another_is_shown() {
+        let dir = folder("tabs");
+        let (seat, _typed) = Seat::idle(1, "Ashryn");
+        let mut wire = String::new();
+        for n in 0..80 {
+            wire.push_str("A kobold ");
+            wire.push_str(&n.to_string());
+            wire.push_str(" growls.\n<pushStream id=\"familiar\"/>Your familiar sees ");
+            wire.push_str(&n.to_string());
+            wire.push_str(".\n<popStream/>");
+        }
+        wire.push_str("<prompt time=\"1\">&gt;</prompt>\n");
+        let mut parser = hydra_protocol::Parser::new();
+        for frame in parser.push_bytes(wire.as_bytes()) {
+            seat.story()
+                .hear(&hydra_session::Event::Frame(Box::new(frame)));
+        }
+        let mut screen = SeatScreen::new(1);
+        screen.use_layout(Layout::default_for((100, 40)));
+        let at = screen
+            .layout_now()
+            .expect("laid out")
+            .windows
+            .iter()
+            .position(|window| window.def.name() == "primary")
+            .expect("the story's window");
+        let kobolds = |buf: &Buffer| -> Vec<String> {
+            rows(buf)
+                .into_iter()
+                .filter(|row| row.contains("kobold"))
+                .collect()
+        };
+        screen.show_tab(at, 0);
+        drawn(&mut screen, &seat, &dir);
+        screen.scroll_by(at, true, 30, &seat);
+        let kept = kobolds(&drawn(&mut screen, &seat, &dir));
+        assert!(!kept.is_empty(), "the story is drawn");
+        assert!(
+            !kept.iter().any(|row| row.contains("kobold 79")),
+            "scrolled back: {kept:?}"
+        );
+        screen.show_tab(at, 1);
+        let familiar = rows(&drawn(&mut screen, &seat, &dir));
+        assert!(
+            familiar.iter().any(|row| row.contains("familiar sees 79")),
+            "the familiar's tab follows the newest"
+        );
+        screen.show_tab(at, 0);
+        assert_eq!(
+            kobolds(&drawn(&mut screen, &seat, &dir)),
+            kept,
+            "the story's tab kept its place"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two terminals on one character each ask an object's menu before the
+    /// game answers either: they ask by different numbers, and the game's
+    /// answer to one is taken by that one alone.
+    #[test]
+    fn two_screens_on_one_character_take_only_their_own_menus() {
+        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+        let dir = folder("menus");
+        let (seat, mut typed) = Seat::idle(1, "Ashryn");
+        let context = Context {
+            sessions: hydra_board::Sessions::default(),
+            runtime: runtime.handle().clone(),
+            data: dir.clone(),
+        };
+        let object = |exist: &str, noun: &str| RunLink::Object {
+            exist: exist.to_owned(),
+            noun: noun.to_owned(),
+            coord: None,
+        };
+        let (mut first, mut second) = (SeatScreen::new(1), SeatScreen::new(1));
+        first.clicked(object("101", "gem"), Some((5, 5)), &seat, &context, false);
+        second.clicked(object("202", "box"), Some((5, 5)), &seat, &context, false);
+        let asked: Vec<String> = std::iter::from_fn(|| typed.try_recv().ok()).collect();
+        assert_eq!(
+            asked,
+            ["_menu #101 1", "_menu #202 2"],
+            "numbers of their own"
+        );
+        let mut parser = hydra_protocol::Parser::new();
+        for frame in
+            parser.push_bytes(b"<menu id='2' path=''><mi coord='1,2' noun='box'/></menu>\n")
+        {
+            seat.story()
+                .hear(&hydra_session::Event::Frame(Box::new(frame)));
+        }
+        let now = Instant::now();
+        assert!(first.answered(&seat, now).is_none(), "not the gem's answer");
+        let menu = second.answered(&seat, now).expect("the box's answer");
+        assert_eq!(menu.title, "box");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// F6 moves the window in use round them; Alt+arrows step its tabs.

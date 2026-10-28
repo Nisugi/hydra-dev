@@ -34,6 +34,7 @@ pub(crate) mod titlebar;
 mod trainer_popup;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use egui::Id;
 use hydra_session::{Snapshot, State};
@@ -228,8 +229,9 @@ pub(crate) struct Play {
     /// An object's menu, asked of the game on a click, until it is chosen
     /// from or closed (`links.rs`).
     asking: Option<links::Asking>,
-    /// Object menus asked for, ever: the next request's number.
-    menus_asked: u32,
+    /// The character's object menus asked, by every window, terminal and
+    /// page: the next request's number.
+    menus_asked: Arc<std::sync::atomic::AtomicU32>,
     /// What a menu asked of the app this frame, which the window hands on.
     out: Option<Asked>,
     /// Why the layout could not be saved, until it can.
@@ -351,7 +353,7 @@ impl Play {
             menu: None,
             calibrating: None,
             asking: None,
-            menus_asked: 0,
+            menus_asked: Arc::default(),
             out: None,
             unsaved: None,
             save_held: None,
@@ -650,6 +652,12 @@ impl Play {
             self.remembered
                 .save(dir, self.instance.as_deref(), &self.name);
         }
+    }
+
+    /// The character's object menus numbered by `menus`, its seat's
+    /// count, which every window, terminal and page on it shares.
+    pub(crate) fn share_menus(&mut self, menus: Arc<std::sync::atomic::AtomicU32>) {
+        self.menus_asked = menus;
     }
 
     /// The character's hotbars.
