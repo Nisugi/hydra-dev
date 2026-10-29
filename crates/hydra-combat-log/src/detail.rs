@@ -682,13 +682,17 @@ pub fn creature(
         ),
     ];
     lines.extend(wound_map(conn, cid)?);
-    // Every attack that hit or targeted this creature, by spawn tree.
+    // Every attack that hit or targeted this creature, by spawn tree: reached
+    // from the creature's own attacks and its hits, never by walking every attack.
     let mut stmt = conn.prepare(
         "SELECT DISTINCT a.id, COALESCE(a.root_attack_id, a.id) AS root, a.seq
          FROM attacks a
-         WHERE (a.creature_id = ?1 AND a.ours = 1)
-            OR EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.creature_id = ?1
-                       AND (a.ours = 1 OR EXISTS (SELECT 1 FROM flares f WHERE f.id = h.flare_id AND f.ours = 1)))
+         WHERE a.id IN (
+            SELECT id FROM attacks WHERE creature_id = ?1 AND ours = 1
+            UNION
+            SELECT h.attack_id FROM hits h JOIN attacks b ON b.id = h.attack_id
+             WHERE h.creature_id = ?1
+               AND (b.ours = 1 OR EXISTS (SELECT 1 FROM flares f WHERE f.id = h.flare_id AND f.ours = 1)))
          ORDER BY a.seq",
     )?;
     let touched: Vec<(i64, i64)> = stmt
