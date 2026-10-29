@@ -608,7 +608,13 @@ impl ChunkWriter<'_> {
             self.last_hit.insert(creature, (attack, event.is_ours()));
         }
         for (seq, flare) in event.flares.iter().enumerate() {
-            let flare_id = self.flare(attack, seq + 1, flare, swing_creature)?;
+            let flare_id = self.flare(
+                attack,
+                seq + 1,
+                flare,
+                swing_creature,
+                event.flares_can_be_ours(),
+            )?;
             self.flare_ids.insert((index, seq + 1), flare_id);
             let target = match flare.target.as_ref().filter(|a| a.id.is_some()) {
                 Some(actor) => self.creature(actor)?,
@@ -624,8 +630,13 @@ impl ChunkWriter<'_> {
             if let Some(creature) = target
                 && !flare.hits.is_empty()
             {
-                self.last_hit
-                    .insert(creature, (attack, flare.is_ours() && !event.inbound));
+                self.last_hit.insert(
+                    creature,
+                    (
+                        attack,
+                        flare.is_ours() && event.flares_can_be_ours() && !event.inbound,
+                    ),
+                );
             }
         }
         Ok(())
@@ -666,6 +677,7 @@ impl ChunkWriter<'_> {
         seq: usize,
         flare: &FlareEvent,
         swing_creature: Option<i64>,
+        can_be_ours: bool,
     ) -> Result<i64, Error> {
         let creature = match flare.target.as_ref().filter(|a| a.id.is_some()) {
             Some(actor) => self.creature(actor)?,
@@ -693,7 +705,7 @@ impl ChunkWriter<'_> {
                     .first()
                     .map(|o| o.as_str().to_owned())
                     .or_else(|| flare.kind.clone()),
-                flare.is_ours(),
+                flare.is_ours() && can_be_ours,
                 eligible,
                 flare_source(flare),
             ],

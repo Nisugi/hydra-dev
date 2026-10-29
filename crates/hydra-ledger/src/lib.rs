@@ -400,6 +400,12 @@ const MIGRATIONS: &[&str] = &[
         at INTEGER NOT NULL,
         PRIMARY KEY (instance, character, position)
     );",
+    // 9: a flare's standing follows its attack's: one on a foreign
+    // caster's, a foreign target's, an unowned or an orphan attack was
+    // never ours, however its line read.
+    "UPDATE flare_rows SET ours = 0 WHERE ours = 1 AND attack_id IN (
+        SELECT id FROM attacks
+        WHERE foreign_caster = 1 OR unowned = 1 OR orphan = 1 OR target_kind = 'foreign');",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the

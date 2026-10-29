@@ -412,6 +412,16 @@ impl AttackEvent {
             && !self.orphan
     }
 
+    /// Whether a flare of this attack that names no attacker is ours. The
+    /// attack's standing decides the whole blob: a foreign caster's, a
+    /// foreign target's, an unowned tick's and the orphan sink's flares are
+    /// not ours however they read, while a creature's swing at us keeps
+    /// our reactive flares.
+    #[must_use]
+    pub const fn flares_can_be_ours(&self) -> bool {
+        !self.foreign_caster && !self.is_foreign_target() && !self.unowned && !self.orphan
+    }
+
     /// Every hit, the attack's own and its flares'.
     pub fn all_hits(&self) -> impl Iterator<Item = &Hit> {
         self.hits
