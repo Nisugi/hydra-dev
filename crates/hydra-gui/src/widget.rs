@@ -43,6 +43,7 @@ pub(crate) mod roster;
 mod split;
 pub(crate) mod tab;
 pub(crate) mod trainer;
+pub(crate) mod uberbar;
 pub(crate) use split::{Scroll, ask as ask_scroll};
 mod state;
 pub(crate) mod status;
@@ -271,6 +272,8 @@ pub(crate) struct Chosen {
     pub(crate) lines: Option<Lines>,
     /// The injury doll's picture.
     pub(crate) doll: Option<doll::DollLook>,
+    /// An Uberbar widget's rows, the day's numbers and its doll's picture.
+    pub(crate) uberbar: Option<uberbar::UberbarShown>,
     /// A hand, spell hand or reserve widget's label, when the player wrote
     /// one.
     pub(crate) label: Option<labels::LabelLook>,

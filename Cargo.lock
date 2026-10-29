@@ -2780,6 +2780,8 @@ dependencies = [
  "base64",
  "chacha20poly1305",
  "getrandom 0.3.4",
+ "hydra-exp",
+ "hydra-ledger",
  "hydra-lookout",
  "hydra-mem",
  "hydra-model",

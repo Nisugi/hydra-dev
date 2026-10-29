@@ -90,6 +90,10 @@ pub(super) fn draw(
                 super::doll::doll(ui, injuries, chosen.doll.as_ref());
             }
         }
+        Widget::Uberbar => {
+            let shown = chosen.uberbar.clone().unwrap_or_default();
+            scrolled(ui, &mut |ui| super::uberbar::draw(ui, state, &shown));
+        }
         // Another character's minimap only shows.
         Widget::Minimap => {
             let look = chosen.minimap.unwrap_or_default();
@@ -514,7 +518,13 @@ fn scrolled(ui: &mut egui::Ui, id: Id, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 /// A vital as a bar fitted to what it is given, drawn as `look` says.
-fn vital(ui: &mut egui::Ui, label: &str, vital: Option<Vital>, token: T, look: Option<&bar::Look>) {
+pub(super) fn vital(
+    ui: &mut egui::Ui,
+    label: &str,
+    vital: Option<Vital>,
+    token: T,
+    look: Option<&bar::Look>,
+) {
     let amount = vital.map(|vital| Amount {
         percent: vital.percent,
         current: vital.current,

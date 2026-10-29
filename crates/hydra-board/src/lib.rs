@@ -41,6 +41,7 @@ pub mod stream_rules;
 pub mod targets;
 pub mod tracked;
 pub mod trainer;
+pub mod uberbar;
 pub mod upkeep;
 pub mod vellum_import;
 pub mod wizard_import;

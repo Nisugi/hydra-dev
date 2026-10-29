@@ -428,6 +428,16 @@ heading held in it, not over rooms alone. Open with it:
   with search, one alias as steps on lines, a try-out of words typed,
   save, move between mine and everyone's, take away; `.alias edit
   [trigger]` opens it. Built, not run live.
+- **The Uberbar widget** (`hydra_board::uberbar`, `hydra-gui`'s
+  `widget/uberbar.rs`): the doll with the day's labels beside it and the
+  bars under them, each row a switch on its page; the day's numbers read
+  from the ledger every ten seconds on a thread of their own
+  (`FactsKeeper`), the rest the model's. Built, not run live. The doll
+  wears the first Injuries widget's picture, not one of its own. Not on
+  the web page or in the terminal yet (the terminal says so in words): the page's panels are its own
+  (`layout.js`), so an Uberbar panel there is a step of its own, reading
+  the same look and facts. The panel is laid out as uberbar_eo's dialog, bar
+  texts included; the capped bar waits on `experience` for the total.
 - **Loot tracked**: `hydra-loot` holds item identity (an item row and
   the ids it has worn: `items`, `item_ids`), tested; the model reads loot
   (`state/loot.rs`): a search's creature, silver and items, a mug's

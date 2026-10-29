@@ -247,7 +247,11 @@ fn the_characters_widgets_say_what_it_is() {
         "Shadow essence 3/5",
         "No objectives",
     ] {
-        assert!(harness.query_by_label(label).is_some(), "{label}");
+        // Some twice: the Uberbar draws the bars and the resources too.
+        assert!(
+            harness.query_all_by_label(label).next().is_some(),
+            "{label}"
+        );
     }
 }
 
@@ -268,7 +272,11 @@ fn the_characters_widgets_say_what_is_not_known() {
         "Resources unknown",
         "Objectives unknown",
     ] {
-        assert!(harness.query_by_label(label).is_some(), "{label}");
+        // Some twice: the Uberbar draws the bars and the resources too.
+        assert!(
+            harness.query_all_by_label(label).next().is_some(),
+            "{label}"
+        );
     }
 }
 

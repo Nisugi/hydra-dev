@@ -178,6 +178,10 @@ pub(crate) struct Layout {
     /// Each Injuries widget's picture, by the widget's id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) dolls: BTreeMap<u32, crate::widget::doll::DollLook>,
+    /// Each Uberbar widget's rows, by the widget's id, when the player chose
+    /// on its page.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) uberbars: BTreeMap<u32, hydra_board::uberbar::UberbarLook>,
     /// Each Aim widget's look, by the widget's id, when the player chose
     /// on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -394,6 +398,7 @@ impl Layout {
             lists: BTreeMap::new(),
             lines: BTreeMap::new(),
             dolls: BTreeMap::new(),
+            uberbars: BTreeMap::new(),
             circles: None,
             indicator_style: None,
             every_indicator: crate::widget::EveryIndicator::default(),

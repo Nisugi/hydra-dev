@@ -189,6 +189,9 @@ pub(crate) struct Play {
     /// Where the character aimed when the game last said, kept beside its
     /// layout for the Aim widget until the game says again.
     remembered: crate::widget::aim::Remembered,
+    /// The day's numbers for an Uberbar widget, read from the ledger off the
+    /// window's thread and kept here.
+    uberbar_facts: crate::widget::uberbar::FactsKeeper,
     /// The character's hotbars.
     hotbars: crate::hotbars::Hotbars,
     /// The windows let go for a drag or resize under way.
@@ -338,6 +341,7 @@ impl Play {
             containers,
             remembered,
             hotbars,
+            uberbar_facts: crate::widget::uberbar::FactsKeeper::default(),
             engaged: Vec::new(),
             arranging: false,
             moving: holders::Moving::Not,
@@ -512,6 +516,18 @@ impl Play {
         }
         let mut asked = None;
         self.hotbars.fresh(Some(ui.ctx()));
+        // An Uberbar placed wants the day's numbers: read when due.
+        if let Some(layout) = &self.layout
+            && layout.wants_uberbar_facts()
+            && let Some(data) = self.layouts.as_deref().and_then(std::path::Path::parent)
+            && let Some(instance) = self.instance.as_deref()
+        {
+            self.uberbar_facts.fresh(
+                ui.ctx(),
+                data,
+                hydra_ledger::Who::new(instance, self.name.as_str()),
+            );
+        }
         self.completing.symbol = view.symbol;
         if self.completing.words != view.commands {
             self.completing.words = view.commands.to_vec();

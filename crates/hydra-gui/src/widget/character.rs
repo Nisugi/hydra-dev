@@ -13,7 +13,7 @@ use crate::theme::{self, T};
 /// A bar the game words, drawn as a vital is, with all a progress bar has:
 /// `label`, the game's `words` for its state, and how full,
 /// each said as `look` asks, filling what it is given as `look` fills.
-fn gauge(
+pub(super) fn gauge(
     ui: &mut egui::Ui,
     (label, words): (&str, Option<&str>),
     percent: Option<u32>,
@@ -113,7 +113,15 @@ pub(super) fn resources(ui: &mut egui::Ui, state: Option<&GameState>) {
     }
     for resource in found {
         match resource {
-            Resource::Gauge { label, amount, cap } => resource_bar(ui, &label, amount, cap),
+            // A line each, so every gauge gets drawn rather than the first
+            // taking all the room left.
+            Resource::Gauge { label, amount, cap } => {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), hydra_ui::widget::LINE),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| resource_bar(ui, &label, amount, cap),
+                );
+            }
             Resource::Line(line) => {
                 ui.label(line);
             }

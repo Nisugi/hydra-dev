@@ -8,6 +8,9 @@ publish.workspace = true
 [dependencies]
 # What this crate holds, counted in a build that measures (`hydra-mem`).
 hydra-mem = { path = "../hydra-mem" }
+# The Uberbar's day: experience and silver read from the ledger.
+hydra-ledger = { path = "../hydra-ledger" }
+hydra-exp = { path = "../hydra-exp" }
 # The games a login may name, and the instance each calls itself; the
 # skill trainer's website.
 hydra-net = { path = "../hydra-net" }

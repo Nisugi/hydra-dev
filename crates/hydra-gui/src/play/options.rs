@@ -614,6 +614,7 @@ impl Play {
                 )
             }
             (Widget::Injuries, None) => doll_rows(layout.dolls.get(&one.id), &pictures.dolls, now),
+            (Widget::Uberbar, None) => crate::widget::uberbar::rows(layout.uberbars.get(&one.id)),
             (Widget::Room, None) => room_rows(layout.rooms.get(&one.id)),
             (Widget::Aim, None) => crate::widget::aim::rows(layout.aims.get(&one.id)),
             (Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve, None) => {
@@ -936,6 +937,27 @@ fn strip_change(
 
 /// `key` set to `to` on the widget `widget` placed as `placed`, kept in
 /// `layout` by its kind.
+/// The doll's or the Uberbar's own rows, `key` set to `to`.
+fn character_panel_change(
+    layout: &mut crate::layout::Layout,
+    widget: &Widget,
+    placed: u32,
+    (key, to): (&str, Option<&str>),
+) -> Result<(), String> {
+    match widget {
+        Widget::Injuries => keep(&mut layout.dolls, placed, &DollLook::default(), |look| {
+            doll_set(look, key, to)
+        }),
+        Widget::Uberbar => keep(
+            &mut layout.uberbars,
+            placed,
+            &hydra_board::uberbar::UberbarLook::default(),
+            |look| crate::widget::uberbar::set(look, key, to),
+        ),
+        _ => Ok(()),
+    }
+}
+
 fn layout_change(
     layout: &mut crate::layout::Layout,
     widget: &Widget,
@@ -957,9 +979,9 @@ fn layout_change(
             &crate::widget::roster::RosterLook::default(),
             |look| crate::widget::roster::set(look, key, to),
         )?,
-        Widget::Injuries => keep(&mut layout.dolls, placed, &DollLook::default(), |look| {
-            doll_set(look, key, to)
-        })?,
+        Widget::Injuries | Widget::Uberbar => {
+            character_panel_change(layout, widget, placed, (key, to))?;
+        }
         Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve => keep(
             &mut layout.labels,
             placed,

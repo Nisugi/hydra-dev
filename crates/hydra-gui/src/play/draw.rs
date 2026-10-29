@@ -40,6 +40,11 @@ pub(super) struct Drawing<'a> {
     pub(super) every_effects: &'a crate::widget::effects::EveryEffects,
     /// Each Injuries widget's picture, by id (`Layout::dolls`).
     pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
+    /// Each Uberbar widget's rows, by id (`Layout::uberbars`).
+    pub(super) uberbars: &'a BTreeMap<u32, hydra_board::uberbar::UberbarLook>,
+    /// The day's numbers for the window's character, as last read from the
+    /// ledger; none until read.
+    pub(super) uberbar_facts: Option<hydra_board::uberbar::Facts>,
     /// Each Aim widget's look, by id (`Layout::aims`).
     pub(super) aims: &'a BTreeMap<u32, crate::widget::aim::AimLook>,
     /// The window's character's aim, as remembered from the last run.
@@ -141,6 +146,18 @@ impl Drawing<'_> {
             room: self.rooms.get(&placed).copied(),
             lines: self.lines.get(&placed).copied(),
             doll: self.dolls.get(&placed).cloned(),
+            // The Uberbar's doll wears the picture of the first Injuries
+            // widget placed, when one is; its numbers are the window's own
+            // character's day, so another's shows none.
+            uberbar: (*widget == crate::widget::Widget::Uberbar).then(|| {
+                crate::widget::uberbar::UberbarShown {
+                    look: self.uberbars.get(&placed).cloned().unwrap_or_default(),
+                    facts: (!self.follows.contains_key(&placed))
+                        .then_some(self.uberbar_facts)
+                        .flatten(),
+                    doll: self.dolls.values().next().cloned(),
+                }
+            }),
             // The window's own character's aim is remembered; another's
             // is only what its own window has heard.
             aim: (*widget == crate::widget::Widget::Aim).then(|| crate::widget::aim::AimShown {

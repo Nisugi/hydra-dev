@@ -35,6 +35,7 @@
 - [Login rewards and store Simucoins](rewards.md)
 - [Silver and bounty points](silver.md)
 - [Loot](loot.md)
+- [The Uberbar](uberbar.md)
 
 # Reference
 

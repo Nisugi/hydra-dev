@@ -352,6 +352,18 @@ impl Layout {
             .any(|placed| placed.widget == Widget::Input)
     }
 
+    /// Whether an Uberbar widget here shows any of the day's numbers, which
+    /// are read from the ledger once one does.
+    pub(crate) fn wants_uberbar_facts(&self) -> bool {
+        self.placed().into_iter().any(|placed| {
+            placed.widget == Widget::Uberbar
+                && self
+                    .uberbars
+                    .get(&placed.id)
+                    .is_none_or(hydra_board::uberbar::UberbarLook::wants_facts)
+        })
+    }
+
     /// Whether a Travel widget is here, showing or a tab behind another:
     /// the travel file is read once one is.
     pub(crate) fn travels(&self) -> bool {

@@ -232,6 +232,8 @@ impl Play {
             rooms: &layout.rooms,
             lines: &layout.lines,
             dolls: &layout.dolls,
+            uberbars: &layout.uberbars,
+            uberbar_facts: self.uberbar_facts.facts(),
             circles: layout.circles.as_ref(),
             indicator_style: layout.indicator_style.as_ref(),
             every_indicator: &layout.every_indicator,
