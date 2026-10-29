@@ -424,9 +424,10 @@ heading held in it, not over rooms alone. Open with it:
   are. `.wizard import global <folder>` makes the aliases everyone's and
   the keys every character's. An alias runs typed with Hydra's symbol too
   (`.s sword back`) when the word is not a command; the import names a
-  clash. Wanted next: an alias editor in the Editors window (list with
-  search, one alias as steps on lines, a try-out, save/delete, mine or
-  everyone's, `.alias edit <trigger>`).
+  clash. The Aliases page of the Editors window (`alias_editor.rs`): list
+  with search, one alias as steps on lines, a try-out of words typed,
+  save, move between mine and everyone's, take away; `.alias edit
+  [trigger]` opens it. Built, not run live.
 - **Loot tracked**: `hydra-loot` holds item identity (an item row and
   the ids it has worn: `items`, `item_ids`; the relog walk of two
   inventories; the pool link by short name and order), tested, wired to

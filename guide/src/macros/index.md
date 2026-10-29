@@ -13,6 +13,24 @@ every field explained on hover. This chapter goes through [the chain
 language](#the-chain-language), [macros](macros.md) and what they keep,
 and [keybinds and hotbars](hotbars.md), the faces.
 
+## Aliases
+
+An **alias** is the plainest of the words: a trigger typed in place of one
+or more commands, with no logic. `ls` for `look`; `s` for `get \1 from my
+\2`, `sell \1`, `stow all`, typed as `s sword back`. Its target is the
+chain language below, less the behaviour words: commands, waits, `rt` and
+`ct`, with `\?` for everything typed after the trigger and `\1`, `\2`...
+for its first, second... word. An alias runs typed with Hydra's symbol
+too, `.s sword back`, when the word is not one of Hydra's commands.
+
+Aliases are kept for everyone and for each character over that, in
+`aliases.json`. The **Aliases** page of the Editors window lists both,
+with a search; an alias opens as its steps on lines, with a **Try with**
+box that shows what a line would send without sending it, **Save**, a
+switch between the character's own and everyone's, and **Take away**.
+`.alias edit <trigger>` opens the page at a trigger, and `.alias` on the
+command line adds, removes and lists without the window.
+
 ## The chain language
 
 A chain is pieces with a comma between them. Each piece is one of:

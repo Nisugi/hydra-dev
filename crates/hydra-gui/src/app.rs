@@ -189,6 +189,8 @@ pub(crate) struct App {
     stream_editor: crate::stream_editor::Editor,
     /// The Editors window's Lookout page.
     lookout_editor: crate::lookout_editor::LookoutEditor,
+    /// The Editors window's Aliases page.
+    alias_editor: crate::alias_editor::AliasEditor,
     /// The hotbar editor (`.hotbars`).
     hotbar_editor: crate::hotbar_editor::Editor,
     /// The macro editor, on the Macros page.
@@ -284,6 +286,7 @@ impl App {
             highlighter: crate::highlight_editor::Editor::default(),
             stream_editor: crate::stream_editor::Editor::default(),
             lookout_editor: crate::lookout_editor::LookoutEditor::default(),
+            alias_editor: crate::alias_editor::AliasEditor::default(),
             explorer: crate::explorer::Explorer::default(),
             reports: crate::reports::Reports::default(),
             surveyor: crate::surveyor::Surveyor::default(),

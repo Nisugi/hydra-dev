@@ -9,6 +9,7 @@
 //! roster's characters and new logins. What a window shows is `hydra-ui`'s,
 //! projected without a toolkit; this draws it.
 
+mod alias_editor;
 mod app;
 pub mod badge;
 pub mod bar;

@@ -72,6 +72,28 @@ impl App {
             self.keys_command(seat, rest)
         } else if word.eq_ignore_ascii_case("wizard") {
             self.wizard_command(seat, rest)
+        } else if word.eq_ignore_ascii_case("alias")
+            && let Some(trigger) = rest.strip_prefix("edit")
+            && (trigger.is_empty() || trigger.starts_with(char::is_whitespace))
+        {
+            // `.alias edit [trigger]`: the Aliases page, for this character,
+            // at the trigger. The rest of `.alias` is Hydra's command line's.
+            let trigger = trigger.trim();
+            if !trigger.is_empty() {
+                self.alias_editor.want(trigger);
+            }
+            self.editors.open_at(
+                Some(format!("{}:{}", seat.game, seat.name)),
+                crate::editors_menu::Editor::Aliases,
+            );
+            vec![format!(
+                "Aliases: the editor is open{}.",
+                if trigger.is_empty() {
+                    String::new()
+                } else {
+                    format!(" at {trigger}")
+                }
+            )]
         } else if word.eq_ignore_ascii_case("doll") {
             self.doll_command(seat, rest)
         } else if word.eq_ignore_ascii_case("controller") {

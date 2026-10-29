@@ -20,6 +20,17 @@ const EDITORS: &str = "editors";
 type Shown = Option<super::hotbars::Edited>;
 
 impl App {
+    /// Whose aliases the Aliases page works for: the character the picker
+    /// names, by its key in the aliases file.
+    fn alias_for(&self) -> Option<crate::alias_editor::For> {
+        let (game, name) = self.editors.character()?.split_once(':')?;
+        let instance = hydra_net::instance(game)?;
+        Some(crate::alias_editor::For {
+            key: hydra_session::alias::character(instance, name),
+            name: name.to_owned(),
+        })
+    }
+
     /// The Editors window, while it is open; the editor showing drawn in it.
     pub(super) fn editors_window(&mut self, context: &egui::Context, glance: &Glance) {
         self.editors.take_asked(context);
@@ -90,6 +101,7 @@ impl App {
                 sticks: self.pad.stick_values(),
             },
         };
+        let alias_for = self.alias_for();
         let menu = &mut self.editors;
         let mut editors = Editors {
             triggers: &mut self.highlighter,
@@ -101,6 +113,7 @@ impl App {
             ),
             themes: (&mut self.themer, &self.themes),
             lookout: (&mut self.lookout_editor, &self.data),
+            aliases: (&mut self.alias_editor, &self.data, alias_for.as_ref()),
             hotbars: &mut self.hotbar_editor,
             macros: &mut self.macro_editor,
             cards: (&mut self.cards, &glance.seats),
@@ -371,6 +384,12 @@ struct Editors<'a, 'w> {
         &'a mut crate::lookout_editor::LookoutEditor,
         &'a std::path::Path,
     ),
+    /// The Aliases page, the data folder, and whose character it works for.
+    aliases: (
+        &'a mut crate::alias_editor::AliasEditor,
+        &'a std::path::Path,
+        Option<&'a crate::alias_editor::For>,
+    ),
     /// The triggers, once read, while their page shows.
     trigger_file: Option<&'a hydra_ui::highlight::HighlightFile>,
     /// What the hotbar editor draws over, while its page or the Icons page
@@ -419,6 +438,10 @@ impl Editors<'_, '_> {
             Editor::Lookout => {
                 let (editor, data) = (&mut *self.lookout.0, self.lookout.1);
                 editor.show(ui, data);
+            }
+            Editor::Aliases => {
+                let (editor, data, whose) = (&mut *self.aliases.0, self.aliases.1, self.aliases.2);
+                editor.show(ui, data, whose);
             }
             // The editors above scroll themselves; these are scrolled here,
             // as a settings page is.

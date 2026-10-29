@@ -1,6 +1,7 @@
 //! The Editors window: every editor Hydra has, each a page of one window of
-//! its own -- Keybinds, Macros, Hotbars, Themes, Triggers, Streams,
-//! Lookout, Controller, Packs, Icons and Cards -- picked down its side.
+//! its own -- Keybinds, Macros, Aliases, Hotbars, Themes, Triggers,
+//! Streams, Lookout, Controller, Packs, Icons and Cards -- picked down its
+//! side.
 //!
 //! Settings chooses how things behave; an editor makes things: keys, bars,
 //! macros, themes, triggers, stream rules, cards. Keybinds, Macros, Hotbars and the
@@ -46,13 +47,16 @@ pub(crate) enum Editor {
     Icons,
     /// What every character's card on the hub shows.
     Cards,
+    /// Words typed in place of commands.
+    Aliases,
 }
 
 impl Editor {
     /// Every editor, in the side list's order.
-    pub(crate) const ALL: [Editor; 11] = [
+    pub(crate) const ALL: [Editor; 12] = [
         Editor::Keybinds,
         Editor::Macros,
+        Editor::Aliases,
         Editor::Hotbars,
         Editor::Themes,
         Editor::Triggers,
@@ -69,6 +73,7 @@ impl Editor {
         match self {
             Editor::Keybinds => "Keybinds",
             Editor::Macros => "Macros",
+            Editor::Aliases => "Aliases",
             Editor::Hotbars => "Hotbars",
             Editor::Themes => "Themes",
             Editor::Triggers => "Triggers",
@@ -86,6 +91,9 @@ impl Editor {
         match self {
             Editor::Keybinds => "The keys, and what each one does",
             Editor::Macros => "Chains of commands with the logic, each a key, a word and a button",
+            Editor::Aliases => {
+                "Words typed in place of commands, with waits and the words typed after"
+            }
             Editor::Hotbars => "Your own bars of buttons, restyled by the character's state",
             Editor::Themes => "Make a theme: its colours and its shape",
             Editor::Triggers => {
@@ -108,7 +116,11 @@ impl Editor {
     pub(crate) const fn for_a_character(self) -> bool {
         matches!(
             self,
-            Editor::Keybinds | Editor::Macros | Editor::Hotbars | Editor::Controller
+            Editor::Keybinds
+                | Editor::Macros
+                | Editor::Aliases
+                | Editor::Hotbars
+                | Editor::Controller
         )
     }
 }

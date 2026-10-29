@@ -23,6 +23,7 @@ const HELP: &[&str] = &[
     "alias add <trigger> = <target>            an alias of this character's; add --global for everyone's",
     "alias remove <trigger>                    take one away; remove --global for everyone's",
     "alias list                                everyone's and this character's",
+    "alias edit [trigger]                      the Aliases editor, in a window, at the trigger",
     "A line typed that starts with a trigger is sent as its target instead:",
     "  a comma or \\r between two commands, s1.5 a wait of a second and a half, rt and ct the clock's, and \\? what was typed",
     "  after the trigger, \\1 \\2... its first, second... word. With no \\?, a one-command target has it put after it.",
