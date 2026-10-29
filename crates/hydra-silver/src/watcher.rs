@@ -7,15 +7,23 @@
 //! asked.
 //!
 //! Coin piles are followed across the household ([`Piles`]): a search or
-//! mug of this character's that states silver is waited on, and the coins
-//! the room then shows that it did not show before are that pile, born as
-//! this character's. A pile this character picks up, by hand or by the
-//! fossil charm, is then this character's own (nothing more to record: the
-//! search already did), another household character's (recorded as picked
-//! up, with the finder named, not as new silver), or unknown (the charm's
-//! line states what it held; a hand pickup states nothing).
+//! mug of this character's that states silver drops a pile, and the pile
+//! is the coins the room shows that it did not show before. The game sends
+//! the room's objects at the head of the blob, before the search's own
+//! lines and the prompt that ends it, so the pile is shown before the line
+//! that states it: a pile shown since the last prompt and claimed by
+//! nobody is the drop's, else the next pile the room shows is. The prompt
+//! forgets the piles nobody claimed. A drop no pile answers within those seconds landed on a pile
+//! already there, which the game keeps as one: it grows that pile, when
+//! the room holds exactly one, and stays the first finder's. A pile this
+//! character picks up, by hand or by the fossil charm, is then this
+//! character's own (nothing more to record: the search already did),
+//! another household character's (recorded as picked up, with the finder
+//! named, not as new silver), or unknown (the charm's line states what it
+//! held; a hand pickup states nothing).
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use hydra_ledger::{Stamp, Transaction, TransactionKind, Who};
 use hydra_net::eastern;
@@ -27,6 +35,10 @@ use crate::piles::Piles;
 
 /// The noun of a pile of coins on the ground.
 const COINS: &str = "coins";
+
+/// How long a drop no pile has answered is kept before it is taken as
+/// merged into a pile already there.
+const SETTLE: Duration = Duration::from_secs(10);
 
 /// A transaction heard, before it has a time.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,11 +88,14 @@ pub struct Watcher<'a> {
     /// The amount the last `withdraw` typed asked for, until a note is
     /// written for it.
     asked: Option<i64>,
-    /// Silver a search or mug of this character's just stated, until the
-    /// room shows the pile it dropped.
-    dropped: Option<i64>,
+    /// Silver a search or mug of this character's just stated, and when,
+    /// until a pile answers it.
+    dropped: Option<(i64, Instant)>,
     /// The coin piles the room showed last, by id.
     coins_in_room: HashSet<String>,
+    /// Piles the room showed since the last prompt that no drop has
+    /// claimed, newest last.
+    unclaimed: Vec<String>,
 }
 
 impl<'a> Watcher<'a> {
@@ -95,6 +110,7 @@ impl<'a> Watcher<'a> {
             asked: None,
             dropped: None,
             coins_in_room: HashSet::new(),
+            unclaimed: Vec::new(),
         }
     }
 
@@ -135,10 +151,19 @@ impl<'a> Watcher<'a> {
                 .into_iter()
                 .collect();
         }
+        if parse::is_own_gather(line) {
+            // The search's own pile, taken as the search ends: stated
+            // already, and no pile is left to answer the drop.
+            self.dropped = None;
+            if let Some(id) = coins.first() {
+                self.piles.taken(id);
+            }
+            return Vec::new();
+        }
         let mut heard: Vec<Heard> = Vec::new();
         for stated in parse::line(line) {
             if stated.kind == TransactionKind::Found && stated.drops_pile {
-                self.dropped = Some(stated.amount);
+                self.drop_stated(stated.amount);
             }
             if stated.party.as_deref() == Some(parse::CHARM)
                 && let Some(id) = coins.first()
@@ -171,10 +196,49 @@ impl<'a> Watcher<'a> {
         heard
     }
 
+    /// A search or mug of this character's stated `amount` dropped: born
+    /// as the newest pile the room showed lately that nobody has claimed,
+    /// or kept until the room shows one.
+    fn drop_stated(&mut self, amount: i64) {
+        self.settle();
+        let claimed = self.unclaimed.iter().rposition(|id| !self.piles.knows(id));
+        match claimed {
+            Some(at) => {
+                let id = self.unclaimed.remove(at);
+                self.piles.born(&id, &self.who, amount);
+                self.dropped = None;
+            }
+            None => self.dropped = Some((amount, Instant::now())),
+        }
+    }
+
+    /// The prompt: the blob is over, and a pile shown in it that no drop
+    /// claimed was there before any search of this character's.
+    pub fn prompt(&mut self) {
+        self.unclaimed.clear();
+    }
+
+    /// A drop too old for any pile to answer landed on a pile already
+    /// there: it grows that pile when the room holds exactly one.
+    fn settle(&mut self) {
+        let now = Instant::now();
+        if let Some((amount, stated)) = self.dropped
+            && now.duration_since(stated) >= SETTLE
+        {
+            self.dropped = None;
+            if self.coins_in_room.len() == 1
+                && let Some(id) = self.coins_in_room.iter().next()
+            {
+                self.piles.grew(id, amount);
+            }
+        }
+    }
+
     /// The room's objects as the game now shows them. A pile of coins shown
-    /// for the first time right after a search or mug of this character's
-    /// is the pile it dropped.
+    /// for the first time answers a drop of this character's waiting for
+    /// one, or waits for the drop whose line is still to come.
     pub fn room_objects(&mut self, body: &Runs) {
+        self.settle();
         let now: HashSet<String> = body
             .objects()
             .filter_map(|link| match &link.kind {
@@ -182,13 +246,16 @@ impl<'a> Watcher<'a> {
                 _ => None,
             })
             .collect();
-        if let Some(amount) = self.dropped {
-            let mut fresh = now.difference(&self.coins_in_room);
-            if let Some(id) = fresh.next() {
+        let mut fresh: Vec<&String> = now.difference(&self.coins_in_room).collect();
+        fresh.sort();
+        for id in fresh {
+            if let Some((amount, _)) = self.dropped.take() {
                 self.piles.born(id, &self.who, amount);
-                self.dropped = None;
+            } else {
+                self.unclaimed.push(id.clone());
             }
         }
+        self.unclaimed.retain(|id| now.contains(id));
         self.coins_in_room = now;
     }
 
@@ -307,6 +374,8 @@ mod tests {
         let mut hers = Watcher::new(zoleta.clone(), &piles);
         let mut his = Watcher::new(nisugi, &piles);
         hers.room_objects(&room_with(&["1"]));
+        // The pile already there was shown in an earlier blob.
+        hers.prompt();
         let found = hers.hear_line("He had 686 silvers on him.", &[]);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, TransactionKind::Found);
@@ -317,6 +386,67 @@ mod tests {
         assert_eq!(picked[0].amount, 686);
         assert_eq!(picked[0].found_by.as_deref(), Some("Zoleta"));
         assert_eq!(picked[0].party.as_deref(), Some("charm"));
+    }
+
+    #[test]
+    fn a_pile_the_room_showed_before_the_line_is_the_drop_s() {
+        let piles = Piles::default();
+        let zoleta = Who::new("prime", "Zoleta");
+        let mut hers = Watcher::new(zoleta, &piles);
+        let mut his = Watcher::new(Who::new("prime", "Nisugi"), &piles);
+        hers.room_objects(&room_with(&[]));
+        // The room's objects come first, the search's line after.
+        hers.room_objects(&room_with(&["924"]));
+        assert_eq!(hers.hear_line("She had 718 silvers on her.", &[]).len(), 1);
+        let picked = his.hear_line(CHARM_LINE, &["924".to_owned()]);
+        assert_eq!(picked.len(), 1);
+        assert_eq!(picked[0].kind, TransactionKind::Picked);
+        assert_eq!(picked[0].found_by.as_deref(), Some("Zoleta"));
+        // Nothing of the drop lingers: the next pile shown is nobody's.
+        hers.prompt();
+        hers.room_objects(&room_with(&["925"]));
+        let stranger = his.hear_line(CHARM_LINE, &["925".to_owned()]);
+        assert_eq!(stranger[0].kind, TransactionKind::Found);
+        assert_eq!(stranger[0].found_by, None);
+    }
+
+    #[test]
+    fn a_mug_onto_a_pile_already_there_grows_it_for_its_first_finder() {
+        let piles = Piles::default();
+        let mut hers = Watcher::new(Who::new("prime", "Zoleta"), &piles);
+        let mut theirs = Watcher::new(Who::new("prime", "Monstr"), &piles);
+        let mut his = Watcher::new(Who::new("prime", "Nisugi"), &piles);
+        hers.room_objects(&room_with(&[]));
+        theirs.room_objects(&room_with(&[]));
+        hers.hear_line("It had 499 silvers on it.", &[]);
+        hers.room_objects(&room_with(&["445"]));
+        theirs.room_objects(&room_with(&["445"]));
+        // Monstr's mug lands on the same pile: the room shows no new one.
+        theirs.hear_line("You rifle her pockets and discover 396 silvers!", &[]);
+        let long_ago = Instant::now()
+            .checked_sub(SETTLE)
+            .unwrap_or_else(Instant::now);
+        theirs.dropped = theirs.dropped.map(|(amount, _)| (amount, long_ago));
+        theirs.room_objects(&room_with(&["445"]));
+        let picked = his.hear_line("You pick up some silver coins.", &["445".to_owned()]);
+        assert_eq!(picked.len(), 1);
+        assert_eq!(picked[0].amount, 895);
+        assert_eq!(picked[0].found_by.as_deref(), Some("Zoleta"));
+    }
+
+    #[test]
+    fn the_searcher_s_own_gather_is_the_pile_taken_and_no_more() {
+        let piles = Piles::default();
+        let mut own = Watcher::new(Who::new("prime", "Nisugi"), &piles);
+        own.room_objects(&room_with(&[]));
+        assert_eq!(own.hear_line("She had 123 silvers on her.", &[]).len(), 1);
+        assert!(
+            own.hear_line("You gather the remaining 123 coins.", &["533".to_owned()])
+                .is_empty()
+        );
+        // The drop is spent: a pile shown later is nobody's.
+        own.room_objects(&room_with(&["600"]));
+        assert!(!piles.knows("600"));
     }
 
     #[test]

@@ -36,4 +36,8 @@ pile by that id: when another of your characters picks it up, by hand or
 by the fossil charm, that is recorded as *picked*, with the finder named,
 and not as new silver, so a household's total counts it once. A pile
 nobody of yours dropped counts for what the charm says it held, and for
-nothing when picked up by hand, since that line states no amount.
+nothing when picked up by hand, since that line states no amount. Two
+finds that land on one pile, a search and a mug in the same breath, stay
+one pile, and the pile is the first finder's; each find is still credited
+to whoever made it. The coins your own search gathers as it ends are the
+same silver the search stated, counted once.

@@ -161,7 +161,7 @@ pub fn line(line: &str) -> Vec<Stated> {
     {
         found.push(with(Found, n, CHARM));
     } else if let Some(n) = number_after(line, "You gather the remaining ")
-        && line.contains(" coins")
+        && line.contains(" coins from inside ")
     {
         found.push(with(Found, n, "box"));
     } else if let Some((party, _)) = line.split_once(" takes your ")
@@ -202,6 +202,17 @@ pub fn line(line: &str) -> Vec<Stated> {
 #[must_use]
 pub fn is_hand_pickup(line: &str) -> bool {
     line.trim() == "You pick up some silver coins."
+}
+
+/// Whether `line` is the searcher's own pile gathered as the search ends
+/// (`You gather the remaining 412 coins.`): the search stated the silver
+/// already, so the line is the pile taken and no more.
+#[must_use]
+pub fn is_own_gather(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("You gather the remaining ")
+        && line.ends_with(" coins.")
+        && !line.contains(" from inside ")
 }
 
 /// Whether `line` is a note withdrawal: the teller writing a note for the
@@ -371,9 +382,11 @@ mod tests {
             vec![with(Found, 1204, CHARM)]
         );
         assert_eq!(
-            line("You gather the remaining 412 coins."),
+            line("You gather the remaining 412 coins from inside your maoral strongbox."),
             vec![with(Found, 412, "box")]
         );
+        // The searcher's own pile gathered: the search already stated it.
+        assert!(line("You gather the remaining 412 coins.").is_empty());
     }
 
     #[test]

@@ -33,6 +33,10 @@ async fn run(handle: &SessionHandle, writer: &Writer, who: &Who) {
                         watcher.room_objects(body);
                         Vec::new()
                     }
+                    Frame::Prompt { .. } => {
+                        watcher.prompt();
+                        Vec::new()
+                    }
                     _ => Vec::new(),
                 };
                 for heard in heard {

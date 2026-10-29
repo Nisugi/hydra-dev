@@ -59,6 +59,32 @@ impl Piles {
         );
     }
 
+    /// Whether the pile `id` has a birth here.
+    #[must_use]
+    pub fn knows(&self, id: &str) -> bool {
+        self.known
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(id)
+    }
+
+    /// The pile `id` grew by `amount`: a second search or mug dropped its
+    /// silver onto a pile already there, which the game keeps as one. The
+    /// pile stays its first finder's. Whether the pile was known.
+    pub fn grew(&self, id: &str, amount: i64) -> bool {
+        let mut known = self
+            .known
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match known.get_mut(id) {
+            Some((birth, _)) => {
+                birth.amount += amount;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The pile `id` picked up: its birth, and it is forgotten. `None` for
     /// a pile nobody here dropped.
     pub fn taken(&self, id: &str) -> Option<Birth> {
@@ -94,5 +120,22 @@ mod tests {
         );
         assert_eq!(piles.taken("892676299"), None);
         assert_eq!(piles.taken("1"), None);
+    }
+
+    #[test]
+    fn a_pile_grows_and_keeps_its_first_finder() {
+        let piles = Piles::default();
+        let zoleta = Who::new("prime", "Zoleta");
+        piles.born("1", &zoleta, 499);
+        assert!(piles.knows("1"));
+        assert!(piles.grew("1", 396));
+        assert!(!piles.grew("2", 5));
+        assert_eq!(
+            piles.taken("1"),
+            Some(Birth {
+                who: zoleta,
+                amount: 895
+            })
+        );
     }
 }

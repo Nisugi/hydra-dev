@@ -406,7 +406,16 @@ heading held in it, not over rooms alone. Open with it:
   of the household picks it up, by hand or charm, records it as `picked`
   with the finder in `found_by`, not as new silver; a pile nobody here
   dropped counts for the charm's stated amount and for nothing by hand.
-  Not yet run live. Left for later: silver handed to you by a player
+  Run live 2026-10-28 on a group hunt: the game sends the room's objects
+  at the head of the blob, before the search's line, so a pile shown
+  since the last prompt is the drop's and the prompt forgets any pile
+  nobody claimed (it was waited for after the line alone, and the
+  unanswered drop hung on the next unrelated pile); a
+  drop no pile answers within ten seconds grows the one pile in the room
+  (the game keeps a search and a mug landing together as one pile), the
+  first finder's; the searcher's own `You gather the remaining N coins.`
+  is the pile taken, not box coins (it was counted twice). The fix is
+  built, not yet run live. Left for later: silver handed to you by a player
   (`X hands you N silvers`); `hydra import` reading transactions out of a
   recording (a note withdrawal's amount is the `withdraw` typed, which a
   recording holds among its sent bytes); silver picked up or sold, which
