@@ -54,6 +54,12 @@ effect up and without it, the ten widest gaps among effects up and down
 for a hundred swings each; **fires alongside** lists the flares that fire
 with it.
 
+The Effects report lists what was up over the hunts, each effect under its
+name: the dialog writes a value or the time left into the text ("Empowered
+(+29)", "Hypothermia (4) 9 mins"), and those are one row, with a link to the
+effect's values, each as it was written, how many times it went up and for
+how long.
+
 ## Gemstones
 
 A hunt is recorded with the gemstones equipped as it opened, since a set

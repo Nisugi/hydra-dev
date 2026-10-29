@@ -4,7 +4,7 @@
 //! not a failure, and a requested aim location is an assumption, never
 //! history.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use hydra_ledger::Who;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -2451,40 +2451,68 @@ pub fn effects(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String
         [],
         |r| r.get(0),
     )?;
+    // Each recorded text, by hunt: grouped under the effect's name with its
+    // value and time left stripped, since the dialog writes those into it.
     let mut stmt = conn.prepare(&format!(
-        "SELECT n.kind, n.name, n.number, COUNT(DISTINCT e.hunt_id),
-            SUM(COALESCE(e.ended_at, (SELECT COALESCE(h.ended_at, (SELECT MAX(a.occurred_at) FROM attacks a WHERE a.hunt_id = h.id), h.started_at) FROM hunts h WHERE h.id = e.hunt_id)) - e.began_at)
-         FROM hunt_effects e JOIN names n ON n.id = e.name_id
-         WHERE e.hunt_id {set}
-         GROUP BY n.id ORDER BY n.kind, 5 DESC, n.name"
+        "SELECT n.kind, n.name, n.number, e.hunt_id, SUM({UP_FOR}) FROM hunt_effects e JOIN names n ON n.id = e.name_id
+         WHERE e.hunt_id {set} GROUP BY n.id, e.hunt_id"
     ))?;
-    let rows: Vec<Vec<String>> = stmt
-        .query_map([], |r| {
-            let kind: String = r.get(0)?;
-            let name: String = r.get(1)?;
-            let number: Option<i64> = r.get(2)?;
-            let in_hunts: i64 = r.get(3)?;
-            let up: i64 = r.get(4)?;
-            Ok(vec![
-                kind,
-                match number {
-                    Some(n) => format!("{name} ({n})"),
-                    None => name,
-                },
-                in_hunts.to_string(),
-                duration(Some(up)),
-                if total > 0 {
-                    pct(up, total)
-                } else {
-                    String::new()
-                },
-            ])
-        })?
-        .collect::<Result<_, _>>()?;
-    if rows.is_empty() {
+    let mut groups: BTreeMap<(String, String), EffectGroup> = BTreeMap::new();
+    for row in stmt.query_map([], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+    })? {
+        let (kind, name, number, hunt, up): (String, String, Option<i64>, i64, i64) = row?;
+        let g = groups
+            .entry((kind, effect_key(&name).to_owned()))
+            .or_default();
+        g.hunts.insert(hunt);
+        g.up += up;
+        g.texts.insert(name);
+        g.number = g.number.or(number);
+    }
+    if groups.is_empty() {
         lines.push("Nothing was seen up over these hunts.".to_owned());
         return Ok(lines);
     }
+    let mut ordered: Vec<(&(String, String), &EffectGroup)> = groups.iter().collect();
+    ordered.sort_by(|a, b| {
+        a.0.0
+            .cmp(&b.0.0)
+            .then_with(|| b.1.up.cmp(&a.1.up))
+            .then_with(|| a.0.1.cmp(&b.0.1))
+    });
+    let rows: Vec<Vec<String>> = ordered
+        .iter()
+        .map(|((kind, name), g)| {
+            // One text keeps its number (a spell's); several show a link
+            // to each as it was written.
+            let shown = if g.texts.len() > 1 {
+                format!(
+                    "{name} {}",
+                    link(
+                        format!("[{} values]", g.texts.len()),
+                        format!("cstats effect {name} {}", hunts.words)
+                    )
+                )
+            } else {
+                match g.number {
+                    Some(n) => format!("{name} ({n})"),
+                    None => name.clone(),
+                }
+            };
+            vec![
+                kind.clone(),
+                shown,
+                g.hunts.len().to_string(),
+                duration(Some(g.up)),
+                if total > 0 {
+                    pct(g.up, total)
+                } else {
+                    String::new()
+                },
+            ]
+        })
+        .collect();
     lines.push(format!(
         "Over {} of hunting, {} hunts:",
         duration(Some(total)),
@@ -2492,6 +2520,149 @@ pub fn effects(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String
     ));
     lines.extend(grid(&["Kind", "Effect", "Hunts", "Up for", "Share"], &rows));
     Ok(lines)
+}
+
+/// SQL: how long one `hunt_effects` row `e` was up, to the hunt's end when
+/// it never ended.
+const UP_FOR: &str = "COALESCE(e.ended_at, (SELECT COALESCE(h.ended_at, (SELECT MAX(a.occurred_at) FROM attacks a WHERE a.hunt_id = h.id), h.started_at) FROM hunts h WHERE h.id = e.hunt_id)) - e.began_at";
+
+/// An effect's rows gathered under one name: the hunts it was seen in, the
+/// seconds it was up, and every text the dialog wrote it as.
+#[derive(Default)]
+struct EffectGroup {
+    hunts: HashSet<i64>,
+    up: i64,
+    texts: BTreeSet<String>,
+    number: Option<i64>,
+}
+
+/// The effect's name as the dialog writes it, without the value or the
+/// time left it writes beside it: `Empowered (+29)` and `Hypothermia (4) 9
+/// mins` are `Empowered` and `Hypothermia`.
+#[must_use]
+pub fn effect_key(text: &str) -> &str {
+    let mut key = text.split(" (").next().unwrap_or(text).trim_end();
+    // A trailing `9 mins`, `30 secs`, `2 hours`.
+    if let Some((head, unit)) = key.rsplit_once(' ')
+        && matches!(
+            unit,
+            "min" | "mins" | "sec" | "secs" | "hour" | "hours" | "minute" | "minutes"
+        )
+        && let Some((head, number)) = head.rsplit_once(' ')
+        && number.parse::<u32>().is_ok()
+    {
+        key = head.trim_end();
+    }
+    key
+}
+
+/// One effect's recorded values over the hunts: each text the dialog wrote
+/// it as (`Empowered (+29)`), how many times it went up, its share of the
+/// times, and how long it was up in all.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn effect(
+    conn: &Connection,
+    who: &Who,
+    name: &str,
+    scope: &Scope,
+) -> Result<Vec<String>, Error> {
+    let Some(hunts) = resolve(conn, who, scope)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let set = hunts.sql_in();
+    let wanted = effect_key(name.trim()).to_ascii_lowercase();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT n.kind, n.name, COUNT(*), COUNT(DISTINCT e.hunt_id), SUM({UP_FOR})
+         FROM hunt_effects e JOIN names n ON n.id = e.name_id
+         WHERE e.hunt_id {set} GROUP BY n.id"
+    ))?;
+    let mut rows: Vec<(String, String, i64, i64, i64)> = stmt
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<Result<Vec<(String, String, i64, i64, i64)>, _>>()?
+        .into_iter()
+        .filter(|(_, text, _, _, _)| effect_key(text).eq_ignore_ascii_case(&wanted))
+        .collect();
+    if rows.is_empty() {
+        return Ok(vec![format!(
+            "No effect named '{name}' over {}.",
+            hunts.label
+        )]);
+    }
+    rows.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.1.cmp(&b.1)));
+    let times: i64 = rows.iter().map(|r| r.2).sum();
+    let shown = effect_key(&rows[0].1).to_owned();
+    let mut lines = vec![format!(
+        "=== {} - {} ===",
+        shown.to_uppercase(),
+        hunts.label
+    )];
+    lines.push(format!(
+        "Up {times} times over {} hunts, as the dialog wrote it:",
+        hunts.ids.len()
+    ));
+    let grid_rows: Vec<Vec<String>> = rows
+        .iter()
+        .map(|(kind, text, times_up, in_hunts, up)| {
+            vec![
+                kind.clone(),
+                text.clone(),
+                times_up.to_string(),
+                pct(*times_up, times),
+                in_hunts.to_string(),
+                duration(Some(*up)),
+            ]
+        })
+        .collect();
+    lines.extend(grid(
+        &["Kind", "As written", "Times", "Share", "Hunts", "Up for"],
+        &grid_rows,
+    ));
+    lines.push(link("[effects]", format!("cstats effects {}", hunts.words)));
+    Ok(lines)
+}
+
+/// Every recorded effect text over `set`, grouped under the effect's name
+/// with its value and time left stripped: the labels, and each name row's
+/// group. The kind is said when a buff and a cooldown share a name.
+fn effect_labels(
+    conn: &Connection,
+    set: &str,
+) -> Result<(Vec<String>, BTreeMap<i64, usize>), Error> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT DISTINCT n.id, n.kind, n.name FROM hunt_effects e JOIN names n ON n.id = e.name_id
+         WHERE e.hunt_id {set}"
+    ))?;
+    let texts: Vec<(i64, String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut kinds_of: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (_, kind, text) in &texts {
+        kinds_of
+            .entry(effect_key(text).to_owned())
+            .or_default()
+            .insert(kind.clone());
+    }
+    let mut labels: Vec<String> = Vec::new();
+    let mut group_of: BTreeMap<i64, usize> = BTreeMap::new();
+    for (id, kind, text) in &texts {
+        let key = effect_key(text);
+        let label = if kinds_of.get(key).is_some_and(|k| k.len() > 1) {
+            format!("{key} ({kind})")
+        } else {
+            key.to_owned()
+        };
+        let index = labels.iter().position(|l| *l == label).unwrap_or_else(|| {
+            labels.push(label);
+            labels.len() - 1
+        });
+        group_of.insert(*id, index);
+    }
+    Ok((labels, group_of))
 }
 
 /// A flare's rate with and without each effect that was up for some of
@@ -2523,19 +2694,13 @@ fn while_up_lines(
             .or_default()
             .push((name, began, ended));
     }
-    let mut stmt = conn.prepare(&format!(
-        "SELECT DISTINCT n.id, n.name FROM hunt_effects e JOIN names n ON n.id = e.name_id
-         WHERE e.hunt_id {set}"
-    ))?;
-    let names: BTreeMap<i64, String> = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
+    let (labels, group_of) = effect_labels(conn, &set)?;
     // (swings up, fired up) per effect, each swing counted once however
     // many of the effect's intervals cover it.
-    let mut up: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
+    let mut up: BTreeMap<usize, (i64, i64)> = BTreeMap::new();
     let total = i64::try_from(swings.len()).unwrap_or(0);
     let fired_all = i64::try_from(swings.iter().filter(|s| s.fired).count()).unwrap_or(0);
-    let mut covering: HashSet<i64> = HashSet::new();
+    let mut covering: HashSet<usize> = HashSet::new();
     for s in &swings {
         let Some(list) = intervals.get(&s.hunt) else {
             continue;
@@ -2545,19 +2710,23 @@ fn while_up_lines(
             if *began > s.at {
                 break;
             }
-            if ended.is_none_or(|e| s.at < e) {
-                covering.insert(*name);
+            if ended.is_none_or(|e| s.at < e)
+                && let Some(group) = group_of.get(name)
+            {
+                covering.insert(*group);
             }
         }
-        for name in &covering {
-            let e = up.entry(*name).or_insert((0, 0));
+        for group in &covering {
+            let e = up.entry(*group).or_insert((0, 0));
             e.0 += 1;
             e.1 += i64::from(s.fired);
         }
     }
     let mut by_name: Vec<(&String, i64, i64)> = up
         .iter()
-        .filter_map(|(id, (swings_up, fired_up))| names.get(id).map(|n| (n, *swings_up, *fired_up)))
+        .filter_map(|(group, (swings_up, fired_up))| {
+            labels.get(*group).map(|n| (n, *swings_up, *fired_up))
+        })
         .collect();
     by_name.sort_by(|a, b| a.0.cmp(b.0));
     // An effect up for too few swings, or down for too few, says nothing;
@@ -2609,4 +2778,21 @@ fn while_up_lines(
         &rows,
     ));
     Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::effect_key;
+
+    #[test]
+    fn an_effect_s_key_is_its_name_without_the_value_or_the_time_left() {
+        assert_eq!(effect_key("Empowered (+29)"), "Empowered");
+        assert_eq!(effect_key("Hypothermia (4) 9 mins"), "Hypothermia");
+        assert_eq!(
+            effect_key("Resist Nature - Cold (50%"),
+            "Resist Nature - Cold"
+        );
+        assert_eq!(effect_key("Wall of Thorns"), "Wall of Thorns");
+        assert_eq!(effect_key("Sigil of Focus 2 mins"), "Sigil of Focus");
+    }
 }
