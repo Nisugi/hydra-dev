@@ -19,7 +19,7 @@ pub const HELP: &[&str] = &[
     "cstats creatures [SCOPE] [recent [<n>]] [page <p>] [per <n>]  every creature by damage, a page at a time; recent, the newest first",
     "cstats creature <id>|<noun> [<n>]  a creature's sequences; creature full <id>, its whole tree",
     "cstats tree <id>            a spawn tree by its root attack",
-    "cstats flare [<name>]       a flare's proc rate, spread against the eligible, statuses and damage; a barrier's, what it stopped; flare <name> alongside, what fires with it",
+    "cstats flare [<name>]       a flare's proc rate, spread against the eligible, statuses and damage; a barrier's, what it stopped; flare <name> alongside, what fires with it; flare <name> effects, its rate with each effect up and without; flare <name> items, its rate by each item held",
     "cstats def [<noun>]         DS, TD and UDF readings for a creature",
     "cstats hp [<noun>|<id>]     HP estimates for the creatures killed",
     "cstats blind|control|family [SCOPE]  control and photo/bloom coverage",
@@ -81,6 +81,10 @@ pub enum Asked {
     Flare(Option<String>),
     /// The flares that fire with one.
     FlareAlongside(String),
+    /// A flare's rate with each effect up and without it.
+    FlareEffects(String),
+    /// A flare's rate by each item held.
+    FlareItems(String),
     /// Defensive readings, or the nouns.
     Defense(Option<String>),
     /// HP estimates.
@@ -214,6 +218,12 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             (Some(name), Some(word)) if word.eq_ignore_ascii_case("alongside") => {
                 Asked::FlareAlongside(name.clone())
             }
+            (Some(name), Some(word)) if word.eq_ignore_ascii_case("effects") => {
+                Asked::FlareEffects(name.clone())
+            }
+            (Some(name), Some(word)) if word.eq_ignore_ascii_case("items") => {
+                Asked::FlareItems(name.clone())
+            }
             (name, _) => Asked::Flare(name.cloned()),
         },
         Some("def" | "defense") => Asked::Defense(words.get(1).cloned()),
@@ -308,6 +318,8 @@ pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, 
         Asked::Tree(root) => crate::detail::tree(conn, *root),
         Asked::Flare(name) => crate::analytics::flare(conn, who, name.as_deref()),
         Asked::FlareAlongside(name) => crate::analytics::alongside(conn, who, name),
+        Asked::FlareEffects(name) => crate::analytics::flare_effects(conn, who, name),
+        Asked::FlareItems(name) => crate::analytics::flare_items(conn, who, name),
         Asked::Defense(noun) => crate::analytics::defense(conn, who, noun.as_deref()),
         Asked::Hp(arg) => crate::analytics::hp(conn, who, arg.as_deref()),
         Asked::Analytics(kind, scope, location) => {

@@ -44,6 +44,16 @@ writes it to a file under the data folder's `reports`.
 A hunt closing runs the report shown again on its own, so a hunt's numbers
 are current without a click.
 
+## Flares
+
+A flare's report says how often it fired over every attack it rode, by
+attack, by the weapon in hand and, for a bow, by volley round; then what
+it did when it fired. The weapon table folds an item's ids into one row,
+with **by item** opening every id; **effects** opens its rate with each
+effect up and without it, the ten widest gaps among effects up and down
+for a hundred swings each; **fires alongside** lists the flares that fire
+with it.
+
 ## Gemstones
 
 A hunt is recorded with the gemstones equipped as it opened, since a set
