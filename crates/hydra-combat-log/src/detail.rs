@@ -373,8 +373,11 @@ fn attack_rows(
             ));
         }
     }
+    // A child shares its parent's root, so the root's index finds it.
     let mut stmt = conn.prepare_cached(
-        "SELECT id, parent FROM attacks WHERE parent_attack_id = ?1 ORDER BY seq",
+        "SELECT id, parent FROM attacks
+         WHERE root_attack_id = COALESCE((SELECT root_attack_id FROM attacks WHERE id = ?1), ?1)
+           AND parent_attack_id = ?1 ORDER BY seq",
     )?;
     let mut children: Vec<(i64, Option<String>)> = stmt
         .query_map(params![attack], |r| Ok((r.get(0)?, r.get(1)?)))?

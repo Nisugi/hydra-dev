@@ -4,7 +4,7 @@
 //! not a failure, and a requested aim location is an assumption, never
 //! history.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use hydra_ledger::Who;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -153,24 +153,20 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
     // A first-flight flare cannot ride a volley's later rounds: those
     // arrows leave its base.
     let first_flight = hydra_model::state::combat::defs::defs().first_flight(&real);
-    let flight = if first_flight {
-        " AND (a.round IS NULL OR a.round <= 1)"
-    } else {
-        ""
-    };
-    let mut rate_rows: Vec<(String, i64, i64)> = Vec::new();
-    for (attack, fired) in by_attack {
-        let swings: i64 = conn.query_row(
-            &format!(
-                "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND a.name = ?1 AND a.ours = 1{flight}
-                 AND NOT (NOT EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1)
-                          AND EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.fatal = 1))"
-            ),
-            params![attack],
-            |r| r.get(0),
-        )?;
-        rate_rows.push((attack, swings, fired));
-    }
+    let rode: Vec<String> = by_attack.iter().map(|(a, _)| a.clone()).collect();
+    let swings = swings_of(conn, &set, &real, &rode)?;
+    let rate_rows: Vec<(String, i64, i64)> = by_attack
+        .into_iter()
+        .map(|(attack, fired)| {
+            let count = swings
+                .iter()
+                .filter(|s| {
+                    s.name == attack && s.in_base(first_flight) && (s.any_flare || !s.corpse)
+                })
+                .count();
+            (attack, i64::try_from(count).unwrap_or(0), fired)
+        })
+        .collect();
     let inbound_procs: i64 = conn.query_row(
         &format!(
             "SELECT COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks a ON a.id = f.attack_id
@@ -181,7 +177,6 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
     )?;
     // A gemstone's flare: the property, and the rate by the rank it ran
     // at, hunt by hunt.
-    let rode: Vec<String> = rate_rows.iter().map(|(a, _, _)| a.clone()).collect();
     let gemstone = gemstone_lines(conn, &all, &real, &rode, inbound_procs > 0)?;
     if inbound_procs > 0 {
         // A barrier, not a weapon's flare: its own shape.
@@ -247,7 +242,7 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         ));
     }
     lines.extend(gemstone);
-    lines.extend(gear_lines(conn, &all, &real, &rode, first_flight)?);
+    lines.extend(gear_lines(conn, &all, &real, &swings, first_flight)?);
     if targets > procs {
         #[allow(clippy::cast_precision_loss)]
         let mean = targets as f64 / procs as f64;
@@ -339,7 +334,7 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
             .map(|(a, sw, fp)| vec![a.clone(), sw.to_string(), fp.to_string(), pct(*fp, *sw)])
             .collect();
         lines.extend(grid(&["Attack", "Swings", "Procs", "Rate"], &rows));
-        lines.extend(while_up_lines(conn, &all, &real, &rode, first_flight)?);
+        lines.extend(while_up_lines(conn, &all, &swings, first_flight)?);
     }
     if hits.is_empty() {
         lines.push(String::new());
@@ -650,14 +645,25 @@ fn attacks_of(conn: &Connection, hunts: &Hunts) -> Result<Vec<AttackRow>, Error>
     rows.collect()
 }
 
-/// An attack's own hits on creatures: `(damage, location, fatal)`.
-fn own_hits(conn: &Connection, attack: i64) -> Result<Vec<(i64, Option<String>, bool)>, Error> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT damage, location, fatal FROM hits
-         WHERE attack_id = ?1 AND flare_id IS NULL AND creature_id IS NOT NULL",
-    )?;
-    let rows = stmt.query_map(params![attack], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    rows.collect()
+/// One own hit on a creature: `(damage, location, fatal, creature row)`.
+type OwnHit = (i64, Option<String>, bool, i64);
+
+/// Every own attack's own hits on creatures over the scope, by attack:
+/// read once, never a query per attack.
+fn own_hits_of(conn: &Connection, hunts: &Hunts) -> Result<HashMap<i64, Vec<OwnHit>>, Error> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT h.attack_id, h.damage, h.location, h.fatal, h.creature_id FROM hits h
+         WHERE h.hunt_id {} AND h.flare_id IS NULL AND h.creature_id IS NOT NULL ORDER BY h.id",
+        hunts.sql_in()
+    ))?;
+    let mut by_attack: HashMap<i64, Vec<OwnHit>> = HashMap::new();
+    for row in stmt.query_map([], |r| {
+        Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+    })? {
+        let (attack, hit): (i64, OwnHit) = row?;
+        by_attack.entry(attack).or_default().push(hit);
+    }
+    Ok(by_attack)
 }
 
 /// The analytics over a scope. `location` is the aim assumed, for `Aim`.
@@ -681,6 +687,7 @@ pub fn analytics(
         return control(conn, &hunts, kind);
     }
     let attacks = attacks_of(conn, &hunts)?;
+    let hits = own_hits_of(conn, &hunts)?;
     let location = location.trim().to_ascii_lowercase().replace(' ', "_");
     if matches!(kind, Kind::Accuracy | Kind::Aim) {
         let aim = kind == Kind::Aim;
@@ -701,7 +708,7 @@ pub fn analytics(
             let (mut hit, mut known, mut on_target, mut damage, mut fatal) = (0, 0, 0, 0, 0);
             let mut outcomes: BTreeMap<String, i64> = BTreeMap::new();
             for a in group {
-                let hs = own_hits(conn, a.0)?;
+                let hs: &[OwnHit] = hits.get(&a.0).map_or(&[], Vec::as_slice);
                 if !hs.is_empty() {
                     hit += 1;
                 }
@@ -782,11 +789,11 @@ pub fn analytics(
         let mut lines = section(&title, &cols, &rows);
         if aim {
             lines.push(String::new());
-            lines.extend(efficiency(conn, &hunts, &attacks)?);
+            lines.extend(efficiency(conn, &hunts, &attacks, &hits)?);
         }
         return Ok(lines);
     }
-    efficiency(conn, &hunts, &attacks)
+    efficiency(conn, &hunts, &attacks, &hits)
 }
 
 /// Kill efficiency: per creature kind, attack and mode, the median
@@ -797,37 +804,46 @@ fn efficiency(
     conn: &Connection,
     hunts: &Hunts,
     attacks: &[AttackRow],
+    hits: &HashMap<i64, Vec<OwnHit>>,
 ) -> Result<Vec<String>, Error> {
+    let set = hunts.sql_in();
+    // Each killed creature with whether the crediting attack was ours.
     let mut stmt = conn.prepare(&format!(
-        "SELECT c.id, c.noun, c.killed_at FROM creatures c WHERE c.hunt_id {} AND c.killed_at IS NOT NULL",
-        hunts.sql_in()
+        "SELECT c.id, c.noun, c.killed_at,
+            (a.ours = 1 OR EXISTS (SELECT 1 FROM hits h JOIN flares f ON f.id = h.flare_id
+                WHERE h.attack_id = a.id AND h.creature_id = c.id AND f.ours = 1))
+         FROM creatures c LEFT JOIN attacks a ON a.id = c.killed_by_attack_id
+         WHERE c.hunt_id {set} AND c.killed_at IS NOT NULL"
     ))?;
-    let killed: Vec<(i64, Option<String>, i64)> = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let killed: Vec<(i64, Option<String>, i64, Option<bool>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<Result<_, _>>()?;
+    // The creatures hit by something not ours, once over the scope.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT DISTINCT h.creature_id FROM hits h JOIN attacks a ON a.id = h.attack_id
+         WHERE h.hunt_id {set} AND h.creature_id IS NOT NULL
+           AND NOT (a.ours = 1 OR EXISTS (SELECT 1 FROM flares f WHERE f.id = h.flare_id AND f.ours = 1))"
+    ))?;
+    let shared_with: HashSet<i64> = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut by_creature: HashMap<i64, Vec<&AttackRow>> = HashMap::new();
+    for a in attacks {
+        if let Some(cid) = a.4 {
+            by_creature.entry(cid).or_default().push(a);
+        }
+    }
     // (noun, attack, mode, ownership) -> samples of (attempts, seconds, damage)
     let mut samples: Samples = BTreeMap::new();
-    for (cid, noun, ended) in killed {
-        let group: Vec<&AttackRow> = attacks.iter().filter(|a| a.4 == Some(cid)).collect();
+    for (cid, noun, ended, own) in killed {
+        let Some(group) = by_creature.get(&cid) else {
+            continue;
+        };
         let Some(first) = group.first() else {
             continue;
         };
-        let shared: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM hits h JOIN attacks a ON a.id = h.attack_id
-             WHERE h.creature_id = ?1 AND NOT (a.ours = 1 OR EXISTS (SELECT 1 FROM flares f WHERE f.id = h.flare_id AND f.ours = 1))",
-            params![cid],
-            |r| r.get(0),
-        )?;
-        let own: bool = conn
-            .query_row(
-                "SELECT (a.ours = 1 OR EXISTS (SELECT 1 FROM hits h JOIN flares f ON f.id = h.flare_id
-                            WHERE h.attack_id = a.id AND h.creature_id = c.id AND f.ours = 1))
-                 FROM creatures c JOIN attacks a ON a.id = c.killed_by_attack_id WHERE c.id = ?1",
-                params![cid],
-                |r| r.get(0),
-            )
-            .optional()?
-            .unwrap_or(false);
+        let shared = shared_with.contains(&cid);
+        let own = own.unwrap_or(false);
         let modes: HashSet<bool> = group.iter().map(|a| a.2).collect();
         let mode = if modes.len() > 1 {
             "mixed"
@@ -837,32 +853,21 @@ fn efficiency(
             "unaimed"
         };
         let ownership = if own {
-            if shared > 0 {
-                "shared"
-            } else {
-                "solo observed"
-            }
+            if shared { "shared" } else { "solo observed" }
         } else {
             "assist"
         };
         let mut by_name: BTreeMap<&str, Vec<&AttackRow>> = BTreeMap::new();
-        for a in &group {
+        for a in group {
             by_name.entry(a.1.as_str()).or_default().push(a);
         }
         for (name, xs) in by_name {
-            let marks = xs
+            let damage: i64 = xs
                 .iter()
-                .map(|a| a.0.to_string())
-                .collect::<Vec<_>>()
-                .join(",");
-            let damage: i64 = conn.query_row(
-                &format!(
-                    "SELECT COALESCE(SUM(h.damage), 0) FROM hits h
-                     WHERE h.creature_id = ?1 AND h.flare_id IS NULL AND h.attack_id IN ({marks})"
-                ),
-                params![cid],
-                |r| r.get(0),
-            )?;
+                .flat_map(|a| hits.get(&a.0).into_iter().flatten())
+                .filter(|h| h.3 == cid)
+                .map(|h| h.0)
+                .sum();
             samples
                 .entry((
                     noun.clone().unwrap_or_default(),
@@ -1020,6 +1025,13 @@ fn control(conn: &Connection, hunts: &Hunts, kind: Kind) -> Result<Vec<String>, 
     let flares: Vec<(i64, String, i64, Option<i64>)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<Result<_, _>>()?;
+    // The creatures each flare blinded, by the flare's row.
+    let mut blinded_by: HashMap<i64, Vec<i64>> = HashMap::new();
+    for (flare, cid, status) in &statuses {
+        if let (Some(flare), "blind") = (flare, status.as_str()) {
+            blinded_by.entry(*flare).or_default().push(*cid);
+        }
+    }
     let mut all_targets: HashSet<i64> = HashSet::new();
     let mut all_blind: HashSet<i64> = HashSet::new();
     let mut components: Vec<(&str, HashSet<i64>, HashSet<i64>)> = Vec::new();
@@ -1049,10 +1061,7 @@ fn control(conn: &Connection, hunts: &Hunts, kind: Kind) -> Result<Vec<String>, 
             }
             damage += hs.iter().map(|h| h.1).sum::<i64>();
             fatal += i64::try_from(hs.iter().filter(|h| h.2).count()).unwrap_or(0);
-            for (_, c, _) in statuses
-                .iter()
-                .filter(|(f, _, s)| *f == Some(*fid) && s == "blind")
-            {
+            for c in blinded_by.get(fid).into_iter().flatten() {
                 blinded.insert(*c);
                 applications.insert((*fid, *c));
             }
@@ -1369,16 +1378,24 @@ pub fn barkskin(conn: &Connection, who: &Who) -> Result<Vec<String>, Error> {
         return Ok(vec!["No barkskin absorbs recorded.".to_owned()]);
     }
     let absorbs: i64 = barks.iter().map(|b| b.absorbs).sum();
+    // Every inbound attack in time order, with whether it would have hit,
+    // read once; each bark counts its own span.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.occurred_at, ({LANDED} OR {INTERCEPTED}) FROM attacks a
+         WHERE a.hunt_id {set} AND {INBOUND} ORDER BY a.occurred_at"
+    ))?;
+    let inbound: Vec<(i64, bool)> = stmt
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get::<_, Option<bool>>(1)?.unwrap_or(false)))
+        })?
+        .collect::<Result<_, _>>()?;
     let mut rows = Vec::new();
     for (i, b) in barks.iter().enumerate() {
-        let (swings, would_hit): (i64, i64) = conn.query_row(
-            &format!(
-                "SELECT COUNT(*), COALESCE(SUM({LANDED} OR {INTERCEPTED}), 0) FROM attacks a
-                 WHERE a.hunt_id {set} AND {INBOUND} AND a.occurred_at BETWEEN ?1 AND ?2"
-            ),
-            params![b.began, b.ended],
-            |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0))),
-        )?;
+        let from = inbound.partition_point(|(at, _)| *at < b.began);
+        let to = inbound.partition_point(|(at, _)| *at <= b.ended);
+        let span = &inbound[from..to];
+        let swings = i64::try_from(span.len()).unwrap_or(0);
+        let would_hit = i64::try_from(span.iter().filter(|(_, hit)| *hit).count()).unwrap_or(0);
         rows.push(vec![
             (i + 1).to_string(),
             crate::report::stamp(b.began),
@@ -1808,6 +1825,70 @@ pub fn alongside(conn: &Connection, who: &Who, name: &str) -> Result<Vec<String>
 /// hunts, the base (own swings of the attacks it rode; inbound attacks for
 /// a barrier), the firings and the rate. Hunts whose set had no such
 /// property, and hunts whose set was never known, each get a row of their
+/// One own swing that could carry a flare: when and in which hunt, its
+/// name and volley round, the items in hand, whether this flare fired on
+/// it, whether any flare of ours did, and whether its own hit was fatal.
+struct Swing {
+    hunt: i64,
+    at: i64,
+    name: String,
+    round: Option<i64>,
+    left_item: Option<i64>,
+    right_item: Option<i64>,
+    fired: bool,
+    any_flare: bool,
+    corpse: bool,
+}
+
+impl Swing {
+    /// Whether the swing is in a flare's base: every swing, or for a
+    /// first-flight flare a first shot only, since a volley's later rounds
+    /// leave its base.
+    fn in_base(&self, first_flight: bool) -> bool {
+        !first_flight || self.round.is_none_or(|r| r <= 1)
+    }
+}
+
+/// Every own swing over `set` with a name in `rode`, read once for the
+/// flare `real`, every volley round included.
+fn swings_of(
+    conn: &Connection,
+    set: &str,
+    real: &str,
+    rode: &[String],
+) -> Result<Vec<Swing>, Error> {
+    if rode.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names = rode
+        .iter()
+        .map(|n| format!("'{}'", n.replace('\'', "''")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.hunt_id, a.occurred_at, a.name, a.round, a.left_item, a.right_item,
+            EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1 AND f.name = ?1),
+            EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1),
+            EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.fatal = 1)
+         FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1 AND a.name IN ({names})
+         ORDER BY a.hunt_id, a.occurred_at, a.id"
+    ))?;
+    let rows = stmt.query_map(params![real], |r| {
+        Ok(Swing {
+            hunt: r.get(0)?,
+            at: r.get(1)?,
+            name: r.get(2)?,
+            round: r.get(3)?,
+            left_item: r.get(4)?,
+            right_item: r.get(5)?,
+            fired: r.get(6)?,
+            any_flare: r.get(7)?,
+            corpse: r.get(8)?,
+        })
+    })?;
+    rows.collect()
+}
+
 /// own. Nothing for a flare that is no gemstone's.
 fn gemstone_lines(
     conn: &Connection,
@@ -1926,23 +2007,13 @@ fn gear_lines(
     conn: &Connection,
     hunts: &Hunts,
     real: &str,
-    rode: &[String],
+    swings: &[Swing],
     first_flight: bool,
 ) -> Result<Vec<String>, Error> {
     let set = hunts.sql_in();
-    let names = rode
-        .iter()
-        .map(|n| format!("'{}'", n.replace('\'', "''")))
-        .collect::<Vec<_>>()
-        .join(", ");
-    if names.is_empty() {
+    if swings.is_empty() {
         return Ok(Vec::new());
     }
-    let flight = if first_flight {
-        " AND (a.round IS NULL OR a.round <= 1)"
-    } else {
-        ""
-    };
     let mut lines = Vec::new();
     if first_flight {
         lines.push(
@@ -1987,19 +2058,16 @@ fn gear_lines(
         .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
     if held.iter().any(|(id, _, _)| id.is_some()) {
+        // Swings with each item in either hand, counted once over the base.
+        let mut in_hand: BTreeMap<i64, i64> = BTreeMap::new();
+        for s in swings.iter().filter(|s| s.in_base(first_flight)) {
+            for item in [s.left_item, s.right_item].into_iter().flatten() {
+                *in_hand.entry(item).or_insert(0) += 1;
+            }
+        }
         let mut rows = Vec::new();
         for (id, name, fired) in &held {
-            let swings: i64 = match id {
-                Some(id) => conn.query_row(
-                    &format!(
-                        "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1
-                         AND a.name IN ({names}) AND (a.left_item = ?1 OR a.right_item = ?1){flight}"
-                    ),
-                    params![id],
-                    |r| r.get(0),
-                )?,
-                None => 0,
-            };
+            let swings: i64 = id.map_or(0, |id| in_hand.get(&id).copied().unwrap_or(0));
             rows.push(vec![
                 name.clone()
                     .unwrap_or_else(|| "(hands not known)".to_owned()),
@@ -2021,16 +2089,16 @@ fn gear_lines(
         ));
     }
     // By round: ordinary shots, then a volley's rounds.
-    let mut stmt = conn.prepare(&format!(
-        "SELECT a.round, COUNT(*),
-            (SELECT COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks b ON b.id = f.attack_id
-             WHERE b.hunt_id {set} AND f.name = ?1 AND f.ours = 1 AND b.round IS a.round)
-         FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1 AND a.name IN ({names})
-         GROUP BY a.round ORDER BY a.round"
-    ))?;
-    let rounds: Vec<(Option<i64>, i64, i64)> = stmt
-        .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<Result<_, _>>()?;
+    let mut by_round: BTreeMap<Option<i64>, (i64, i64)> = BTreeMap::new();
+    for s in swings {
+        let e = by_round.entry(s.round).or_insert((0, 0));
+        e.0 += 1;
+        e.1 += i64::from(s.fired);
+    }
+    let rounds: Vec<(Option<i64>, i64, i64)> = by_round
+        .into_iter()
+        .map(|(round, (swings, fired))| (round, swings, fired))
+        .collect();
     if rounds.iter().any(|(round, _, _)| round.is_some()) {
         let rows: Vec<Vec<String>> = rounds
             .iter()
@@ -2287,58 +2355,77 @@ pub fn effects(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String
 
 /// A flare's rate with and without each effect that was up for some of
 /// the swings that could carry it and not for the rest: what changes the
-/// rate, by the hunts' own intervals.
+/// rate, by the hunts' own intervals. The swings and the intervals are
+/// read once and walked in time order, hunt by hunt.
 fn while_up_lines(
     conn: &Connection,
     hunts: &Hunts,
-    real: &str,
-    rode: &[String],
+    swings: &[Swing],
     first_flight: bool,
 ) -> Result<Vec<String>, Error> {
-    let set = hunts.sql_in();
-    let names = rode
-        .iter()
-        .map(|n| format!("'{}'", n.replace('\'', "''")))
-        .collect::<Vec<_>>()
-        .join(", ");
-    if names.is_empty() {
+    let swings: Vec<&Swing> = swings.iter().filter(|s| s.in_base(first_flight)).collect();
+    if swings.is_empty() {
         return Ok(Vec::new());
     }
-    let flight = if first_flight {
-        " AND (a.round IS NULL OR a.round <= 1)"
-    } else {
-        ""
-    };
+    let set = hunts.sql_in();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT e.hunt_id, e.name_id, e.began_at, e.ended_at FROM hunt_effects e
+         WHERE e.hunt_id {set} ORDER BY e.hunt_id, e.began_at"
+    ))?;
+    let mut intervals: BTreeMap<i64, Vec<(i64, i64, Option<i64>)>> = BTreeMap::new();
+    for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))? {
+        let (hunt, name, began, ended): (i64, i64, i64, Option<i64>) = row?;
+        intervals
+            .entry(hunt)
+            .or_default()
+            .push((name, began, ended));
+    }
     let mut stmt = conn.prepare(&format!(
         "SELECT DISTINCT n.id, n.name FROM hunt_effects e JOIN names n ON n.id = e.name_id
-         WHERE e.hunt_id {set} ORDER BY n.name"
+         WHERE e.hunt_id {set}"
     ))?;
-    let effects: Vec<(i64, String)> = stmt
+    let names: BTreeMap<i64, String> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    // (swings up, fired up) per effect, each swing counted once however
+    // many of the effect's intervals cover it.
+    let mut up: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
+    let total = i64::try_from(swings.len()).unwrap_or(0);
+    let fired_all = i64::try_from(swings.iter().filter(|s| s.fired).count()).unwrap_or(0);
+    let mut covering: HashSet<i64> = HashSet::new();
+    for s in &swings {
+        let Some(list) = intervals.get(&s.hunt) else {
+            continue;
+        };
+        covering.clear();
+        for (name, began, ended) in list {
+            if *began > s.at {
+                break;
+            }
+            if ended.is_none_or(|e| s.at < e) {
+                covering.insert(*name);
+            }
+        }
+        for name in &covering {
+            let e = up.entry(*name).or_insert((0, 0));
+            e.0 += 1;
+            e.1 += i64::from(s.fired);
+        }
+    }
+    let mut by_name: Vec<(&String, i64, i64)> = up
+        .iter()
+        .filter_map(|(id, (swings_up, fired_up))| names.get(id).map(|n| (n, *swings_up, *fired_up)))
+        .collect();
+    by_name.sort_by(|a, b| a.0.cmp(b.0));
     let mut rows = Vec::new();
-    for (id, name) in effects {
-        let up = format!(
-            "EXISTS (SELECT 1 FROM hunt_effects e WHERE e.hunt_id = a.hunt_id AND e.name_id = {id}
-                AND e.began_at <= a.occurred_at AND (e.ended_at IS NULL OR a.occurred_at < e.ended_at))"
-        );
-        let fired = "EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1 AND f.name = ?1)";
-        let (swings_up, fired_up, swings, fired_all): (i64, i64, i64, i64) = conn.query_row(
-            &format!(
-                "SELECT COALESCE(SUM({up}), 0), COALESCE(SUM({up} AND {fired}), 0),
-                    COUNT(*), COALESCE(SUM({fired}), 0)
-                 FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1 AND a.name IN ({names}){flight}"
-            ),
-            params![real],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )?;
-        if swings_up == 0 || swings_up == swings {
+    for (name, swings_up, fired_up) in by_name {
+        if swings_up == 0 || swings_up == total {
             continue;
         }
-        let swings_down = swings - swings_up;
+        let swings_down = total - swings_up;
         let fired_down = fired_all - fired_up;
         rows.push(vec![
-            name,
+            name.clone(),
             format!("{fired_up}/{swings_up}"),
             pct(fired_up, swings_up),
             format!("{fired_down}/{swings_down}"),
