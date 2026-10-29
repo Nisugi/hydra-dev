@@ -315,9 +315,13 @@ impl GameState {
             Frame::AppInfo { .. } | Frame::PlayerId { .. } | Frame::SettingsInfo { .. } => {
                 self.character.identify(frame);
             }
-            Frame::LeftHand { item, link } => self.left_hand = Hand::read(item, link.as_ref()),
+            Frame::LeftHand { item, link } => {
+                self.left_hand = Hand::read(item, link.as_ref());
+                self.loot_holds(&self.left_hand.clone());
+            }
             Frame::RightHand { item, link } => {
                 self.right_hand = Hand::read(item, link.as_ref());
+                self.loot_holds(&self.right_hand.clone());
             }
             Frame::RoundTime { value } => self.roundtime_ends = Some(*value),
             Frame::CastTime { value } => self.cast_time_ends = Some(*value),

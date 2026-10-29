@@ -51,6 +51,17 @@
 //! Cendadric takes your small statue, glances at it briefly, then hands you 1,021 silver coins.
 //! The jeweler Etaenia takes the gold ingot, gives it a careful examination and hands you 4,500 silver for it.
 //! ```
+//!
+//! # The locksmith pool
+//!
+//! ```text
+//! The attendant takes your box and says, "Your tip of 300 silvers has been recorded, and the 2,684 silver fee has been collected.  We'll get someone on that right away."
+//! The attendant says, "Alright, here's your iron strongbox back."
+//! ```
+//!
+//! The box dropped is named by its noun alone, so it is the thing a hand
+//! held last with that noun: the hand frames come before the line. The box
+//! handed back is the line's link, a new object.
 
 use hydra_protocol::frame::LinkKind;
 
@@ -122,6 +133,20 @@ pub enum LootEvent {
         /// The shop, as the line named it.
         shop: String,
     },
+    /// A box left at the locksmith pool.
+    PoolDropped {
+        /// The box, as the hand held it.
+        container: ItemRef,
+        /// The tip recorded.
+        tip: i64,
+        /// The fee collected.
+        fee: i64,
+    },
+    /// A box handed back from the locksmith pool, a new object.
+    PoolReturned {
+        /// The box, as the attendant named it.
+        container: ItemRef,
+    },
 }
 
 /// The loot reader: events found and not yet taken, and what a chunk is in
@@ -134,7 +159,14 @@ pub struct Loot {
     /// A box opened this chunk, by its container id: its contents are the
     /// event, at the chunk's end.
     opened: Option<ItemRef>,
+    /// The last things the hands held that had an id, newest first: what a
+    /// line naming a thing by its noun alone, once it has left the hand,
+    /// means.
+    held: Vec<ItemRef>,
 }
+
+/// How many things last held are remembered.
+const HELD_KEPT: usize = 4;
 
 /// The titles the game gives a box's container window.
 const BOX_TITLES: [&str; 5] = ["Trunk", "Coffer", "Chest", "Strongbox", "Box"];
@@ -156,6 +188,23 @@ impl Loot {
     pub(crate) fn lapse(&mut self) {
         self.appraising = None;
         self.opened = None;
+    }
+
+    /// A hand holds something: remembered, when the game gave its id.
+    pub(crate) fn hand_holds(&mut self, id: Option<&str>, name: &str, noun: Option<&str>) {
+        let (Some(id), Some(noun)) = (id, noun) else {
+            return;
+        };
+        self.held.retain(|held| held.id != id);
+        self.held.insert(
+            0,
+            ItemRef {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                noun: noun.to_owned(),
+            },
+        );
+        self.held.truncate(HELD_KEPT);
     }
 
     /// A container window declared: a box's, when its title is a box's.
@@ -309,6 +358,23 @@ impl Loot {
                 offered,
                 shop,
             });
+        } else if let Some((_, rest)) = text.split_once(" takes your ")
+            && let Some(tip) = number_after(text, "Your tip of ")
+            && text.contains(" fee has been collected")
+            && let Some((noun, _)) = rest.split_once(" and says")
+            && let Some(at) = self.held.iter().position(|held| held.noun == noun)
+        {
+            let container = self.held.remove(at);
+            self.events.push(LootEvent::PoolDropped {
+                container,
+                tip,
+                fee: number_after(text, "and the ").unwrap_or(0),
+            });
+        } else if text.contains("here's your ")
+            && text.ends_with("back.\"")
+            && let Some(container) = objects(line).last()
+        {
+            self.events.push(LootEvent::PoolReturned { container });
         } else if let Some((shop, _)) = text.split_once(" takes your ")
             && text.contains("glances at it briefly")
             && let Some(n) = number_after(text, "hands you ")
@@ -399,6 +465,16 @@ fn number_after(text: &str, marker: &str) -> Option<i64> {
         .unwrap_or(rest.len());
     let digits: String = rest.get(..end)?.chars().filter(|c| *c != ',').collect();
     digits.parse().ok()
+}
+
+impl super::GameState {
+    /// A hand frame read: what it holds, remembered for the loot lines that
+    /// name a thing by its noun once it has left the hand.
+    pub(super) fn loot_holds(&mut self, hand: &super::hands::Hand) {
+        if let super::hands::Hand::Holding { id, noun, name } = hand {
+            self.loot.hand_holds(id.as_deref(), name, noun.as_deref());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -688,6 +764,46 @@ mod tests {
                     shop: "He".to_owned(),
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_box_dropped_at_the_pool_is_the_one_the_hand_held() {
+        let mut loot = Loot::default();
+        loot.hand_holds(Some("7"), "lacquered steel box", Some("box"));
+        loot.hand_holds(None, "something unnamed", None);
+        loot.read_chunk(
+            &chunk(vec![line(&[
+                "The ",
+                "[204093 attendant]attendant",
+                " takes your box and says, \"Your tip of 300 silvers has been recorded, and the 2,684 silver fee has been collected.  We'll get someone on that right away.\"",
+            ])]),
+            |_| None,
+        );
+        assert_eq!(
+            loot.take_events(),
+            vec![LootEvent::PoolDropped {
+                container: item("7", "lacquered steel box", "box"),
+                tip: 300,
+                fee: 2684,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_box_handed_back_is_the_line_s_link() {
+        let events = read(vec![line(&[
+            "The ",
+            "[204093 attendant]attendant",
+            " says, \"Alright, here's your ",
+            "[250156992 chest]brass chest",
+            " back.\"",
+        ])]);
+        assert_eq!(
+            events,
+            vec![LootEvent::PoolReturned {
+                container: item("250156992", "brass chest", "chest"),
+            }]
         );
     }
 

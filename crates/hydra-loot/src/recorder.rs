@@ -4,25 +4,37 @@
 //! made on first sight, so an item found on a creature, appraised at a
 //! shop and sold is one item in every row. The rows go in `loot_events`,
 //! one an event, and one more per item found.
+//!
+//! A box dropped at the locksmith pool waits in the recorder's [`Pool`]
+//! until the attendant hands it back as a new object; the pool is rebuilt
+//! from the rows when the recorder opens, so a relog between the two keeps
+//! the link. The inventory asked of the game ([`Recorder::inventory`]) is
+//! walked against the one kept from the last ask, so each item carried
+//! through a relog keeps its row under its new id, and is then kept in
+//! its place.
 
 use hydra_ledger::{Error, Ledger, Who};
 use hydra_model::state::loot::{ItemRef, LootEvent};
 use rusqlite::params;
 
 use crate::identity::{Identity, ItemId};
+use crate::pool::Pool;
+use crate::relog::{Carried, walk};
 
 /// One character's loot recorder.
 #[derive(Debug)]
 pub struct Recorder {
     keeper: Identity,
     who: Who,
+    pool: Pool,
 }
 
 /// One `loot_events` row before it is written.
 #[derive(Debug, Default, Clone, Copy)]
 struct Row<'a> {
     /// `searched`, `mugged`, `found`, `box_opened`, `box_coins`,
-    /// `appraised`, `sold`.
+    /// `appraised`, `sold`, `pool_dropped`, `pool_returned`,
+    /// `pool_returned_ambiguous`.
     kind: &'a str,
     /// The item it is about, when it is about one.
     item: Option<ItemId>,
@@ -53,10 +65,9 @@ impl Recorder {
     ///
     /// The ledger cannot be opened for writing.
     pub fn open(ledger: &Ledger, who: Who) -> Result<Self, Error> {
-        Ok(Self {
-            keeper: Identity::open(ledger, who.clone())?,
-            who,
-        })
+        let keeper = Identity::open(ledger, who.clone())?;
+        let pool = replayed_pool(&keeper, &who)?;
+        Ok(Self { keeper, who, pool })
     }
 
     /// The event, heard at `at`, written.
@@ -153,7 +164,120 @@ impl Recorder {
                     at,
                 )
             }
+            LootEvent::PoolDropped {
+                container,
+                tip,
+                fee,
+            } => self.pool_dropped(container, *tip, *fee, at),
+            LootEvent::PoolReturned { container } => self.pool_returned(container, at),
         }
+    }
+
+    /// A box left at the pool: its row, and the box waiting for its return.
+    fn pool_dropped(
+        &mut self,
+        container: &ItemRef,
+        tip: i64,
+        fee: i64,
+        at: i64,
+    ) -> Result<(), Error> {
+        let id = self.item(container, at)?;
+        self.pool.dropped(id, named(container));
+        self.insert(
+            Row {
+                kind: "pool_dropped",
+                item: Some(id),
+                subject: Some(named(container)),
+                exist: Some(&container.id),
+                amount: Some(fee),
+                worth: Some(tip),
+            },
+            at,
+        )
+    }
+
+    /// A box handed back: the oldest box of that name waiting is the one
+    /// back, now under the new id; a box dropped while Hydra was not
+    /// watching is a new item.
+    fn pool_returned(&mut self, container: &ItemRef, at: i64) -> Result<(), Error> {
+        let (id, kind) = match self.pool.returned(named(container)) {
+            Some(back) => {
+                self.keeper.renamed(back.item, &container.id, at)?;
+                let kind = if back.ambiguous {
+                    "pool_returned_ambiguous"
+                } else {
+                    "pool_returned"
+                };
+                (back.item, kind)
+            }
+            None => (self.item(container, at)?, "pool_returned"),
+        };
+        self.insert(
+            Row {
+                kind,
+                item: Some(id),
+                subject: Some(named(container)),
+                exist: Some(&container.id),
+                ..Row::default()
+            },
+            at,
+        )
+    }
+
+    /// The inventory the game answered at `at`, walked against the one kept
+    /// from the last ask: each item in the same place with the same name
+    /// keeps its row under its new id. Then `now` is kept in its place.
+    ///
+    /// # Errors
+    ///
+    /// The ledger cannot be written.
+    pub fn inventory(&mut self, now: &[Carried], at: i64) -> Result<(), Error> {
+        let before = self.kept()?;
+        for (old, new) in walk(&before, now) {
+            if old == new {
+                continue;
+            }
+            if let Some(id) = self.keeper.wore(&old)? {
+                self.keeper.renamed(id, &new, at)?;
+            }
+        }
+        let conn = self.keeper.connection();
+        conn.execute(
+            "DELETE FROM carried WHERE instance = ?1 AND character = ?2",
+            params![self.who.instance, self.who.character],
+        )?;
+        let mut insert = conn.prepare_cached(
+            "INSERT INTO carried (instance, character, position, exist, place, name, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        for (position, item) in now.iter().enumerate() {
+            insert.execute(params![
+                self.who.instance,
+                self.who.character,
+                position,
+                item.exist,
+                item.place,
+                item.name,
+                at
+            ])?;
+        }
+        Ok(())
+    }
+
+    /// What was carried at the last ask, in the game's order.
+    fn kept(&self) -> Result<Vec<Carried>, Error> {
+        let mut stmt = self.keeper.connection().prepare_cached(
+            "SELECT exist, place, name FROM carried
+             WHERE instance = ?1 AND character = ?2 ORDER BY position",
+        )?;
+        let rows = stmt.query_map(params![self.who.instance, self.who.character], |row| {
+            Ok(Carried {
+                exist: row.get(0)?,
+                place: row.get(1)?,
+                name: row.get(2)?,
+            })
+        })?;
+        rows.collect()
     }
 
     /// The session's ids are over: a new connection names everything anew.
@@ -184,6 +308,12 @@ impl Recorder {
         self.keeper.item(&item.id, named(item), &item.noun, at)
     }
 
+    /// How many boxes of this character's wait in the pool.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        self.pool.len()
+    }
+
     fn insert(&self, row: Row<'_>, at: i64) -> Result<(), Error> {
         self.keeper.connection().execute(
             "INSERT INTO loot_events (at, instance, character, kind, item_id, subject, exist,
@@ -203,6 +333,37 @@ impl Recorder {
         )?;
         Ok(())
     }
+}
+
+/// The pool as the rows leave it: every drop-off and return of `who`'s
+/// replayed in order, so the boxes still waiting are those dropped and not
+/// yet handed back.
+fn replayed_pool(keeper: &Identity, who: &Who) -> Result<Pool, Error> {
+    let mut stmt = keeper.connection().prepare(
+        "SELECT kind, item_id, subject FROM loot_events
+         WHERE instance = ?1 AND character = ?2 AND kind LIKE 'pool_%'
+         ORDER BY id",
+    )?;
+    let rows = stmt.query_map(params![who.instance, who.character], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<i64>>(1)?,
+            row.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    let mut pool = Pool::new();
+    for row in rows {
+        let (kind, item, name) = row?;
+        let (Some(item), Some(name)) = (item, name) else {
+            continue;
+        };
+        if kind == "pool_dropped" {
+            pool.dropped(ItemId(item), &name);
+        } else {
+            pool.returned(&name);
+        }
+    }
+    Ok(pool)
 }
 
 #[cfg(test)]
@@ -351,5 +512,100 @@ mod tests {
             .query_row("SELECT name FROM items WHERE id = 1", [], |row| row.get(0))
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(name, "trunk", "a box named by nothing but its noun");
+    }
+    #[test]
+    fn a_box_back_from_the_pool_is_the_box_dropped_even_after_a_reopen() {
+        let scratch = Scratch::new("pool");
+        let ledger = Ledger::open(scratch.file()).unwrap_or_else(|e| panic!("{e}"));
+        let who = Who::new("prime", "Nisugi");
+        let mut recorder = Recorder::open(&ledger, who.clone()).unwrap_or_else(|e| panic!("{e}"));
+        recorder
+            .record(
+                &LootEvent::PoolDropped {
+                    container: item("1", "rune-incised iron strongbox", "strongbox"),
+                    tip: 300,
+                    fee: 2536,
+                },
+                100,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(recorder.waiting(), 1);
+        // A relog between: the recorder opens anew and still has the box.
+        drop(recorder);
+        let mut recorder = Recorder::open(&ledger, who).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(recorder.waiting(), 1, "the pool is rebuilt from the rows");
+        recorder
+            .record(
+                &LootEvent::PoolReturned {
+                    container: item("2", "iron strongbox", "strongbox"),
+                },
+                200,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(recorder.waiting(), 0);
+        assert_eq!(
+            recorder.keeper.known("2"),
+            Some(ItemId(1)),
+            "the new id is the old box"
+        );
+        assert_eq!(
+            rows(&ledger),
+            vec![
+                row(
+                    "pool_dropped",
+                    Some(1),
+                    "rune-incised iron strongbox",
+                    Some(2536)
+                ),
+                row("pool_returned", Some(1), "iron strongbox", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_inventory_after_a_relog_renames_what_was_carried() {
+        let scratch = Scratch::new("relog");
+        let ledger = Ledger::open(scratch.file()).unwrap_or_else(|e| panic!("{e}"));
+        let who = Who::new("prime", "Nisugi");
+        let mut recorder = Recorder::open(&ledger, who.clone()).unwrap_or_else(|e| panic!("{e}"));
+        let ruby = item("10", "flickering snowfire ruby", "ruby");
+        recorder
+            .record(
+                &LootEvent::Searched {
+                    creature: item("9", "gigas berserker", "berserker"),
+                    silver: None,
+                    items: vec![ruby],
+                },
+                100,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        let carried = |exist: &str| crate::relog::Carried {
+            exist: exist.to_owned(),
+            place: "a nacreous plumille cloak".to_owned(),
+            name: "a flickering snowfire ruby".to_owned(),
+        };
+        // Before the quit: the ruby in the cloak.
+        recorder
+            .inventory(&[carried("10")], 200)
+            .unwrap_or_else(|e| panic!("{e}"));
+        recorder.session_ended();
+        // After the login: the same ruby, in the same place, a new id.
+        recorder
+            .inventory(&[carried("20")], 300)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(recorder.keeper.known("20"), Some(ItemId(1)));
+        let conn = ledger.writing().unwrap_or_else(|e| panic!("{e}"));
+        let kept: Vec<String> = conn
+            .prepare("SELECT exist FROM carried ORDER BY position")
+            .unwrap_or_else(|e| panic!("{e}"))
+            .query_map([], |row| row.get(0))
+            .unwrap_or_else(|e| panic!("{e}"))
+            .map(|row| row.unwrap_or_else(|e| panic!("{e}")))
+            .collect();
+        assert_eq!(
+            kept,
+            vec!["20".to_owned()],
+            "the latest inventory is what is kept"
+        );
     }
 }

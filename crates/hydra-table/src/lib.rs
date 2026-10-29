@@ -34,6 +34,7 @@ mod note_command;
 pub mod pages;
 mod push_command;
 mod quick_command;
+mod quit_rule;
 pub mod relay;
 pub mod reward_claim;
 mod rewards_command;

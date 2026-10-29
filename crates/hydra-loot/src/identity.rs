@@ -82,6 +82,32 @@ impl Identity {
         self.by_exist.get(exist).copied()
     }
 
+    /// The item of this character's that last wore the id `exist`, whenever
+    /// that was: an id of a session now over.
+    ///
+    /// # Errors
+    ///
+    /// The ledger cannot be read.
+    pub fn wore(&self, exist: &str) -> Result<Option<ItemId>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_ids.item_id FROM item_ids
+             JOIN items ON items.id = item_ids.item_id
+             WHERE item_ids.exist_id = ?1 AND items.instance = ?2 AND items.character = ?3
+             ORDER BY item_ids.last_seen DESC LIMIT 1",
+        )?;
+        let found = stmt
+            .query_row(
+                params![exist, self.who.instance, self.who.character],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(ItemId);
+        match found {
+            Ok(id) => Ok(Some(id)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// The id `exist`, seen at `at`, is the item `id`'s new one: after a
     /// relog or a return from the pool.
     ///

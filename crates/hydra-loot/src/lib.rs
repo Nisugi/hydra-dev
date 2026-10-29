@@ -14,7 +14,8 @@
 //!   linked by name and order.
 //! - [`recorder`]: each loot event the model read, written as rows against
 //!   its items.
-//! - [`task`]: the recorder on a session.
+//! - [`task`]: the recorder on a session, and the inventory asked of the
+//!   game at login and before a quit.
 //! - [`catalog`]: the reports named, for a window that lists them.
 //! - [`report`]: lines from rows, and `.loot`.
 
@@ -30,6 +31,6 @@ pub use catalog::{CATALOG, Entry};
 pub use identity::{Identity, ItemId};
 pub use pool::{Pool, Returned};
 pub use recorder::Recorder;
-pub use relog::{Carried, walk};
+pub use relog::{Carried, carried, walk};
 pub use report::{HELP, answer, run};
-pub use task::start;
+pub use task::{ANSWER_WITHIN, ask_inventory, start};

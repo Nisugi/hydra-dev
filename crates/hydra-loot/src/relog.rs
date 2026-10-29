@@ -8,6 +8,13 @@
 //! order, which is right because they are the same to every report. An item
 //! in one inventory and not the other, dropped or picked up between the two,
 //! is left unmatched.
+//!
+//! The inventory is the game's whole-inventory answer (`_inventory
+//! manager`), asked quietly at login and again before a quit, each item
+//! with its container; the model folds the answer in, and this crate keeps
+//! what was carried in the ledger until the next login.
+
+use hydra_protocol::InventoryItem;
 
 /// One item as an inventory lists it: where it is and what it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +27,28 @@ pub struct Carried {
     pub place: String,
     /// Its name, as the game shows it.
     pub name: String,
+}
+
+/// The game's inventory answer as carried things, in the game's order: an
+/// item's place is its container's name, or how it sits on the body
+/// (`worn`) when the body holds it.
+#[must_use]
+pub fn carried(items: &[InventoryItem]) -> Vec<Carried> {
+    items
+        .iter()
+        .map(|item| Carried {
+            exist: item.id.clone(),
+            place: if item.parent == "player" {
+                item.relation.clone()
+            } else {
+                items
+                    .iter()
+                    .find(|holder| holder.id == item.parent)
+                    .map_or_else(|| item.parent.clone(), |holder| holder.name.clone())
+            },
+            name: item.name.clone(),
+        })
+        .collect()
 }
 
 /// Each item of `before` matched to one of `after`, as `(old id, new id)`,
@@ -45,6 +74,37 @@ pub fn walk(before: &[Carried], after: &[Carried]) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_answer_s_items_take_their_container_s_name_as_their_place() {
+        let answer = [
+            InventoryItem {
+                id: "706".to_owned(),
+                relation: "worn".to_owned(),
+                parent: "player".to_owned(),
+                name: "a nacreous plumille cloak".to_owned(),
+                ..InventoryItem::default()
+            },
+            InventoryItem {
+                id: "758".to_owned(),
+                relation: "in".to_owned(),
+                parent: "706".to_owned(),
+                name: "a sapphire-set platinum crown".to_owned(),
+                ..InventoryItem::default()
+            },
+        ];
+        assert_eq!(
+            super::carried(&answer),
+            vec![
+                carried("706", "worn", "a nacreous plumille cloak"),
+                carried(
+                    "758",
+                    "a nacreous plumille cloak",
+                    "a sapphire-set platinum crown"
+                ),
+            ]
+        );
+    }
 
     fn carried(exist: &str, place: &str, name: &str) -> Carried {
         Carried {

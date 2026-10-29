@@ -31,8 +31,14 @@ Ask for it on the command line:
 The game's day and month are Eastern. All four are in **Menu → Reports**,
 under **Loot**.
 
+An item that comes back from the locksmith pool, or that you carry through
+a logout, is a new id to the game and the same item to Hydra. A box handed
+back is the box dropped, by its name and the order the boxes went in. For
+the logout, Hydra asks the game for your whole inventory once you are in
+and again when you type `quit` or `exit`, quietly, and matches the two:
+the same thing in the same container keeps its history. A session that
+ends without a quit keeps the inventory from its login, so what you found
+in it starts afresh next time.
+
 Not yet read: what a mug scatters to the ground beyond its silver, gem and
-skin appraisals you do by hand, and the furrier. An item that comes back
-from the locksmith pool, or that you carry through a logout, is a new id to
-the game; keeping it the same item across those is built but not yet wired
-to play.
+skin appraisals you do by hand, and the furrier.

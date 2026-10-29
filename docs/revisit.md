@@ -429,27 +429,29 @@ heading held in it, not over rooms alone. Open with it:
   save, move between mine and everyone's, take away; `.alias edit
   [trigger]` opens it. Built, not run live.
 - **Loot tracked**: `hydra-loot` holds item identity (an item row and
-  the ids it has worn: `items`, `item_ids`; the relog walk of two
-  inventories; the pool link by short name and order), tested, wired to
-  nothing yet. The model reads loot (`state/loot.rs`): a search's
-  creature, silver and items, a mug's silver, a box opened and its coins,
-  a shop appraisal, a sale with its item; each a `LootEvent` the session
-  sends as `Event::Loot`; `hydra-loot`'s recorder (a thread a session)
-  writes each as `loot_events` rows against item rows the keeper makes,
-  and forgets the session's ids on a reconnect. Not run live. The pool
-  link and the relog walk are not wired: the pool needs the drop-off and
-  return lines read (the model does not yet), the walk the inventory at
-  login. Not read: what a mug
+  the ids it has worn: `items`, `item_ids`), tested; the model reads loot
+  (`state/loot.rs`): a search's creature, silver and items, a mug's
+  silver, a box opened and its coins, a shop appraisal, a sale with its
+  item, a box dropped at the locksmith pool (the thing a hand held last
+  by that noun) and handed back; each a `LootEvent` the session sends as
+  `Event::Loot`; `hydra-loot`'s recorder (a thread a session) writes each
+  as `loot_events` rows against item rows the keeper makes, links a box
+  back from the pool to the one dropped by short name and order (the pool
+  rebuilt from the rows when the recorder opens), and forgets the
+  session's ids on a reconnect. The whole inventory is asked of the game
+  quietly once the login burst is over and again when `quit` or `exit`
+  is typed alone (`hydra-table`'s `quit_rule`, up to three seconds), kept
+  in `carried`, and the new one walked against the last so each item
+  carried through a relog keeps its row under its new id. Not run live.
+  A session that ends without a quit keeps the login inventory: what was
+  found in it is a new item next time. Pages of a big container are not
+  asked for (no recorded answer ever had one). Not read: what a mug
   scatters (only the room's objects after it say), gem and skin
-  appraisals by the character (none in the logs), the furrier. `.loot` (today, all, creatures, cap) and the Reports
-  window's Loot family read it; the keeper adopts an item another
-  character of the household saw under the same id within a day, so a
-  find sold by another is credited to the finder. Next: the pool and
-  relog wiring; the reports grow with play. Open: the relog
-  walk needs the inventory at login, which only `_inventory manager`
-  gives, so a quiet ask at login is wanted (the author's call); the
-  snapshot lists a container's items by id, not the game's order, so two
-  of one name match in id order.
+  appraisals by the character (none in the logs), the furrier. `.loot`
+  (today, all, creatures, cap) and the Reports window's Loot family read
+  it; the keeper adopts an item another character of the household saw
+  under the same id within a day, so a find sold by another is credited
+  to the finder. Next: the reports grow with play.
 - **The experience baseline across sessions** (`hydra-exp`'s `Tracker`):
   the first bar of a session sets the baseline, so a gain between a
   session's end and the next's first bar is not counted; seeding it from

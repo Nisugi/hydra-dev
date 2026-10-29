@@ -381,6 +381,25 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX loot_events_who ON loot_events(instance, character, at);
     CREATE INDEX loot_events_item ON loot_events(item_id, at);",
+    // 8: what a character carried when the game was last asked (at login
+    // and before a quit), one row an item in the game's order: `exist` its
+    // id then, `place` its container's name or `worn`, `name` its own.
+    // Replaced whole each time, and walked against the inventory the next
+    // login shows, so each item's old id becomes its new one. New
+    // `loot_events` kinds: `pool_dropped` (`item_id` the box, `subject`
+    // its name, `amount` the fee, `worth` the tip) and `pool_returned`
+    // (`item_id` the box, `exist` its new id), `pool_returned_ambiguous`
+    // when another box of the same short name was waiting too.
+    "CREATE TABLE carried (
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        exist TEXT NOT NULL,
+        place TEXT NOT NULL,
+        name TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (instance, character, position)
+    );",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the
