@@ -404,3 +404,4 @@ attack	cast		379		group=third_person_spell	(?<attacker>.+?) brings (?:his|her|it
 attack	area_cast		380		group=third_person_spell	(?<attacker>.+?) turns both palms skyward, the glow about (?:him|her|it) almost blinding!
 attack	area_cast		381		group=third_person_spell	(?<attacker>.+?) releases an ululating note!
 attack	hidden_fire		382		group=third_person	An? .+? arrow flies out of the shadows toward (?<target>[^!]+)!
+attack	divine_wrath		383		group=spell	A shadowy figure briefly materializes behind (?<target>[^,]+), and .+? silently shudders\.

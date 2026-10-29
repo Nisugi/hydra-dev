@@ -260,7 +260,7 @@ impl Facts {
     pub fn read(reader: &Reader, who: &Who, now: i64) -> Result<Self, Error> {
         let pulses = reader.pulses(who, hydra_exp::report::day_start(now), now + 1)?;
         let today = hydra_exp::report::Totals::of(&pulses).map_or(0, |totals| totals.total());
-        let (per_hour, _) = hydra_exp::report::rate(&pulses);
+        let (per_hour, _, _) = hydra_exp::report::rate(&pulses);
         let pulse = reader
             .last_pulses(who, 1)?
             .first()

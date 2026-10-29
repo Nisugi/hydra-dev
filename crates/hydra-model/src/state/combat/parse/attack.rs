@@ -7,9 +7,16 @@
 
 use crate::state::combat::attack::{AttackLine, TargetKind, attackerless_line, swing_weapon};
 use crate::state::combat::damage::DamageLine;
+use crate::state::combat::defs::{Role, defs};
 use crate::state::combat::event::{Confidence, EventTarget, Hit, ParentFlare};
 use crate::state::combat::resolution::ResolutionKind;
+use crate::state::combat::target::Actor;
+use crate::state::combat::tracker::ForeignSpell;
 use crate::state::lines::ChunkLine;
+
+/// How long a nearby player's multi-round spell stays theirs after its last
+/// round, with no closing line seen.
+const FOREIGN_SPELL_SECONDS: u32 = 60;
 
 use super::TREMOR_SECONDS;
 use super::cursor::{Cursor, EvId, ReleasedParent, starts_you};
@@ -282,6 +289,7 @@ impl Cursor<'_> {
         }
         let eff_foreign = atk.foreign_caster
             || (self.foreign_latch.is_some() && atk.attacker.is_none() && !our_2p);
+        let (eff_foreign, carried_caster) = self.foreign_spell_round(&atk, text, eff_foreign);
 
         // A creature's cast is two lines, the gesture and the spell, and
         // the roll follows the second: the second line is the same attack,
@@ -312,6 +320,9 @@ impl Cursor<'_> {
                 != Some(true);
         let mut ev = self.blank(&atk.name, target);
         ev.attacker.clone_from(&atk.attacker);
+        if carried_caster.is_some() {
+            ev.attacker = carried_caster;
+        }
         ev.inbound = atk.inbound;
         ev.foreign_caster = eff_foreign;
         // A shake of the ground is the last stomp's warding roll on us.
@@ -506,6 +517,118 @@ impl Cursor<'_> {
             }
         } else if e.attacker.is_none() && !matches!(name, "unknown" | "companion") && !e.released {
             self.tracker.active_assault = None;
+        }
+    }
+
+    /// Whether a nearby player's cast or multi-round spell is still fresh
+    /// at this chunk's time.
+    fn fresh(then: Option<u32>, now: Option<u32>) -> bool {
+        then.zip(now)
+            .is_none_or(|(then, now)| now.saturating_sub(then) <= FOREIGN_SPELL_SECONDS)
+    }
+
+    /// A nearby player's gesture arms a latch for the multi-round spell it
+    /// may be: the rounds name nobody and come chunks apart, between our
+    /// own swings, so a round of a spell the `foreign_spell` table knows
+    /// binds the latch to that spell, and every round after is the
+    /// caster's while the latch holds. Whether this line is foreign, and
+    /// the caster it carries when the latch says so.
+    fn foreign_spell_round(
+        &mut self,
+        atk: &AttackLine,
+        text: &str,
+        eff_foreign: bool,
+    ) -> (bool, Option<Actor>) {
+        let now = self.at;
+        // The gesture: a nearby player's cast arms the latch, or keeps the
+        // caster's own latch fresh. Another caster's bound spell in flight
+        // is left to finish.
+        if atk.foreign_caster
+            && atk.name == "cast"
+            && let Some(caster) = atk.attacker.as_ref().filter(|a| a.is_player())
+        {
+            match self.tracker.foreign_spell.as_mut() {
+                Some(f) if f.caster.name == caster.name => f.at = now,
+                Some(f) if f.name.is_some() && Self::fresh(f.at, now) => {}
+                _ => {
+                    self.tracker.foreign_spell = Some(ForeignSpell {
+                        caster: caster.clone(),
+                        name: None,
+                        at: now,
+                    });
+                }
+            }
+            return (eff_foreign, None);
+        }
+        let spell_round =
+            atk.group.contains("spell") && atk.attacker.is_none() && !starts_you(text);
+        if !spell_round {
+            return (eff_foreign, None);
+        }
+        let latchable = defs()
+            .family("foreign_spell")
+            .iter()
+            .any(|d| d.name == atk.name);
+        if eff_foreign {
+            // Foreign by the chunk's own latch: a multi-round spell's round
+            // binds the latch to the caster the gesture named. Any other
+            // spell of theirs leaves the latch as it is.
+            let caster = self.foreign_latch.as_deref().map(Actor::unlinked);
+            if latchable && let Some(caster) = &caster {
+                self.tracker.foreign_spell = Some(ForeignSpell {
+                    caster: caster.clone(),
+                    name: Some(atk.name.clone()),
+                    at: now,
+                });
+            }
+            return (true, caster);
+        }
+        // Our own opening of this spell, fresh: its rounds are ours.
+        if self
+            .tracker
+            .own_spell
+            .as_ref()
+            .is_some_and(|(name, at)| *name == atk.name && Self::fresh(Some(*at), now))
+        {
+            return (false, None);
+        }
+        if latchable
+            && let Some(f) = self.tracker.foreign_spell.as_mut()
+            && f.name.as_deref().is_none_or(|n| n == atk.name)
+            && Self::fresh(f.at, now)
+        {
+            f.name = Some(atk.name.clone());
+            f.at = now;
+            return (true, Some(f.caster.clone()));
+        }
+        (false, None)
+    }
+
+    /// A nearby player's multi-round spell let go: the caster's closing
+    /// line names them; our own opening of that spell makes its rounds
+    /// ours for a while, whoever gestured nearby.
+    pub fn handle_foreign_spell(&mut self, line: &ChunkLine) {
+        let text = line.text();
+        if let Some((def, caps)) = defs().first_match_with_role("foreign_spell", Role::End, &text) {
+            let caster = caps.name("attacker").map(|m| m.as_str().trim());
+            if self.tracker.foreign_spell.as_ref().is_some_and(|f| {
+                f.name.as_deref() == Some(def.name.as_str())
+                    && caster.is_none_or(|c| c == f.caster.name)
+            }) {
+                self.tracker.foreign_spell = None;
+            }
+        } else if let Some((def, _)) =
+            defs().first_match_with_role("foreign_spell", Role::Own, &text)
+        {
+            if self
+                .tracker
+                .foreign_spell
+                .as_ref()
+                .is_some_and(|f| f.name.as_deref() == Some(def.name.as_str()))
+            {
+                self.tracker.foreign_spell = None;
+            }
+            self.tracker.own_spell = Some((def.name.clone(), self.at.unwrap_or(0)));
         }
     }
 

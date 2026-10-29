@@ -6,10 +6,37 @@ use std::collections::BTreeMap;
 use crate::state::combat::defs::defs;
 use crate::state::combat::event::{AttackEvent, ChunkFacts, EventTarget, Fact};
 use crate::state::combat::outcome::OutcomeKind;
+use crate::state::combat::target::Actor;
 
 use super::cursor::Cursor;
 
 impl Cursor<'_> {
+    /// Orphaned rolls no attack claimed (trailing rider maneuvers, a
+    /// bespoke initiation): a synthetic unknown bound to the creature being
+    /// fought. Without it, 21% of exchanges were measured lost. Rolls that
+    /// followed a nearby player's lines are theirs.
+    fn bind_orphaned_rolls(&mut self) {
+        if self.pending_resolutions.is_empty() {
+            return;
+        }
+        let anchor = self.current_target.clone().or_else(|| {
+            self.events
+                .last()
+                .and_then(|&id| self.ev(id).target.creature().cloned())
+        });
+        let Some(anchor) = anchor.filter(|a| a.id.is_some()) else {
+            return;
+        };
+        let mut ev = self.blank("unknown", EventTarget::Creature(anchor));
+        ev.resolutions.append(&mut self.pending_resolutions);
+        if let Some(name) = &self.foreign_latch {
+            ev.attacker = Some(Actor::unlinked(name));
+            ev.foreign_caster = true;
+        }
+        let id = self.open(ev);
+        self.events.push(id);
+    }
+
     /// Close the chunk and produce its facts.
     pub fn finish(mut self) -> ChunkFacts {
         // A shake of the ground that did not fell us: the game prints
@@ -46,22 +73,7 @@ impl Cursor<'_> {
             }
         }
 
-        // Orphaned rolls no attack claimed (trailing rider maneuvers, a
-        // bespoke initiation): a synthetic unknown bound to the creature
-        // being fought. Without it, 21% of exchanges were measured lost.
-        if !self.pending_resolutions.is_empty() {
-            let anchor = self.current_target.clone().or_else(|| {
-                self.events
-                    .last()
-                    .and_then(|&id| self.ev(id).target.creature().cloned())
-            });
-            if let Some(anchor) = anchor.filter(|a| a.id.is_some()) {
-                let mut ev = self.blank("unknown", EventTarget::Creature(anchor));
-                ev.resolutions.append(&mut self.pending_resolutions);
-                let id = self.open(ev);
-                self.events.push(id);
-            }
-        }
+        self.bind_orphaned_rolls();
 
         // The orphan sink: targetless, never applied, exists for recorders.
         if !self.orphan_hits.is_empty()

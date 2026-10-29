@@ -156,6 +156,9 @@ pub enum Role {
     Start,
     /// A bracket's closing line.
     End,
+    /// `foreign_spell`: our own opening of the spell, which lets a nearby
+    /// player's latch on it go.
+    Own,
     /// `attack_class`: the world did it (frigid wind).
     Environmental,
     /// `attack_class`: our own gear did it (thorn recoil).
@@ -174,6 +177,7 @@ impl Role {
             "remove" => Self::Remove,
             "start" => Self::Start,
             "end" => Self::End,
+            "own" => Self::Own,
             "environmental" => Self::Environmental,
             "self_inflicted" => Self::SelfInflicted,
             "room_targeted" => Self::RoomTargeted,

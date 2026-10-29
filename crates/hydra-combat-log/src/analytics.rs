@@ -2054,7 +2054,7 @@ fn gemstone_lines(
         )?;
         let rank = match key {
             -1 => "not equipped".to_owned(),
-            -2 => "set unknown".to_owned(),
+            -2 => "before the set was read".to_owned(),
             rank => format!("rank {rank}"),
         };
         table.push(vec![

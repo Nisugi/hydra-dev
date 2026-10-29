@@ -59,6 +59,19 @@ pub struct ActiveAssault {
 /// first, and counted: nothing is dropped without saying so.
 pub const MAX_PENDING_CHUNKS: usize = 64;
 
+/// A nearby player's cast in flight: who gestured, the def name of the
+/// multi-round spell it turned out to be once a round named it, and when
+/// the caster was last seen at it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignSpell {
+    /// The caster, as the gesture named them.
+    pub caster: Actor,
+    /// The rounds' def name (`divine_wrath`), once a round bound it.
+    pub name: Option<String>,
+    /// The chunk time of the gesture or the last round.
+    pub at: Option<u32>,
+}
+
 /// The combat consumer's state between chunks.
 #[derive(Clone, Default)]
 pub struct CombatTracker {
@@ -75,6 +88,13 @@ pub struct CombatTracker {
     /// The last creature stomp: when, and who. Every shake of the ground
     /// within its tremor is that creature's warding roll on the room.
     pub(super) tremors: Option<(u32, Actor)>,
+    /// A nearby player's multi-round spell under way. Its later rounds name
+    /// nobody and come chunks apart, between our own swings: each is the
+    /// caster's until the caster's closing line, or the rounds stop.
+    pub(super) foreign_spell: Option<ForeignSpell>,
+    /// Our own opening of a multi-round spell, by def name and chunk
+    /// time: its rounds are ours whoever gestured nearby.
+    pub(super) own_spell: Option<(String, u32)>,
     /// The crit tables, when the session has provided them.
     crit: Option<Arc<CritTables>>,
     /// Facts not yet drained by a consumer, oldest first.
@@ -95,6 +115,8 @@ impl std::fmt::Debug for CombatTracker {
             .field("active_assault", &self.active_assault)
             .field("volley_round", &self.volley_round)
             .field("tremors", &self.tremors)
+            .field("foreign_spell", &self.foreign_spell)
+            .field("own_spell", &self.own_spell)
             .field("crit_tables", &self.crit.is_some())
             .field("pending", &self.pending.len())
             .field("dropped", &self.dropped)

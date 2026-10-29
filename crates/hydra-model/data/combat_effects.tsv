@@ -362,3 +362,5 @@ ucs	smite_removed		6	i	markup=1	^ *The crimson mist surrounding .+<a exist="([0-
 ucs_tier	decent		1		tier=1	
 ucs_tier	good		2		tier=2	
 ucs_tier	excellent		3		tier=3	
+foreign_spell	divine_wrath	end	1			(?<attacker>.+?)'s gaze refocuses again, and (?:he|she) seems a bit less sure of (?:him|her)self\.
+foreign_spell	divine_wrath	own	2			As you pour your soul into an appeal to .+?, you know that you are heard\.

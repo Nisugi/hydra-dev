@@ -566,3 +566,102 @@ mod hunt_log_defs {
         );
     }
 }
+
+/// A nearby player's Divine Wrath: its rounds name nobody and come chunks
+/// apart, between our own shots. Each is the caster's until the caster's
+/// closing line.
+mod foreign_divine_wrath {
+    use super::*;
+
+    fn dicate() -> String {
+        bolded(-10_070_682, "Dicate", "Dicate")
+    }
+    fn masto() -> String {
+        bolded(
+            1_150_514_256,
+            "mastodon",
+            "a spectral armored battle mastodon",
+        )
+    }
+    fn warg() -> String {
+        bolded(1_150_748_671, "warg", "a niveous giant warg")
+    }
+    fn round(target: &str) -> Vec<String> {
+        vec![
+            format!(
+                "A shadowy figure briefly materializes behind {target}, and a silent scream courses over {target}'s visage."
+            ),
+            "  CS: +485 - TD: +377 + CvA: +25 + d100: +31 == +164".to_owned(),
+            "  Warding failed!".to_owned(),
+            "   ... and hits for 32 points of damage!".to_owned(),
+            format!(
+                "As the figure vanishes into thin air, a dagger protruding from {target}'s back gleams brightly before it, too, dissolves away."
+            ),
+        ]
+    }
+    fn refs(lines: &[String]) -> Vec<&str> {
+        lines.iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn every_round_is_the_casters_until_the_closing_line() {
+        let mut state = GameState::default();
+        // The gesture comes in a chunk of its own, the rounds later.
+        let gesture = [format!("{} gestures at {}.", dicate(), masto())];
+        let _ = run(&mut state, &refs(&gesture));
+        let f = run(&mut state, &refs(&round(&masto())));
+        let wrath = f
+            .events
+            .iter()
+            .find(|e| e.name == "divine_wrath")
+            .unwrap_or_else(|| panic!("a divine_wrath event, got {:?}", names(&f)));
+        assert!(wrath.foreign_caster, "the first round is Dicate's");
+        assert_eq!(
+            wrath.attacker.as_ref().map(|a| a.name.as_str()),
+            Some("Dicate")
+        );
+
+        // Our own shot between the rounds.
+        let shot = [
+            "You nock a faewood arrow fletched with plain white feathers in your glowbark long bow.".to_owned(),
+            format!("You take aim and fire a faewood arrow at {}!", warg()),
+            "  AS: +627 vs DS: +388 with AvD: +20 + d100 roll: +44 = +303".to_owned(),
+            "   ... and hit for 14 points of damage!".to_owned(),
+        ];
+        let f = run(&mut state, &refs(&shot));
+        let fire = f
+            .events
+            .iter()
+            .find(|e| e.name == "fire")
+            .expect("our fire");
+        assert!(!fire.foreign_caster, "our shot stays ours");
+
+        // A later round, in a chunk of its own, with nobody named.
+        let f = run(&mut state, &refs(&round(&masto())));
+        let wrath = f
+            .events
+            .iter()
+            .find(|e| e.name == "divine_wrath")
+            .unwrap_or_else(|| panic!("a divine_wrath event, got {:?}", names(&f)));
+        assert!(wrath.foreign_caster, "a later round is still Dicate's");
+        assert_eq!(
+            wrath.attacker.as_ref().map(|a| a.name.as_str()),
+            Some("Dicate")
+        );
+
+        // The closing line lets the latch go: the next nameless round is
+        // nobody's in particular, as before.
+        let close = [format!(
+            "{}'s gaze refocuses again, and he seems a bit less sure of himself.",
+            dicate()
+        )];
+        let _ = run(&mut state, &refs(&close));
+        let f = run(&mut state, &refs(&round(&masto())));
+        let wrath = f
+            .events
+            .iter()
+            .find(|e| e.name == "divine_wrath")
+            .unwrap_or_else(|| panic!("a divine_wrath event, got {:?}", names(&f)));
+        assert!(!wrath.foreign_caster, "after the close the latch is gone");
+    }
+}

@@ -37,7 +37,12 @@ pub fn thanks(line: &str) -> Option<Thanks> {
 pub fn reward(line: &str) -> Option<String> {
     let rest = line.trim().strip_prefix(REWARD)?;
     let named = rest.split_once('!').map_or(rest, |(named, _)| named);
+    // A bounty boost's line says it twice: `You have earned the following
+    // reward: You have been awarded 2 Bounty Boosts!`
     let named = named.trim();
+    let named = named
+        .strip_prefix("You have been awarded ")
+        .unwrap_or(named);
     (!named.is_empty()).then(|| named.to_owned())
 }
 

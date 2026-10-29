@@ -157,6 +157,7 @@ pub(super) fn parse_chunk(
         c.handle_flare(&mut ctx, line);
         c.handle_ensorcell_benefit(&ctx, line);
         c.handle_sequence(line);
+        c.handle_foreign_spell(line);
         c.handle_assault(&ctx, line);
         c.handle_target_switch(&ctx);
         c.handle_rolls(&mut ctx, line);

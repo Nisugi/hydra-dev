@@ -140,7 +140,7 @@ pub fn session(name: &str, pulses: &[Pulse]) -> Vec<String> {
     match (pulses.first(), Totals::of(pulses)) {
         (Some(first), Some(totals)) => totals.said(&format!(
             "Session report for {name} (since {})",
-            clock(first.stamp.at)
+            stamp(first.stamp.at)
         )),
         _ => vec![format!("No session data yet for {name}.")],
     }
@@ -259,12 +259,18 @@ pub fn daily(pulses: &[Pulse], now: i64) -> Vec<String> {
     lines
 }
 
+/// A normal pulse that absorbed something: experience, or ascension alone
+/// at the cap.
+fn absorbed(p: &Pulse) -> bool {
+    p.source == Source::Normal && (p.exp_gained > 0 || p.axp_gained > 0)
+}
+
 /// Seconds between consecutive normal pulses, gaps left out. `pulses`
 /// in either order.
 fn intervals(pulses: &[Pulse]) -> Vec<i64> {
     pulses
         .iter()
-        .filter(|p| p.source == Source::Normal && p.exp_gained > 0)
+        .filter(|p| absorbed(p))
         .map(|p| p.stamp.at)
         .collect::<Vec<_>>()
         .windows(2)
@@ -315,12 +321,13 @@ pub fn timing(pulses: &[Pulse]) -> Vec<String> {
 }
 
 /// Experience per hour over `pulses` (oldest first), on the time spent
-/// absorbing: a gap counts as one pulse's worth, not its length.
+/// absorbing: a gap counts as one pulse's worth, not its length. At the
+/// cap nothing but ascension moves, and the rate is ascension's, so named.
 #[must_use]
-pub fn rate(pulses: &[Pulse]) -> (i64, i64) {
+pub fn rate(pulses: &[Pulse]) -> (i64, i64, &'static str) {
     let times: Vec<i64> = pulses
         .iter()
-        .filter(|p| p.source == Source::Normal && p.exp_gained > 0)
+        .filter(|p| absorbed(p))
         .map(|p| p.stamp.at)
         .collect();
     let active: i64 = times
@@ -330,13 +337,18 @@ pub fn rate(pulses: &[Pulse]) -> (i64, i64) {
             if gap <= GAP { gap } else { PULSE_STAND_IN }
         })
         .sum();
-    let gained: i64 = pulses.iter().map(|p| p.exp_gained).sum();
+    let exp: i64 = pulses.iter().map(|p| p.exp_gained).sum();
+    let (gained, unit) = if exp > 0 {
+        (exp, "exp")
+    } else {
+        (pulses.iter().map(|p| p.axp_gained).sum(), "ascension")
+    };
     let per_hour = if active > 0 {
         gained * 3600 / active
     } else {
         0
     };
-    (per_hour, active)
+    (per_hour, active, unit)
 }
 
 /// The level reached, and how long to the next at today's pace.
@@ -430,17 +442,15 @@ pub fn snapshots(kind: SnapshotKind, latest: &[Snapshot], today: &[Snapshot]) ->
 fn bonus_lines(pulses: &[Pulse]) -> Vec<String> {
     let mut lines = Vec::new();
     let mut groups: Vec<(String, usize, i64)> = Vec::new();
-    for p in pulses
-        .iter()
-        .filter(|p| p.source == Source::Normal && p.exp_gained > 0)
-    {
+    for p in pulses.iter().filter(|p| absorbed(p)) {
         let label = bonuses(p);
+        let gained = p.exp_gained + p.axp_gained;
         match groups.iter_mut().find(|(l, _, _)| *l == label) {
             Some(group) => {
                 group.1 += 1;
-                group.2 += p.exp_gained;
+                group.2 += gained;
             }
-            None => groups.push((label, 1, p.exp_gained)),
+            None => groups.push((label, 1, gained)),
         }
     }
     if !groups.is_empty() {
@@ -452,7 +462,7 @@ fn bonus_lines(pulses: &[Pulse]) -> Vec<String> {
             #[allow(clippy::cast_precision_loss)]
             let share = *count as f64 * 100.0 / all as f64;
             lines.push(format!(
-                "  {label:<24} {count:>6} pulses ({share:>5.1}%)  {gained:>9} exp"
+                "  {label:<24} {count:>6} pulses ({share:>5.1}%)  {gained:>9} gained"
             ));
         }
     }
@@ -525,7 +535,7 @@ pub fn range(name: &str, pulses: &[Pulse], from: i64, to: i64) -> Vec<String> {
         ];
     };
     let first = &pulses[0];
-    let (per_hour, active) = rate(pulses);
+    let (per_hour, active, unit) = rate(pulses);
     #[allow(clippy::cast_precision_loss)]
     let pct = |part: i64| {
         if totals.total() > 0 {
@@ -591,7 +601,7 @@ pub fn range(name: &str, pulses: &[Pulse], from: i64, to: i64) -> Vec<String> {
         active / 3600,
         active % 3600 / 60
     ));
-    lines.push(format!("  Rate:         {per_hour} exp/hour (active)"));
+    lines.push(format!("  Rate:         {per_hour} {unit}/hour (active)"));
     lines.push(format!("  Total Pulses: {}", totals.pulses));
     if let Some(left) = pulses.iter().rev().find_map(|p| p.until_next)
         && left > 0
@@ -670,7 +680,7 @@ mod tests {
             // An hour away: a gap, counted as thirty seconds.
             pulse(3660, 1180, 60, Source::Normal),
         ];
-        let (per_hour, active) = rate(&rows);
+        let (per_hour, active, _) = rate(&rows);
         assert_eq!(active, 90);
         assert_eq!(per_hour, 240 * 3600 / 90);
     }

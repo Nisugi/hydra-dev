@@ -106,9 +106,19 @@ pub fn everyone(today: &str, latest: &[Reward], done: &[bool]) -> Vec<String> {
     }
     let mut lines = vec![format!("Login rewards, today is {today}:")];
     for (r, &in_today) in latest.iter().zip(done) {
+        // A name on two instances is told apart by the instance.
+        let twice = latest
+            .iter()
+            .filter(|o| o.who.character == r.who.character)
+            .count()
+            > 1;
+        let who = if twice {
+            format!("{} ({})", r.who.character, r.who.instance)
+        } else {
+            r.who.character.clone()
+        };
         lines.push(format!(
-            "{:<14} {}  {}  {}",
-            r.who.character,
+            "{who:<14} {}  {}  {}",
             r.day,
             named(r),
             if in_today {
