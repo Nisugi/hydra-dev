@@ -26,6 +26,6 @@ pub mod report;
 pub mod tracker;
 
 pub use catalog::{CATALOG, Entry, Takes};
-pub use command::{Asked, HELP, HuntPick, Span, answer, parse, read, run};
+pub use command::{Asked, HELP, HuntPick, Span, answer, parse, read, read_report, run, run_report};
 pub use recorder::{names_a_snapshot, start};
 pub use tracker::{BOUNTY_WINDOW, Tracker};

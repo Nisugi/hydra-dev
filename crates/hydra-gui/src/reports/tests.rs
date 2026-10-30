@@ -61,12 +61,12 @@ fn an_empty_ledger_answers_with_no_characters_and_a_plain_report() {
         panic!("report");
     };
     assert_eq!(command, "cstats intercepts all");
-    assert_eq!(lines, ["No hunts recorded yet."]);
+    assert_eq!(lines.text(), ["No hunts recorded yet."]);
     let Reply::Report(_, _, Ok(lines)) = run(&dir, Ask::Report(nisugi(), "exp today".to_owned()))
     else {
         panic!("exp today");
     };
-    assert!(!lines.is_empty());
+    assert!(!lines.text().is_empty());
     let Reply::Report(_, _, Err(why)) = run(&dir, Ask::Report(nisugi(), "exp clean".to_owned()))
     else {
         panic!("a word that writes is refused");
@@ -120,10 +120,10 @@ fn a_report_clicked_is_asked_for_and_shown() {
     crate::logs::lock(&inbox).push(Reply::Report(
         nisugi(),
         "cstats intercepts".to_owned(),
-        Ok(vec![
+        Ok(hydra_report::Report::from_lines(vec![
             "=== INTERCEPTS - SESSION #3 ===".to_owned(),
             hydra_combat_log::link("[barkskin]", "cstats flare barkskin"),
-        ]),
+        ])),
     ));
     harness.run();
     assert!(
@@ -168,7 +168,9 @@ fn an_experience_report_is_listed_searched_and_asked_for() {
     crate::logs::lock(&inbox).push(Reply::Report(
         nisugi(),
         "exp today".to_owned(),
-        Ok(vec!["Nisugi today".to_owned()]),
+        Ok(hydra_report::Report::from_lines(vec![
+            "Nisugi today".to_owned(),
+        ])),
     ));
     harness.state_mut().search = "pulses".to_owned();
     harness.run();
@@ -231,10 +233,9 @@ fn an_export_writes_the_report_shown_and_a_closed_hunt_runs_it_again() {
     crate::logs::lock(&reports.inbox()).push(Reply::Report(
         nisugi(),
         "cstats intercepts".to_owned(),
-        Ok(vec![hydra_combat_log::link(
-            "[barkskin]",
-            "cstats flare barkskin",
-        )]),
+        Ok(hydra_report::Report::from_lines(vec![
+            hydra_combat_log::link("[barkskin]", "cstats flare barkskin"),
+        ])),
     ));
     reports.take_replies();
     reports.hunts_closed(1);

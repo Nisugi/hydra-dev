@@ -28,6 +28,7 @@ hydra-survey = { path = "../hydra-survey" }
 # The Reports window: the ledger's characters, and the experience and
 # combat reports run against the ledger file.
 hydra-ledger = { path = "../hydra-ledger" }
+hydra-report = { path = "../hydra-report" }
 hydra-exp = { path = "../hydra-exp" }
 hydra-rewards = { path = "../hydra-rewards" }
 hydra-silver = { path = "../hydra-silver" }

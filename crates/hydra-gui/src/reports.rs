@@ -18,22 +18,23 @@
 //!
 //! The reports are the command families' own (`hydra_exp`,
 //! `hydra_combat_log`): the window composes the command, runs it on a
-//! thread of its own against the ledger file, and draws the answer. Only
-//! the reports: what writes the ledger is typed, never clicked. Nothing is
-//! sent to the game.
+//! thread of its own against the ledger file, and draws the answer as
+//! blocks (`hydra_report`): a heading, facts, a table sortable by a click
+//! on a header, a chart painted in the theme's colours, a note, or lines
+//! of text with their links live (`draw`). Only the reports: what writes
+//! the ledger is typed, never clicked. Nothing is sent to the game.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use hydra_combat_log::Listing;
 use hydra_ledger::{Ledger, Who};
-use hydra_session::notice::{NoticeLink, Span};
+use hydra_report::Report;
 use hydra_ui::theme::Token;
-use hydra_ui::{RunLink, StyledRun};
 
-use crate::text;
 use crate::theme;
 
+pub(crate) mod draw;
 #[cfg(test)]
 mod tests;
 
@@ -153,8 +154,8 @@ pub(crate) enum Reply {
     Characters(Result<Vec<Who>, String>),
     /// The flares recorded for this character.
     Flares(Who, Vec<String>),
-    /// A report's lines, or what was wrong, for the command asked.
-    Report(Who, String, Result<Vec<String>, String>),
+    /// A report's blocks, or what was wrong, for the command asked.
+    Report(Who, String, Result<Report, String>),
     /// Where an export went, or what was wrong.
     Exported(Result<std::path::PathBuf, String>),
 }
@@ -167,10 +168,12 @@ pub(crate) type Inbox = Arc<Mutex<Vec<Reply>>>;
 struct Shown {
     /// The command it answers.
     command: String,
-    /// Its lines as spans, or what was wrong.
-    lines: Result<Vec<Vec<Span>>, String>,
+    /// Its blocks, or what was wrong.
+    report: Result<Report, String>,
     /// The page and the pages, when it is a page of a listing.
     pages: Option<(usize, usize)>,
+    /// How its tables are sorted, by a click on a header.
+    sort: draw::Sort,
 }
 
 /// The Reports window's own state, kept while Hydra runs.
@@ -294,8 +297,9 @@ impl Reports {
                 Reply::Characters(Err(why)) => {
                     self.shown = Some(Shown {
                         command: String::new(),
-                        lines: Err(why),
+                        report: Err(why),
                         pages: None,
+                        sort: None,
                     });
                 }
                 Reply::Flares(who, flares) => {
@@ -307,16 +311,20 @@ impl Reports {
                     self.said = Some(format!("Written to {}", path.display()));
                 }
                 Reply::Exported(Err(why)) => self.said = Some(why),
-                Reply::Report(who, command, lines) => {
+                Reply::Report(who, command, report) => {
                     // Only the answer to what the pane waits for is shown.
                     if self.who.as_ref() == Some(&who)
                         && self.history.get(self.at) == Some(&command)
                     {
-                        let pages = lines.as_deref().ok().and_then(hydra_combat_log::paged);
+                        let pages = report
+                            .as_ref()
+                            .ok()
+                            .and_then(|report| hydra_combat_log::paged(&report.text()));
                         self.shown = Some(Shown {
                             command,
-                            lines: lines.map(|lines| hydra_combat_log::linked(&lines)),
+                            report,
                             pages,
+                            sort: None,
                         });
                     }
                 }
@@ -354,10 +362,11 @@ impl Reports {
         let (Some(who), Some(shown)) = (self.who.clone(), self.shown.as_ref()) else {
             return;
         };
-        let Ok(lines) = &shown.lines else {
+        let Ok(report) = &shown.report else {
             return;
         };
-        let text: String = lines
+        // The text rendering, its links as their words alone.
+        let text: String = hydra_combat_log::linked(&report.text())
             .iter()
             .map(|line| {
                 line.iter()
@@ -565,7 +574,10 @@ impl Reports {
                 {
                     self.run_at(self.at);
                 }
-                let exportable = self.shown.as_ref().is_some_and(|shown| shown.lines.is_ok());
+                let exportable = self
+                    .shown
+                    .as_ref()
+                    .is_some_and(|shown| shown.report.is_ok());
                 if ui
                     .add_enabled(exportable, egui::Button::new("Export"))
                     .on_hover_text("Write the report shown to a file in the data folder's reports")
@@ -716,38 +728,18 @@ impl Reports {
             return;
         };
         ui.separator();
-        egui::ScrollArea::both().show(ui, |ui| match &shown.lines {
+        let mut sort = shown.sort;
+        egui::ScrollArea::both().show(ui, |ui| match &shown.report {
             Err(why) => {
                 ui.colored_label(theme::color(ui.ctx(), Token::Warning), why);
             }
-            Ok(lines) => {
-                let palette = theme::palette(ui.ctx());
-                for line in lines {
-                    let runs: Vec<StyledRun> = line
-                        .iter()
-                        .map(|span| StyledRun {
-                            text: span.text.clone(),
-                            monospace: true,
-                            link: span.link.as_ref().map(|link| match link {
-                                NoticeLink::Hydra(command) | NoticeLink::Game(command) => {
-                                    RunLink::Command {
-                                        command: command.clone(),
-                                    }
-                                }
-                                NoticeLink::Url(href) => RunLink::Url { href: href.clone() },
-                            }),
-                            ..StyledRun::default()
-                        })
-                        .collect();
-                    let job = text::job(&runs, ui.style(), &palette);
-                    if let Some(text::Acted::Clicked(RunLink::Command { command }, _)) =
-                        ui.scope(|ui| text::linked(ui, job, &runs)).inner
-                    {
-                        clicked = Some(command);
-                    }
-                }
+            Ok(report) => {
+                clicked = draw::report(ui, report, &mut sort);
             }
         });
+        if let Some(shown) = &mut self.shown {
+            shown.sort = sort;
+        }
         if let Some(command) = clicked {
             self.run(command);
         }
@@ -813,21 +805,21 @@ pub(crate) fn run(data: &Path, ask: Ask) -> Reply {
                     .map_or(0, |d| d.as_secs()),
             )
             .unwrap_or(0);
-            let lines = ledger.and_then(|ledger| {
+            let report = ledger.and_then(|ledger| {
                 let word = command.split_whitespace().next().unwrap_or("");
                 if word.eq_ignore_ascii_case("exp") {
-                    hydra_exp::run(&ledger, &who, &command, now)
+                    hydra_exp::run_report(&ledger, &who, &command, now)
                 } else if word.eq_ignore_ascii_case("rewards") {
-                    hydra_rewards::run(&ledger, &who, &command, now)
+                    hydra_rewards::run(&ledger, &who, &command, now).map(Report::from_lines)
                 } else if word.eq_ignore_ascii_case("silver") {
-                    hydra_silver::run(&ledger, &who, &command, now)
+                    hydra_silver::run(&ledger, &who, &command, now).map(Report::from_lines)
                 } else if word.eq_ignore_ascii_case("loot") {
-                    hydra_loot::run(&ledger, &who, &command, now)
+                    hydra_loot::run(&ledger, &who, &command, now).map(Report::from_lines)
                 } else {
-                    hydra_combat_log::run(&ledger, &who, &command)
+                    hydra_combat_log::run(&ledger, &who, &command).map(Report::from_lines)
                 }
             });
-            Reply::Report(who, command, lines)
+            Reply::Report(who, command, report)
         }
         Ask::Export(who, command, text) => Reply::Exported(export(data, &who, &command, &text)),
     }

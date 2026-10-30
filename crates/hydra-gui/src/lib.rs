@@ -46,6 +46,20 @@ mod pictures;
 mod placement;
 mod play;
 mod reports;
+
+/// The Reports pane drawn alone over a report, for a preview outside the
+/// window: what the pane draws for the blocks a report crate said.
+pub mod preview {
+    /// Draw `report` as the Reports pane does; `sort` keeps how its tables
+    /// are sorted between frames. A link clicked is the command returned.
+    pub fn report_pane(
+        ui: &mut egui::Ui,
+        report: &hydra_report::Report,
+        sort: &mut Option<(usize, usize, bool)>,
+    ) -> Option<String> {
+        crate::reports::draw::report(ui, report, sort)
+    }
+}
 mod settings_menu;
 mod snap;
 mod story_picture;

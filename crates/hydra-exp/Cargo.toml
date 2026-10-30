@@ -12,6 +12,8 @@ hydra-ledger = { path = "../hydra-ledger" }
 hydra-mem = { path = "../hydra-mem" }
 # The experience, favor and resources as the character's state holds them.
 hydra-model = { path = "../hydra-model" }
+# The reports as blocks: charts, tables, facts, drawn by each front end.
+hydra-report = { path = "../hydra-report" }
 # The game's calendar: the day the reports count on.
 hydra-net = { path = "../hydra-net" }
 # The frames heard, for the bar that marks a pulse.

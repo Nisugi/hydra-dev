@@ -37,6 +37,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-travel` | routes and walking them (`.go2`, `.route2`) |
 | `hydra-cast` | typed spells cast: a spell number or spell alias typed becomes a cast (`.ec`) |
 | `hydra-ledger` | the ledger: one database file shared by every character, written by one thread and read by the reports |
+| `hydra-report` | a report as blocks: headings, facts, tables, charts and notes, said by a report crate and drawn by each front end its own way, or rendered as text |
 | `hydra-exp` | experience tracked: every absorption pulse recorded as the mind-state bar states it, and reported on |
 | `hydra-rewards` | the daily login reward: the game's two login lines recorded once a character a day (Eastern), and reported on (`.rewards`) |
 | `hydra-loot` | loot recorded: items as things, one row however many ids the game gives one, and what happened to each (searched, mugged, found, boxed, appraised, sold) |

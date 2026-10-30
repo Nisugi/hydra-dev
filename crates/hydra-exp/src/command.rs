@@ -3,6 +3,7 @@
 
 use hydra_ledger::{Ledger, Pulse, Row, SnapshotKind, Source, Stamp, Who, Writer};
 use hydra_net::eastern;
+use hydra_report::Report;
 
 use crate::{analysis, report};
 
@@ -349,12 +350,22 @@ pub fn answer(
 /// The line is not `exp`, a word is not one of the reports, or the ledger
 /// cannot be read.
 pub fn run(ledger: &Ledger, who: &Who, line: &str, now: i64) -> Result<Vec<String>, String> {
+    run_report(ledger, who, line, now).map(|report| report.text())
+}
+
+/// A whole line answered as blocks, for a window that draws them.
+///
+/// # Errors
+///
+/// The line is not `exp`, a word is not one of the reports, or the ledger
+/// cannot be read.
+pub fn run_report(ledger: &Ledger, who: &Who, line: &str, now: i64) -> Result<Report, String> {
     let line = line.trim().trim_start_matches(['.', ';']);
     let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     if !word.eq_ignore_ascii_case("exp") {
         return Err(format!("{word} is not an experience report."));
     }
-    read(ledger, who, &parse(rest, now)?, now)
+    read_report(ledger, who, &parse(rest, now)?, now)
 }
 
 /// A report read for `who` out of `ledger`, at `now`. Lines, in fixed
@@ -364,15 +375,27 @@ pub fn run(ledger: &Ledger, who: &Who, line: &str, now: i64) -> Result<Vec<Strin
 ///
 /// The ledger cannot be read, or `asked` writes.
 pub fn read(ledger: &Ledger, who: &Who, asked: &Asked, now: i64) -> Result<Vec<String>, String> {
+    read_report(ledger, who, asked, now).map(|report| report.text())
+}
+
+/// A report read for `who` out of `ledger`, at `now`, as blocks. The
+/// reports that add a span up are lines still; the ones across time are
+/// charts and tables.
+///
+/// # Errors
+///
+/// The ledger cannot be read, or `asked` writes.
+pub fn read_report(ledger: &Ledger, who: &Who, asked: &Asked, now: i64) -> Result<Report, String> {
     let name = who.character.as_str();
     let reader = ledger.reader().map_err(|e| e.to_string())?;
     let day = report::day_start(now);
     let read = |from: i64, to: i64| reader.pulses(who, from, to).map_err(|e| e.to_string());
+    let lines = Report::from_lines;
     Ok(match *asked {
-        Asked::Help => HELP.iter().map(|&l| l.to_owned()).collect(),
+        Asked::Help => lines(HELP.iter().map(|&l| l.to_owned()).collect()),
         Asked::Session => {
             let rows = read(now - eastern::DAY, i64::MAX)?;
-            report::session(name, &rows)
+            lines(report::session(name, &rows))
         }
         Asked::Last(only_instant) => {
             let mut rows = reader
@@ -384,10 +407,10 @@ pub fn read(ledger: &Ledger, who: &Who, asked: &Asked, now: i64) -> Result<Vec<S
                 });
                 rows.truncate(SHOWN);
             }
-            report::last(name, &rows, only_instant)
+            lines(report::last(name, &rows, only_instant))
         }
-        Asked::Today => report::today(name, &read(day, i64::MAX)?),
-        Asked::Hour => report::hour(name, &read(now - eastern::HOUR, i64::MAX)?),
+        Asked::Today => lines(report::today(name, &read(day, i64::MAX)?)),
+        Asked::Hour => lines(report::hour(name, &read(now - eastern::HOUR, i64::MAX)?)),
         Asked::Hours(count) => {
             let hours = i64::try_from(count).unwrap_or(24);
             let rows = read(now - hours * eastern::HOUR, i64::MAX)?;
@@ -421,10 +444,13 @@ pub fn read(ledger: &Ledger, who: &Who, asked: &Asked, now: i64) -> Result<Vec<S
             }
             analysis::everyone(&seats, now)
         }
-        Asked::Daily => report::daily(&read(now - 10 * eastern::DAY, i64::MAX)?, now),
+        Asked::Daily => lines(report::daily(
+            &read(now - 10 * eastern::DAY, i64::MAX)?,
+            now,
+        )),
         Asked::Timing => {
             let rows = reader.last_pulses(who, TIMED).map_err(|e| e.to_string())?;
-            report::timing(&rows)
+            lines(report::timing(&rows))
         }
         Asked::Level => {
             let latest = reader.last_pulses(who, 1).map_err(|e| e.to_string())?;
@@ -437,9 +463,9 @@ pub fn read(ledger: &Ledger, who: &Who, asked: &Asked, now: i64) -> Result<Vec<S
             let today = reader
                 .snapshots(who, kind, day, i64::MAX)
                 .map_err(|e| e.to_string())?;
-            report::snapshots(kind, &latest, &today)
+            lines(report::snapshots(kind, &latest, &today))
         }
-        Asked::Report(from, to) => report::range(name, &read(from, to + 1)?, from, to),
+        Asked::Report(from, to) => lines(report::range(name, &read(from, to + 1)?, from, to)),
         Asked::AddGain(_) | Asked::Clean | Asked::Reset | Asked::ConfirmReset => {
             return Err("that changes the ledger: it is typed, never clicked.".to_owned());
         }
@@ -453,7 +479,7 @@ fn hunts_report(
     name: &str,
     pick: HuntPick,
     now: i64,
-) -> Result<Vec<String>, String> {
+) -> Result<Report, String> {
     let (hunts, label) = match pick {
         HuntPick::Last(n) => (
             reader

@@ -1,0 +1,11 @@
+[package]
+name = "hydra-report"
+description = "A report as blocks: headings, facts, tables, charts and notes, said by a report crate and drawn by each front end its own way, or rendered as text"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
