@@ -48,6 +48,34 @@ fn replay(recorder: &mut Recorder, fixture: &str) {
     }
 }
 
+/// Every place a report's blocks show words plainly holds no link marker.
+fn no_raw_markers(report: &hydra_report::Report, asked: &str) {
+    use hydra_report::{Block, Cell, has_link};
+    let plain = |cell: &Cell| match cell {
+        Cell::Link(..) | Cell::Linked(_) => false,
+        other => has_link(&other.words()),
+    };
+    for block in &report.blocks {
+        let raw = match block {
+            Block::Heading(text) | Block::Note(text) => has_link(text),
+            Block::Facts(facts) => facts.iter().any(|(n, v)| has_link(n) || plain(v)),
+            Block::Table(t) => {
+                t.columns.iter().any(|c| has_link(&c.name))
+                    || t.rows.iter().chain(t.footer.iter()).flatten().any(plain)
+            }
+            Block::Chart(c) => {
+                has_link(&c.title)
+                    || c.categories
+                        .iter()
+                        .chain(c.notes.iter())
+                        .any(|t| has_link(t))
+            }
+            Block::Text(_) => false,
+        };
+        assert!(!raw, "{asked}: a link's markers shown plainly in {block:?}");
+    }
+}
+
 fn count(ledger: &Ledger, sql: &str) -> i64 {
     ledger
         .reader()
@@ -258,6 +286,10 @@ fn every_report_answers_over_a_replayed_hunt() {
         let said = answer(&ledger, &who(), &ask);
         assert!(said.is_ok(), "{ask:?}: {said:?}");
         assert!(!said.expect("lines").is_empty(), "{ask:?} said nothing");
+        // A link's markers reach the window only where it draws them as
+        // links: a link cell, a cell of linked words, a line of text.
+        let report = hydra_combat_log::answer_report(&ledger, &who(), &ask).expect("blocks");
+        no_raw_markers(&report, &format!("{ask:?}"));
     }
     // The hunt report names the killed creature's kind.
     let said = answer(

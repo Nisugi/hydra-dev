@@ -160,6 +160,17 @@ fn cell(ui: &mut egui::Ui, cell: &Cell, side: Side) -> Option<String> {
             ui.weak("-");
             None
         }
+        Cell::Linked(text) => {
+            let (indent, rest) = indented(text);
+            ui.add_space(indent);
+            draw_lines(ui, &[rest.to_owned()])
+        }
+        Cell::Text(text) => {
+            let (indent, rest) = indented(text);
+            ui.add_space(indent);
+            ui.label(rest);
+            None
+        }
         other => {
             ui.label(other.words());
             None
@@ -219,6 +230,12 @@ fn draw_table(ui: &mut egui::Ui, table: &Table, index: usize, sort: &mut Sort) -
             }
             ui.end_row();
             for row in rows {
+                // A row blank in every cell sets groups apart.
+                if row.iter().all(|c| matches!(c, Cell::Empty)) {
+                    ui.label("");
+                    ui.end_row();
+                    continue;
+                }
                 for (i, value) in row.iter().enumerate() {
                     let side = table.columns.get(i).map_or(Side::Left, |c| c.align);
                     if let Some(command) = cell(ui, value, side) {
@@ -244,6 +261,14 @@ fn draw_table(ui: &mut egui::Ui, table: &Table, index: usize, sort: &mut Sort) -
             }
         });
     clicked
+}
+
+/// A cell's leading spaces as points of indent, and the rest.
+fn indented(text: &str) -> (f32, &str) {
+    let rest = text.trim_start_matches(' ');
+    #[allow(clippy::cast_precision_loss)]
+    let indent = (text.len() - rest.len()) as f32 * 4.0;
+    (indent, rest)
 }
 
 /// A value as words for a chart.

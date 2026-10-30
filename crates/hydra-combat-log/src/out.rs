@@ -22,12 +22,20 @@ pub fn cell(words: &str) -> Cell {
     if trimmed.is_empty() || trimmed == "-" {
         return Cell::Empty;
     }
-    if let Some(inner) = trimmed.strip_prefix('\u{1}')
+    let indented = words.starts_with(' ');
+    if !indented
+        && let Some(inner) = trimmed.strip_prefix('\u{1}')
         && let Some((text, rest)) = inner.split_once('\u{2}')
         && let Some((command, tail)) = rest.split_once('\u{3}')
         && tail.is_empty()
+        && !hydra_report::has_link(rest.split_once('\u{3}').map_or("", |r| r.1))
     {
         return Cell::Link(text.to_owned(), command.to_owned());
+    }
+    // Words with a link among them, or an indented link: drawn with its
+    // links live and its indent kept.
+    if hydra_report::has_link(trimmed) {
+        return Cell::Linked(words.trim_end().to_owned());
     }
     let plain: String = trimmed.chars().filter(|c| *c != ',').collect();
     if let Ok(n) = plain.parse::<i64>() {
@@ -44,7 +52,12 @@ pub fn cell(words: &str) -> Cell {
     {
         return Cell::Float(x, u8::try_from(places.len()).unwrap_or(1));
     }
-    Cell::Text(trimmed.to_owned())
+    // Words keep their indent: a flare under its swing.
+    Cell::Text(if indented {
+        words.trim_end().to_owned()
+    } else {
+        trimmed.to_owned()
+    })
 }
 
 /// A line of `Key: value` pairs set apart by three spaces or more, as
@@ -110,12 +123,11 @@ impl Out {
             Cell::Empty => Cell::Text("-".to_owned()),
             other => other,
         };
+        let name = name.into();
         if let Some(Block::Facts(facts)) = self.report.blocks.last_mut() {
-            facts.push((name.into(), value));
+            facts.push((name, value));
         } else {
-            self.report
-                .blocks
-                .push(Block::Facts(vec![(name.into(), value)]));
+            self.report.blocks.push(Block::Facts(vec![(name, value)]));
         }
         self
     }
@@ -210,7 +222,9 @@ impl Out {
                 // The grid's heading was the last text line, when it
                 // ended in a colon.
                 if let Some(Block::Text(text)) = out.report.blocks.last_mut()
-                    && text.last().is_some_and(|t| t.trim_end().ends_with(':'))
+                    && text
+                        .last()
+                        .is_some_and(|t| t.trim_end().ends_with(':') && !hydra_report::has_link(t))
                     && let Some(title) = text.pop()
                 {
                     if text.is_empty() {
@@ -220,7 +234,12 @@ impl Out {
                 }
                 let cells = |row: &str| -> Vec<String> {
                     let inner = row.trim().trim_start_matches('|').trim_end_matches('|');
-                    inner.split('|').map(|c| c.trim().to_owned()).collect()
+                    // A cell is padded one space each side: what is left
+                    // at its start is its indent.
+                    inner
+                        .split('|')
+                        .map(|c| c.strip_prefix(' ').unwrap_or(c).trim_end().to_owned())
+                        .collect()
                 };
                 let header = cells(&lines[i + 1]);
                 let rows: Vec<Vec<String>> = lines[i + 3..end].iter().map(|r| cells(r)).collect();
@@ -240,12 +259,13 @@ impl Out {
             } else if trimmed.chars().all(|c| c == '-') && trimmed.len() >= 10 {
                 // A rule, drawn by the window's own spacing.
             } else if let Some(title) = trimmed.strip_suffix(':')
+                && !hydra_report::has_link(title)
                 && !title.contains(": ")
                 && title.len() < 48
             {
                 // A line that only names what follows.
                 out.title(title);
-            } else if let Some(facts) = facts_of(line).filter(|_| !line.contains('\u{1}')) {
+            } else if let Some(facts) = facts_of(line).filter(|_| !hydra_report::has_link(line)) {
                 for (name, value) in facts {
                     out.fact(name, value);
                 }
@@ -299,6 +319,17 @@ mod tests {
         assert_eq!(cell(""), Cell::Empty);
         assert_eq!(cell("12.5%"), Cell::Percent(12.5));
         assert_eq!(cell("115.4"), Cell::Float(115.4, 1));
+        let mixed = format!(
+            "bloom -> {}",
+            crate::report::link("warg #9", "cstats creature 9")
+        );
+        assert_eq!(cell(&mixed), Cell::Linked(mixed.clone()));
+        let indented = format!("    {}", crate::report::link("fire", "cstats attack #1"));
+        assert_eq!(cell(&indented), Cell::Linked(indented.clone()));
+        assert_eq!(
+            cell("    natures_decay"),
+            Cell::Text("    natures_decay".to_owned())
+        );
         assert_eq!(
             facts_of("  Kills: 3    Assists: 1    Damage Dealt: 2,100"),
             Some(vec![

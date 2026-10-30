@@ -52,6 +52,9 @@ pub enum Cell {
     Percent(f64),
     /// A link: its text and the command it runs.
     Link(String, String),
+    /// Words with links among them, each in its markup, and any leading
+    /// spaces kept as an indent: drawn with the links live.
+    Linked(String),
     /// A moment, as the report formats it, kept as words with its seconds
     /// for sorting.
     Time(String, i64),
@@ -215,6 +218,29 @@ impl Report {
     }
 }
 
+/// Whether `text` holds a link's markup.
+#[must_use]
+pub fn has_link(text: &str) -> bool {
+    text.contains(['\u{1}', '\u{2}', '\u{3}'])
+}
+
+/// `text` as it is seen: each link's words, its command and its markers
+/// left out.
+#[must_use]
+pub fn seen(text: &str) -> String {
+    let mut out = String::new();
+    let mut hidden = false;
+    for c in text.chars() {
+        match c {
+            '\u{1}' | '\u{3}' => hidden = false,
+            '\u{2}' => hidden = true,
+            _ if !hidden => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// `1,234,567`.
 #[must_use]
 pub fn grouped(n: i64) -> String {
@@ -247,7 +273,9 @@ impl Cell {
     pub fn words(&self) -> String {
         match self {
             Self::Empty => String::new(),
-            Self::Text(text) | Self::Time(text, _) | Self::Bar(_, _, text) => text.clone(),
+            Self::Text(text) | Self::Linked(text) | Self::Time(text, _) | Self::Bar(_, _, text) => {
+                text.clone()
+            }
             Self::Number(n) => grouped(*n),
             Self::Float(x, places) => format!("{x:.*}", usize::from(*places)),
             Self::Duration(secs) => duration(*secs),
@@ -261,6 +289,7 @@ impl Cell {
     pub fn shown(&self) -> String {
         match self {
             Self::Link(text, _) => text.clone(),
+            Self::Linked(text) => seen(text),
             other => other.words(),
         }
     }
@@ -273,7 +302,8 @@ impl Cell {
             #[allow(clippy::cast_precision_loss)]
             Self::Number(n) | Self::Duration(n) | Self::Time(_, n) => Key::Number(*n as f64),
             Self::Float(x, _) | Self::Percent(x) | Self::Bar(x, _, _) => Key::Number(*x),
-            Self::Text(text) | Self::Link(text, _) => Key::Words(text.to_lowercase()),
+            Self::Text(text) | Self::Link(text, _) => Key::Words(text.trim().to_lowercase()),
+            Self::Linked(text) => Key::Words(seen(text).trim().to_lowercase()),
         }
     }
 }
@@ -672,5 +702,12 @@ mod tests {
         assert_eq!(grouped(-1_234_567), "-1,234,567");
         assert_eq!(Cell::Percent(33.3).words(), "33%");
         assert_eq!(Cell::Float(2.5, 1).words(), "2.5");
+        let mixed = "  spectral_bloom -> \u{1}warg #9\u{2}cstats creature 9\u{3}";
+        assert_eq!(seen(mixed), "  spectral_bloom -> warg #9");
+        assert_eq!(
+            Cell::Linked(mixed.to_owned()).shown(),
+            "  spectral_bloom -> warg #9"
+        );
+        assert!(has_link(mixed) && !has_link("plain"));
     }
 }
