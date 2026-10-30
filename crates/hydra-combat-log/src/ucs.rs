@@ -85,12 +85,24 @@ fn share(count: i64, of: i64) -> String {
     )
 }
 
+impl Arm {
+    /// The landed strikes made at `tier`, and those that offered.
+    fn at(&self, tier: u8) -> (i64, i64) {
+        self.by_tier.get(&tier).copied().unwrap_or((0, 0))
+    }
+
+    /// The landed strikes below excellent, and those that offered.
+    fn below(&self) -> (i64, i64) {
+        let (d, g) = (self.at(1), self.at(2));
+        (d.0 + g.0, d.1 + g.1)
+    }
+}
+
 /// What one arm counted.
 #[derive(Default)]
 struct Arm {
     hunts: std::collections::BTreeSet<i64>,
     landed: i64,
-    offered: i64,
     by_tier: BTreeMap<u8, (i64, i64)>,
     named: BTreeMap<String, i64>,
     taken: i64,
@@ -160,7 +172,8 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
                 attack.clone(),
                 arm.hunts.len().to_string(),
                 arm.landed.to_string(),
-                share(arm.offered, arm.landed),
+                share(arm.at(3).0, arm.landed),
+                share(arm.below().1, arm.below().0),
                 format!("{}/{}", arm.taken_rose, arm.taken),
                 eligible.to_string(),
                 share(rose, eligible),
@@ -174,7 +187,8 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
             "Attack",
             "Hunts",
             "Landed",
-            "Follow-up offered (95%)",
+            "At excellent",
+            "Follow-up offered below excellent (95%)",
             "Follow-ups taken that rose",
             "Eligible",
             "Rose without the follow-up (95%)",
@@ -182,7 +196,7 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
         &rows,
     );
     out.note(
-        "Eligible: a landed strike below excellent, followed by another at the same creature, the offered follow-up not taken. Intervals are 95% (Wilson).",
+        "No strike at excellent opens a follow-up, so the offer rate counts the landed strikes below it. Decent and good offer at different rates: between arms, compare them tier by tier (the table below). Eligible: a landed strike below excellent, followed by another at the same creature, the offered follow-up not taken. Intervals are 95% (Wilson).",
     );
     let mut rows = Vec::new();
     for ((label, _, attack), arm) in &counted {
@@ -228,7 +242,7 @@ fn tier_tables(out: &mut Out, counted: &BTreeMap<Key, Arm>) {
         }
     }
     out.section(
-        "Follow-up offered, by the tier the strike was made at",
+        "Follow-up offered, by the tier the strike was made at: the fair comparison between arms",
         &["Arm", "Attack", "Tier", "Landed", "Offered (95%)"],
         &rows,
     );
@@ -282,7 +296,6 @@ fn count(
             let t = arm.by_tier.entry(tier).or_insert((0, 0));
             t.0 += 1;
             if let Some(offer) = &a.offer {
-                arm.offered += 1;
                 t.1 += 1;
                 *arm.named.entry(offer.clone()).or_insert(0) += 1;
             }
