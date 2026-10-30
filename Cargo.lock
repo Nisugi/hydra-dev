@@ -3054,6 +3054,7 @@ dependencies = [
  "hydra-mem",
  "hydra-net",
  "hydra-protocol",
+ "hydra-report",
  "hydra-session",
  "jiff",
  "serde",
@@ -3087,6 +3088,7 @@ dependencies = [
  "hydra-mem",
  "hydra-net",
  "hydra-protocol",
+ "hydra-report",
  "hydra-session",
  "tokio",
 ]

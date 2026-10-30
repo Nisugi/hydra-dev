@@ -810,11 +810,12 @@ pub(crate) fn run(data: &Path, ask: Ask) -> Reply {
                 if word.eq_ignore_ascii_case("exp") {
                     hydra_exp::run_report(&ledger, &who, &command, now)
                 } else if word.eq_ignore_ascii_case("rewards") {
-                    hydra_rewards::run(&ledger, &who, &command, now).map(Report::from_lines)
+                    hydra_rewards::run_report(&ledger, &who, &command, now)
                 } else if word.eq_ignore_ascii_case("silver") {
-                    hydra_silver::run(&ledger, &who, &command, now).map(Report::from_lines)
+                    hydra_silver::run_report(&ledger, &who, &command, now)
                 } else if word.eq_ignore_ascii_case("loot") {
-                    hydra_loot::run(&ledger, &who, &command, now).map(Report::from_lines)
+                    hydra_loot::run(&ledger, &who, &command, now)
+                        .map(|lines| hydra_combat_log::Out::from_text(&lines))
                 } else {
                     hydra_combat_log::run_report(&ledger, &who, &command)
                 }

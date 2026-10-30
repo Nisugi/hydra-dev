@@ -28,5 +28,5 @@ pub mod watcher;
 pub use catalog::{CATALOG, Entry};
 pub use piles::Piles;
 pub use recorder::start;
-pub use report::{HELP, answer, run};
+pub use report::{HELP, answer, answer_report, run, run_report};
 pub use watcher::{Heard, Watcher};

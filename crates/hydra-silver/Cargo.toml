@@ -12,6 +12,8 @@ hydra-ledger = { path = "../hydra-ledger" }
 hydra-mem = { path = "../hydra-mem" }
 # The game's calendar: the day a transaction belongs to.
 hydra-net = { path = "../hydra-net" }
+# The reports as blocks: facts, tables, charts, drawn by each front end.
+hydra-report = { path = "../hydra-report" }
 # The frames heard: the lines the teller says.
 hydra-protocol = { path = "../hydra-protocol" }
 # A session joined and its events heard, the lines typed among them.
