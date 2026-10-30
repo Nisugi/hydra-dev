@@ -398,6 +398,31 @@ impl Reports {
         }
     }
 
+    /// The report shown, asked again over the scope the strip holds: for a
+    /// combat report that takes one. `None` for any other, or when the
+    /// scope would not change it.
+    fn rescoped(&self) -> Option<String> {
+        use hydra_combat_log::Takes;
+        let shown = self.history.get(self.at)?;
+        let rest = shown.strip_prefix("cstats")?.trim();
+        // The entry whose words the shown command starts with, the
+        // longest when two would.
+        let entry = hydra_combat_log::CATALOG
+            .iter()
+            .filter(|e| e.takes == Takes::Scope)
+            .filter(|e| rest == e.words || rest.starts_with(&format!("{} ", e.words)))
+            .max_by_key(|e| e.words.len())?;
+        let command = self.command_for(&Listed::Combat(entry));
+        (command != *shown).then_some(command)
+    }
+
+    /// Ask the report shown again when the scope changed under it.
+    fn rescope(&mut self) {
+        if let Some(command) = self.rescoped() {
+            self.run(command);
+        }
+    }
+
     /// The listing words the row holds, at `page`.
     fn listing_words(&self, page: usize) -> String {
         Listing {
@@ -495,6 +520,53 @@ impl Reports {
         egui::CentralPanel::default().show(ui, |ui| self.pane(ui));
     }
 
+    /// The scope's picker and its count, hunt or range: whether the scope
+    /// changed or one of them finished being typed.
+    fn scope_controls(&mut self, ui: &mut egui::Ui) -> bool {
+        let picked = self.pick;
+        egui::ComboBox::from_id_salt("reports-scope")
+            .selected_text(self.pick.label())
+            .show_ui(ui, |ui| {
+                for pick in Pick::ALL {
+                    ui.selectable_value(&mut self.pick, pick, pick.label());
+                }
+            });
+        // A scope changed, or a count, hunt or range finished being
+        // typed: the report shown is asked again over it.
+        let mut rescope = self.pick != picked;
+        match self.pick {
+            Pick::Last => {
+                rescope |= ui
+                    .add(egui::TextEdit::singleline(&mut self.count).desired_width(40.0))
+                    .on_hover_text("How many hunts")
+                    .lost_focus();
+            }
+            Pick::Hunt => {
+                rescope |= ui
+                    .add(egui::TextEdit::singleline(&mut self.hunt).desired_width(60.0))
+                    .on_hover_text("The hunt's id")
+                    .lost_focus();
+            }
+            Pick::Between => {
+                let hover = "A hunt id for the combat reports; for the experience \
+                             report over a span, 13:05 today, 07-20 13:05 this year, \
+                             or 2026-07-20 13:05:52";
+                ui.label("from");
+                rescope |= ui
+                    .add(egui::TextEdit::singleline(&mut self.from).desired_width(120.0))
+                    .on_hover_text(hover)
+                    .lost_focus();
+                ui.label("to");
+                rescope |= ui
+                    .add(egui::TextEdit::singleline(&mut self.to).desired_width(120.0))
+                    .on_hover_text(hover)
+                    .lost_focus();
+            }
+            Pick::Latest | Pick::All => {}
+        }
+        rescope
+    }
+
     /// The top strip: the character, the scope and the name, and the way
     /// back and forward.
     fn strip(&mut self, ui: &mut egui::Ui) {
@@ -520,34 +592,8 @@ impl Reports {
                             }
                         }
                     });
-                egui::ComboBox::from_id_salt("reports-scope")
-                    .selected_text(self.pick.label())
-                    .show_ui(ui, |ui| {
-                        for pick in Pick::ALL {
-                            ui.selectable_value(&mut self.pick, pick, pick.label());
-                        }
-                    });
-                match self.pick {
-                    Pick::Last => {
-                        ui.add(egui::TextEdit::singleline(&mut self.count).desired_width(40.0))
-                            .on_hover_text("How many hunts");
-                    }
-                    Pick::Hunt => {
-                        ui.add(egui::TextEdit::singleline(&mut self.hunt).desired_width(60.0))
-                            .on_hover_text("The hunt's id");
-                    }
-                    Pick::Between => {
-                        let hover = "A hunt id for the combat reports; for the experience \
-                                     report over a span, 13:05 today, 07-20 13:05 this year, \
-                                     or 2026-07-20 13:05:52";
-                        ui.label("from");
-                        ui.add(egui::TextEdit::singleline(&mut self.from).desired_width(120.0))
-                            .on_hover_text(hover);
-                        ui.label("to");
-                        ui.add(egui::TextEdit::singleline(&mut self.to).desired_width(120.0))
-                            .on_hover_text(hover);
-                    }
-                    Pick::Latest | Pick::All => {}
+                if self.scope_controls(ui) {
+                    self.rescope();
                 }
                 ui.label("Name");
                 ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(140.0))
