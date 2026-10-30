@@ -18,6 +18,8 @@ hydra-net = { path = "../hydra-net" }
 hydra-session = { path = "../hydra-session" }
 # The rows written and read.
 rusqlite = { version = "0.37", features = ["bundled"] }
+# The reports as blocks: tables, facts, charts, drawn by each front end.
+hydra-report = { path = "../hydra-report" }
 # The recorder's task, and its idle clock.
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 

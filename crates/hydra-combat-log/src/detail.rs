@@ -11,7 +11,10 @@ use std::fmt::Write as _;
 use hydra_ledger::Who;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::report::{Error, Hunts, Scope, clock, duration, grid, link, resolve, section};
+use hydra_report::Report;
+
+use crate::out::Out;
+use crate::report::{Error, Hunts, Scope, clock, duration, link, resolve, section};
 
 /// A hit's crit as `[LEFT ARM R5 PUNCTURE]`.
 fn crit_str(location: Option<&str>, rank: Option<i64>, kind: Option<&str>) -> String {
@@ -536,8 +539,6 @@ fn wound_map(conn: &Connection, creature: i64) -> Result<Vec<String>, Error> {
         rank(keys).map_or_else(String::new, |r| format!("{label} {r}"))
     };
     Ok(vec![
-        String::new(),
-        "Wounds:".to_owned(),
         format!(
             "    {}   {}      {}",
             g("leftEye", "e"),
@@ -589,9 +590,11 @@ pub fn creature(
     idx: Option<i64>,
     full: bool,
     all_rows: bool,
-) -> Result<Vec<String>, Error> {
+) -> Result<Report, Error> {
     let Some(all) = resolve(conn, who, &Scope::All)? else {
-        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+        return Ok(Report::from_lines(vec![
+            "No hunts recorded yet.".to_owned(),
+        ]));
     };
     let set = all.sql_in();
     let Some(arg) = arg.map(str::trim).filter(|a| !a.is_empty()) else {
@@ -620,17 +623,21 @@ pub fn creature(
             })?
             .collect::<Result<_, _>>()?;
         if rows.is_empty() {
-            return Ok(vec!["No creatures recorded yet.".to_owned()]);
+            return Ok(Report::from_lines(vec![
+                "No creatures recorded yet.".to_owned(),
+            ]));
         }
-        return Ok(section(
-            "cstats creature <id>|<noun>: the top 20 by damage",
+        let mut out = Out::new();
+        out.section(
+            "The top 20 creatures by damage",
             &["ID", "Creature", "Damage", "Status"],
             &rows,
-        ));
+        );
+        return Ok(out.into_report());
     };
     let found = match find_creature(conn, &all, arg, idx)? {
         Ok(found) => found,
-        Err(said) => return Ok(said),
+        Err(said) => return Ok(Report::from_lines(said)),
     };
     let cid = found.id;
     let (first, last, killed, slayer, hunt): CreatureSpan =
@@ -653,38 +660,40 @@ pub fn creature(
             .optional()?,
         None => None,
     };
-    let mut lines = vec![
-        format!(" Name: {}", found.name),
-        format!(
-            " Noun: {:<18} ID: {}   Session: {}",
-            found.noun,
-            found
-                .exist
-                .map_or_else(|| "?".to_owned(), |e| e.to_string()),
-            link(hunt.to_string(), format!("cstats {hunt}"))
-        ),
-        format!(
-            "First: {:<18} Last: {}   Duration: {}",
-            first.map_or_else(String::new, clock),
-            last.map_or_else(String::new, clock),
-            duration(first.zip(last).map(|(f, l)| l - f))
-        ),
-        format!(
-            "  DMG: {dmg:<18} Hits: {nhits:<6} Alive: {}",
-            match killed {
-                Some(at) => format!(
-                    "False ({}{})",
-                    clock(at),
-                    match (slayer, killer_name) {
-                        (Some(k), Some(name)) => format!(", by {name} #{k}"),
-                        _ => String::new(),
-                    }
-                ),
-                None => "True".to_owned(),
-            }
-        ),
-    ];
-    lines.extend(wound_map(conn, cid)?);
+    let mut out = Out::new();
+    out.title(format!(
+        "{} #{}",
+        found.name,
+        found
+            .exist
+            .map_or_else(|| "?".to_owned(), |e| e.to_string())
+    ));
+    out.fact("Noun", found.noun.clone());
+    out.fact("Session", link(hunt.to_string(), format!("cstats {hunt}")));
+    out.fact("First seen", first.map_or_else(String::new, clock));
+    out.fact("Last seen", last.map_or_else(String::new, clock));
+    out.fact("Duration", duration(first.zip(last).map(|(f, l)| l - f)));
+    out.fact("Damage", dmg.to_string());
+    out.fact("Hits", nhits.to_string());
+    out.fact(
+        "Alive",
+        match killed {
+            Some(at) => format!(
+                "no, killed {}{}",
+                clock(at),
+                match (slayer, killer_name) {
+                    (Some(k), Some(name)) => format!(" by {name} #{k}"),
+                    _ => String::new(),
+                }
+            ),
+            None => "yes".to_owned(),
+        },
+    );
+    let wounds = wound_map(conn, cid)?;
+    if !wounds.is_empty() {
+        out.title("Wounds");
+        out.lines(wounds);
+    }
     // Every attack that hit or targeted this creature, by spawn tree: reached
     // from the creature's own attacks and its hits, never by walking every attack.
     let mut stmt = conn.prepare(
@@ -702,9 +711,8 @@ pub fn creature(
         .query_map(params![cid], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     if touched.is_empty() {
-        lines.push(String::new());
-        lines.push("  (no attacks recorded)".to_owned());
-        return Ok(lines);
+        out.note("No attacks recorded.");
+        return Ok(out.into_report());
     }
     let mut roots: Vec<(i64, Vec<i64>)> = Vec::new();
     for (id, root) in &touched {
@@ -714,7 +722,7 @@ pub fn creature(
         }
     }
     if !full {
-        return compact_creature(conn, &found, first, &roots, lines, all_rows, hunt);
+        return compact_creature(conn, &found, first, &roots, out, all_rows, hunt);
     }
     let mut rows: Vec<Vec<String>> = Vec::new();
     for (gi, (root, members)) in roots.iter().enumerate() {
@@ -768,9 +776,12 @@ pub fn creature(
             }
         }
     }
-    lines.push(String::new());
-    lines.extend(grid(&["Attack", "DMG", "STATUS", "CRIT", "FATAL?"], &rows));
-    Ok(lines)
+    out.section(
+        "Every attack, by spawn tree",
+        &["Attack", "DMG", "STATUS", "CRIT", "FATAL?"],
+        &rows,
+    );
+    Ok(out.into_report())
 }
 
 /// One line per sequence: when, the root, direct and flare damage, and the
@@ -780,10 +791,10 @@ fn compact_creature(
     found: &Found,
     first: Option<i64>,
     roots: &[(i64, Vec<i64>)],
-    mut lines: Vec<String>,
+    mut out: Out,
     all_rows: bool,
     hunt: i64,
-) -> Result<Vec<String>, Error> {
+) -> Result<Report, Error> {
     let cid = found.id;
     let mut rows: Vec<Vec<String>> = Vec::new();
     for (root, members) in roots {
@@ -843,7 +854,7 @@ fn compact_creature(
         |r| r.get(0),
     )?;
     if other > 0 {
-        lines.push(format!("Other recorded damage: {other}"));
+        out.fact("Damage by others", other.to_string());
     }
     let reference = found
         .exist
@@ -861,18 +872,19 @@ fn compact_creature(
         ]);
         rows.extend(tail);
     }
-    lines.push("Sequences (direct includes spawned attacks; flare damage is separate):".to_owned());
-    lines.extend(grid(
+    out.section(
+        "Sequences",
         &["Time", "Sequence", "Direct", "Flares", "Result"],
         &rows,
-    ));
-    lines.push(format!(
+    );
+    out.note("Direct includes spawned attacks; flare damage is separate.");
+    out.line(format!(
         "{}  {}  {}",
         link("[show all]", format!("cstats creature {reference} all")),
         link("[full tree]", format!("cstats creature full {reference}")),
         link("[session]", format!("cstats {hunt}"))
     ));
-    Ok(lines)
+    Ok(out.into_report())
 }
 
 /// The attack names recorded, for a pick.

@@ -816,7 +816,7 @@ pub(crate) fn run(data: &Path, ask: Ask) -> Reply {
                 } else if word.eq_ignore_ascii_case("loot") {
                     hydra_loot::run(&ledger, &who, &command, now).map(Report::from_lines)
                 } else {
-                    hydra_combat_log::run(&ledger, &who, &command).map(Report::from_lines)
+                    hydra_combat_log::run_report(&ledger, &who, &command)
                 }
             });
             Reply::Report(who, command, report)

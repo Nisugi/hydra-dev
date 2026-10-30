@@ -2,6 +2,7 @@
 //! ledger.
 
 use hydra_ledger::{Ledger, Who};
+use hydra_report::Report;
 
 use crate::analytics::Kind;
 use crate::listing::Listing;
@@ -284,12 +285,22 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
 /// The line is not `cstats`, a word is not one of the commands, or the
 /// ledger cannot be read.
 pub fn run(ledger: &Ledger, who: &Who, line: &str) -> Result<Vec<String>, String> {
+    run_report(ledger, who, line).map(|report| report.text())
+}
+
+/// A whole line answered as blocks, for a window that draws them.
+///
+/// # Errors
+///
+/// The line is not `cstats`, a word is not one of the reports, or the
+/// ledger cannot be read.
+pub fn run_report(ledger: &Ledger, who: &Who, line: &str) -> Result<Report, String> {
     let line = line.trim().trim_start_matches(['.', ';']);
     let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     if !word.eq_ignore_ascii_case("cstats") {
         return Err(format!("{word} is not a combat report."));
     }
-    answer(ledger, who, &parse(rest)?)
+    answer_report(ledger, who, &parse(rest)?)
 }
 
 /// Answer `asked` for `who` out of `ledger`. Lines, in fixed width.
@@ -298,46 +309,60 @@ pub fn run(ledger: &Ledger, who: &Who, line: &str) -> Result<Vec<String>, String
 ///
 /// The ledger cannot be read.
 pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, String> {
+    answer_report(ledger, who, asked).map(|report| report.text())
+}
+
+/// Answer `asked` for `who` out of `ledger`, as blocks: the flare and
+/// creature reports say tables and facts; the rest are lines still.
+///
+/// # Errors
+///
+/// The ledger cannot be read.
+pub fn answer_report(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Report, String> {
     let reader = ledger.reader().map_err(|e| e.to_string())?;
     let conn = reader.connection();
+    let lines = |said: Result<Vec<String>, crate::report::Error>| said.map(Report::from_lines);
     let said = match asked {
         Asked::Help => {
-            let mut lines: Vec<String> = HELP.iter().map(|&l| l.to_owned()).collect();
-            lines.extend(crate::report::quick_actions(None));
-            Ok(lines)
+            let mut help: Vec<String> = HELP.iter().map(|&l| l.to_owned()).collect();
+            help.extend(crate::report::quick_actions(None));
+            Ok(Report::from_lines(help))
         }
-        Asked::Session { id, full } => crate::report::session(conn, who, *id, *full),
-        Asked::Sessions(scope) => crate::report::sessions(conn, who, scope),
-        Asked::Aggregate(scope) => crate::report::aggregate(conn, who, scope),
-        Asked::Abilities(scope) => crate::report::abilities(conn, who, scope),
-        Asked::Attacks(listing) => crate::listing::attacks(conn, who, listing),
-        Asked::AttackById(id) => crate::detail::attack_detail(conn, *id, None),
-        Asked::AttackByName(name, idx) => {
-            crate::detail::attack_by_name(conn, who, name.as_deref(), *idx)
-        }
-        Asked::Creatures(listing) => crate::listing::creatures(conn, who, listing),
+        Asked::Session { id, full } => lines(crate::report::session(conn, who, *id, *full)),
+        Asked::Sessions(scope) => lines(crate::report::sessions(conn, who, scope)),
+        Asked::Aggregate(scope) => lines(crate::report::aggregate(conn, who, scope)),
+        Asked::Abilities(scope) => lines(crate::report::abilities(conn, who, scope)),
+        Asked::Attacks(listing) => lines(crate::listing::attacks(conn, who, listing)),
+        Asked::AttackById(id) => lines(crate::detail::attack_detail(conn, *id, None)),
+        Asked::AttackByName(name, idx) => lines(crate::detail::attack_by_name(
+            conn,
+            who,
+            name.as_deref(),
+            *idx,
+        )),
+        Asked::Creatures(listing) => lines(crate::listing::creatures(conn, who, listing)),
         Asked::Creature {
             arg,
             idx,
             full,
             all,
         } => crate::detail::creature(conn, who, arg.as_deref(), *idx, *full, *all),
-        Asked::Tree(root) => crate::detail::tree(conn, *root),
+        Asked::Tree(root) => lines(crate::detail::tree(conn, *root)),
         Asked::Flare(name) => crate::analytics::flare(conn, who, name.as_deref()),
-        Asked::FlareAlongside(name) => crate::analytics::alongside(conn, who, name),
+        Asked::FlareAlongside(name) => lines(crate::analytics::alongside(conn, who, name)),
         Asked::FlareEffects(name) => crate::analytics::flare_effects(conn, who, name),
         Asked::FlareItems(name) => crate::analytics::flare_items(conn, who, name),
-        Asked::Defense(noun) => crate::analytics::defense(conn, who, noun.as_deref()),
-        Asked::Hp(arg) => crate::analytics::hp(conn, who, arg.as_deref()),
-        Asked::Analytics(kind, scope, location) => {
-            crate::analytics::analytics(conn, who, *kind, scope, location)
-        }
-        Asked::Compare(ids) => crate::analytics::compare(conn, who, ids),
-        Asked::Barkskin => crate::analytics::barkskin(conn, who),
-        Asked::Intercepts(scope) => crate::analytics::intercepts(conn, who, scope),
-        Asked::Gear(scope) => crate::analytics::gear(conn, who, scope),
-        Asked::Effects(scope) => crate::analytics::effects(conn, who, scope),
-        Asked::Effect(name, scope) => crate::analytics::effect(conn, who, name, scope),
+        Asked::Defense(noun) => lines(crate::analytics::defense(conn, who, noun.as_deref())),
+        Asked::Hp(arg) => lines(crate::analytics::hp(conn, who, arg.as_deref())),
+        Asked::Analytics(kind, scope, location) => lines(crate::analytics::analytics(
+            conn, who, *kind, scope, location,
+        )),
+        Asked::Compare(ids) => lines(crate::analytics::compare(conn, who, ids)),
+        Asked::Barkskin => lines(crate::analytics::barkskin(conn, who)),
+        Asked::Intercepts(scope) => lines(crate::analytics::intercepts(conn, who, scope)),
+        Asked::Gear(scope) => lines(crate::analytics::gear(conn, who, scope)),
+        Asked::Effects(scope) => lines(crate::analytics::effects(conn, who, scope)),
+        Asked::Effect(name, scope) => lines(crate::analytics::effect(conn, who, name, scope)),
     };
     said.map_err(|e| e.to_string())
 }

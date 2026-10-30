@@ -13,6 +13,7 @@
 //! - [`report`]: the hunts and their numbers, as lines.
 //! - [`detail`]: the trees: attacks and creatures one by one.
 //! - [`listing`]: every attack name or creature over a scope, a page at a time.
+//! - [`out`]: a report's blocks gathered as a report says them.
 //! - [`analytics`]: flares, defences, HP, control, aim, efficiency, compared.
 //! - [`command`]: `.cstats`, parsed and answered.
 //! - [`catalog`]: the reports named, for a window that lists them.
@@ -22,13 +23,15 @@ pub mod catalog;
 pub mod command;
 pub mod detail;
 pub mod listing;
+pub mod out;
 pub mod recorder;
 pub mod report;
 pub mod task;
 
 pub use catalog::{CATALOG, Entry, Takes};
-pub use command::{Asked, HELP, answer, parse, run};
+pub use command::{Asked, HELP, answer, answer_report, parse, run, run_report};
 pub use listing::{Listing, PER_PAGE, attacks, creatures, flare_names, paged};
+pub use out::Out;
 pub use recorder::{IDLE_TIMEOUT, Recorder};
 pub use report::{link, linked, quick_actions, visible};
 pub use task::{Teller, start};

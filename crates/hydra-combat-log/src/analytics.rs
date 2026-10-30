@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use hydra_ledger::Who;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use hydra_report::{Chart, ChartKind, Hue, Report};
+
+use crate::out::Out;
 use crate::report::{
     ABSORBED, BLOCKED, Error, Hunts, INBOUND, INTERCEPTED, LANDED, REACTIVE_FLARES, Scope,
     duration, effect_up, fraction, grid, link, resolve, section,
@@ -51,7 +54,7 @@ fn group_location(loc: &str) -> String {
 }
 
 /// The flares of ours recorded, for a pick.
-fn flare_names(conn: &Connection, all: &Hunts) -> Result<Vec<String>, Error> {
+fn flare_names(conn: &Connection, all: &Hunts) -> Result<Report, Error> {
     let mut stmt = conn.prepare(&format!(
         "SELECT f.name, COUNT(h.id) FROM flares f JOIN attacks a ON a.id = f.attack_id
          LEFT JOIN hits h ON h.flare_id = f.id
@@ -65,7 +68,8 @@ fn flare_names(conn: &Connection, all: &Hunts) -> Result<Vec<String>, Error> {
             Ok(if hits > 0 { name } else { format!("{name}*") })
         })?
         .collect::<Result<_, _>>()?;
-    let mut lines = vec!["Flares (click one; * = no damage recorded):".to_owned()];
+    let mut out = Out::new();
+    out.title("Flares (click one; * = no damage recorded)");
     for chunk in names.chunks(6) {
         let clicks: Vec<String> = chunk
             .iter()
@@ -76,9 +80,9 @@ fn flare_names(conn: &Connection, all: &Hunts) -> Result<Vec<String>, Error> {
                 )
             })
             .collect();
-        lines.push(format!("  {}", clicks.join("  ")));
+        out.line(format!("  {}", clicks.join("  ")));
     }
-    Ok(lines)
+    Ok(out.into_report())
 }
 
 /// One flare of ours: its proc rate per swing, its spread over targets
@@ -89,9 +93,11 @@ fn flare_names(conn: &Connection, all: &Hunts) -> Result<Vec<String>, Error> {
 ///
 /// The file cannot be read.
 #[allow(clippy::too_many_lines)]
-pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<String>, Error> {
+pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Report, Error> {
     let Some(all) = resolve(conn, who, &Scope::All)? else {
-        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+        return Ok(Report::from_lines(vec![
+            "No hunts recorded yet.".to_owned(),
+        ]));
     };
     let Some(name) = name
         .map(|n| n.trim().trim_end_matches('*'))
@@ -101,7 +107,9 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
     };
     let set = all.sql_in();
     let Some(real) = flare_named(conn, &set, name)? else {
-        return Ok(vec![format!("No flare named '{name}'.")]);
+        return Ok(Report::from_lines(vec![format!(
+            "No flare named '{name}'."
+        )]));
     };
     let ours = format!("JOIN attacks a ON a.id = f.attack_id AND a.hunt_id {set} AND f.ours = 1");
     let procs: i64 = conn.query_row(
@@ -157,15 +165,11 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
     )?;
     // A gemstone's flare: the property, and the rate by the rank it ran
     // at, hunt by hunt.
-    let gemstone = gemstone_lines(conn, &all, &real, &rode, inbound_procs > 0)?;
     if inbound_procs > 0 {
         // A barrier, not a weapon's flare: its own shape.
-        let mut lines = reactive_flare(conn, &all, &real, procs, hunts_fired)?;
-        if !gemstone.is_empty() {
-            lines.push(String::new());
-            lines.extend(gemstone);
-        }
-        return Ok(lines);
+        let mut out = reactive_flare(conn, &all, &real, procs, hunts_fired)?;
+        gemstone_lines(conn, &all, &real, &rode, true, &mut out)?;
+        return Ok(out.into_report());
     }
     let grouped = |sql: &str| -> Result<Vec<(String, i64)>, Error> {
         let mut stmt = conn.prepare(sql)?;
@@ -202,14 +206,10 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         })?
         .collect::<Result<_, _>>()?;
 
-    let mut lines = vec![format!(
-        "=== {} FLARE REPORT ===",
-        real.replace('_', " ").to_uppercase()
-    )];
-    lines.push(format!(
-        "  {:<28} Sessions: {hunts_fired}",
-        format!("Procs: {procs}")
-    ));
+    let mut out = Out::new();
+    out.title(format!("{} flare report", real.replace('_', " ")));
+    out.fact("Procs", procs.to_string());
+    out.fact("Sessions", hunts_fired.to_string());
     // The rate over every attack it rode, not the first alone.
     let swings_all: i64 = rate_rows.iter().map(|(_, s, _)| *s).sum();
     let fired_all: i64 = rate_rows.iter().map(|(_, _, f)| *f).sum();
@@ -219,25 +219,27 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         } else {
             format!("{fired_all} of {swings_all} own swings")
         };
-        lines.push(format!(
-            "  {:<28} ({carrier})",
-            format!("Proc rate: {}", pct(fired_all, swings_all))
-        ));
+        out.fact(
+            "Proc rate",
+            format!("{} ({carrier})", pct(fired_all, swings_all)),
+        );
     }
-    lines.extend(gemstone);
-    lines.extend(gear_lines(conn, &all, &real, &swings, first_flight)?);
+    gemstone_lines(conn, &all, &real, &rode, false, &mut out)?;
+    gear_lines(conn, &all, &real, &swings, first_flight, &mut out)?;
     if targets > procs {
         #[allow(clippy::cast_precision_loss)]
         let mean = targets as f64 / procs as f64;
-        lines.push(format!(
-            "  {:<28} ({mean:.2} per proc: {})",
-            format!("Targets: {targets}"),
-            spread
-                .iter()
-                .map(|(n, c)| format!("{n}x {c}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
+        out.fact(
+            "Targets",
+            format!(
+                "{targets} ({mean:.2} per proc: {})",
+                spread
+                    .iter()
+                    .map(|(n, c)| format!("{n}x {c}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        );
         // The spread against what was there to reach: a firing that
         // reached every eligible creature was capped, not rolled.
         let eligible: Vec<(i64, i64)> = firings
@@ -247,24 +249,23 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         if !eligible.is_empty() {
             let capped = eligible.iter().filter(|(n, e)| *n > *e).count();
             let roomy = eligible.iter().filter(|(_, e)| *e >= 4).count();
-            lines.push(format!(
-                "  {:<28} {} firings had 4+ other eligible; {} reached every eligible creature",
-                "Eligible targets:", roomy, capped
-            ));
+            out.fact(
+                "Eligible targets",
+                format!("{roomy} firings had 4+ other eligible; {capped} reached every eligible creature"),
+            );
             let mut by_extra: BTreeMap<i64, i64> = BTreeMap::new();
             for (n, _) in eligible.iter().filter(|(_, e)| *e >= 4) {
                 *by_extra.entry(n - 1).or_insert(0) += 1;
             }
             if !by_extra.is_empty() {
-                lines.push(format!(
-                    "  {:<28} {}",
-                    "Extra targets (4+ eligible):",
+                out.fact(
+                    "Extra targets (4+ eligible)",
                     by_extra
                         .iter()
                         .map(|(n, c)| format!("+{n}: {c}"))
                         .collect::<Vec<_>>()
-                        .join(", ")
-                ));
+                        .join(", "),
+                );
             }
         }
     }
@@ -273,59 +274,55 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         pairs.iter().map(f).collect::<Vec<_>>().join(", ")
     };
     if !weapons.is_empty() {
-        lines.push(format!(
-            "  Weapons: {}",
-            listed(&weapons, &|(w, c)| format!("{w} {c}"))
-        ));
+        out.fact("Weapons", listed(&weapons, &|(w, c)| format!("{w} {c}")));
     }
     if !outcomes.is_empty() {
-        lines.push(format!(
-            "  Outcomes: {}",
-            listed(&outcomes, &|(o, c)| format!(
-                "{o} {c} ({})",
-                pct(*c, targets)
-            ))
-        ));
+        out.fact(
+            "Outcomes",
+            listed(&outcomes, &|(o, c)| {
+                format!("{o} {c} ({})", pct(*c, targets))
+            }),
+        );
     }
     if !statuses.is_empty() {
-        lines.push(format!(
-            "  Statuses inflicted: {}",
-            listed(&statuses, &|(s, c)| format!(
-                "{s} {c} ({} of {unit})",
-                pct(*c, targets)
-            ))
-        ));
+        out.fact(
+            "Statuses inflicted",
+            listed(&statuses, &|(s, c)| {
+                format!("{s} {c} ({} of {unit})", pct(*c, targets))
+            }),
+        );
     }
     if !children.is_empty() {
-        lines.push(format!(
-            "  Spawned swings: {}",
-            listed(&children, &|(a, c)| format!("{c} {a}"))
-        ));
+        out.fact(
+            "Spawned swings",
+            listed(&children, &|(a, c)| format!("{c} {a}")),
+        );
     }
-    lines.push(format!(
-        "  {}: the flares that fire with it, and how often.",
+    out.line(format!(
+        "{}: the flares that fire with it, and how often.",
         link(
             "[fires alongside]",
             format!("cstats flare {real} alongside")
         )
     ));
     if !rate_rows.is_empty() {
-        lines.push(String::new());
-        lines.push("Proc rate by attack:".to_owned());
         let rows: Vec<Vec<String>> = rate_rows
             .iter()
             .map(|(a, sw, fp)| vec![a.clone(), sw.to_string(), fp.to_string(), pct(*fp, *sw)])
             .collect();
-        lines.extend(grid(&["Attack", "Swings", "Procs", "Rate"], &rows));
-        lines.push(format!(
-            "  {}: its rate with each effect up, and without it.",
+        out.section(
+            "Proc rate by attack",
+            &["Attack", "Swings", "Procs", "Rate"],
+            &rows,
+        );
+        out.line(format!(
+            "{}: its rate with each effect up, and without it.",
             link("[effects]", format!("cstats flare {real} effects"))
         ));
     }
     if hits.is_empty() {
-        lines.push(String::new());
-        lines.push("  No damage recorded (non-damaging flare).".to_owned());
-        return Ok(lines);
+        out.note("No damage recorded (non-damaging flare).");
+        return Ok(out.into_report());
     }
     let n = i64::try_from(hits.len()).unwrap_or(0);
     let mut dmgs: Vec<i64> = hits.iter().map(|h| h.0).filter(|d| *d > 0).collect();
@@ -351,39 +348,52 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         .min()
         .zip(dmgs.iter().max())
         .map_or_else(|| "-".to_owned(), |(lo, hi)| format!("{lo}..{hi}"));
-    lines.push(String::new());
-    lines.push("Damage:".to_owned());
-    lines.push(format!(
-        "  {:<28} Average: {avg}",
-        format!("Hits: {n} ({} of {unit})", pct(n, targets.max(1)))
-    ));
-    lines.push(format!("  {:<28} Median: {}", "", said_median(&mut dmgs)));
-    lines.push(format!(
-        "  {:<28} Range: {range}",
-        format!("Fatal: {fatal} ({})", pct(fatal, n))
-    ));
-    lines.push(format!("  Crits: {ncrits} ({})", pct(ncrits, n)));
+    out.title("Damage");
+    out.fact(
+        "Hits",
+        format!("{n} ({} of {unit})", pct(n, targets.max(1))),
+    );
+    out.fact("Average", avg);
+    out.fact("Median", said_median(&mut dmgs));
+    out.fact("Range", range);
+    out.fact("Fatal", format!("{fatal} ({})", pct(fatal, n)));
+    out.fact("Crits", format!("{ncrits} ({})", pct(ncrits, n)));
     if !ranks.is_empty() {
-        lines.push(String::new());
-        lines.push("Crit rank:".to_owned());
-        let rows: Vec<Vec<String>> = ranks
-            .iter()
-            .map(|(r, c)| vec![format!("Rank {r}"), c.to_string(), pct(*c, ncrits.max(1))])
+        // A bar a rank, the share of crits beside it.
+        #[allow(clippy::cast_precision_loss)]
+        let mut chart = Chart::one(
+            ChartKind::Bars,
+            "Crit rank",
+            "crits",
+            ranks.keys().map(ToString::to_string).collect(),
+            ranks.values().map(|c| *c as f64).collect(),
+            Hue::Primary,
+        );
+        chart.notes = ranks
+            .values()
+            .map(|c| format!("{} of crits", pct(*c, ncrits.max(1))))
             .collect();
-        lines.extend(grid(&["Rank", "N", "Pct"], &rows));
+        out.chart(chart);
     }
     if !locs.is_empty() {
-        lines.push(String::new());
-        lines.push("Crit location:".to_owned());
         let mut rows: Vec<(String, i64)> = locs.into_iter().collect();
         rows.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
-        let rows: Vec<Vec<String>> = rows
+        #[allow(clippy::cast_precision_loss)]
+        let mut chart = Chart::one(
+            ChartKind::Rows,
+            "Crit location",
+            "crits",
+            rows.iter().map(|(l, _)| l.clone()).collect(),
+            rows.iter().map(|(_, c)| *c as f64).collect(),
+            Hue::Primary,
+        );
+        chart.notes = rows
             .iter()
-            .map(|(l, c)| vec![l.clone(), c.to_string(), pct(*c, ncrits.max(1))])
+            .map(|(_, c)| format!("{} of crits", pct(*c, ncrits.max(1))))
             .collect();
-        lines.extend(grid(&["Location", "N", "Pct"], &rows));
+        out.chart(chart);
     }
-    Ok(lines)
+    Ok(out.into_report())
 }
 
 /// DS, TD and UDF readings against a creature noun, by attack.
@@ -1624,7 +1634,7 @@ fn reactive_flare(
     real: &str,
     procs: i64,
     hunts_fired: i64,
-) -> Result<Vec<String>, Error> {
+) -> Result<Out, Error> {
     let set = hunts.sql_in();
     let spells = spell_names()
         .iter()
@@ -1635,12 +1645,13 @@ fn reactive_flare(
         "(a.name IN ({spells}) OR a.via = 'cast' OR EXISTS (SELECT 1 FROM resolutions r \
          WHERE r.attack_id = a.id AND r.flare_id IS NULL AND r.type = 'cs_td'))"
     );
-    let mut lines = vec![format!("=== {} ===", barrier_name(real).to_uppercase())];
+    let mut out = Out::new();
+    out.title(barrier_name(real));
     let blocks = hydra_model::state::combat::defs::defs().barrier(real) != Some("absorb");
     if real == "barkskin" {
         let barks = bark_casts(conn, &set)?;
         let most = barks.iter().map(|b| b.absorbs).max().unwrap_or(0);
-        lines.push(format!(
+        out.line(format!(
             "Absorbs: {procs} in {hunts_fired} hunts, {} casts; the most by one bark: {most}  {}",
             barks.len(),
             link("[casts]", "cstats barkskin")
@@ -1657,19 +1668,19 @@ fn reactive_flare(
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        lines.push(format!(
+        out.line(format!(
             "While the bark was up: {} of the attacks that would have hit were absorbed",
             fraction(absorbed, would_hit)
         ));
     } else if blocks {
-        lines.push(format!(
+        out.line(format!(
             "Blocks: {procs} in {hunts_fired} hunts, before any roll"
         ));
         if real == "wthorns640_block" {
-            lines.extend(thorns_lines(conn, &set)?);
+            out.lines(thorns_lines(conn, &set)?);
         }
     } else {
-        lines.push(format!("Intercepts: {procs} in {hunts_fired} hunts"));
+        out.line(format!("Intercepts: {procs} in {hunts_fired} hunts"));
     }
     let mut rows = Vec::new();
     for (kind, test) in [
@@ -1707,12 +1718,11 @@ fn reactive_flare(
     }
     // A block says nothing of a hit: the table is the absorb's alone.
     if !blocks {
-        lines.push(String::new());
-        lines.extend(section(
-            "Attacks on you that would have hit:",
+        out.section(
+            "Attacks on you that would have hit",
             &["Kind", "Would-hit", "Absorbed", "Share"],
             &rows,
-        ));
+        );
     }
     if real == "barkskin" {
         let mut stmt = conn.prepare(&format!(
@@ -1727,23 +1737,20 @@ fn reactive_flare(
                 ))
             })?
             .collect::<Result<_, _>>()?;
-        lines.push(String::new());
-        lines.push("Endings:".to_owned());
+        out.title("Endings");
         for kind in [
             "physical_endured",
             "physical_crumbled",
             "magical_endured",
             "magical_crumbled",
         ] {
-            lines.push(format!(
-                "  {:<20} {}",
+            out.fact(
                 kind.replace('_', ", "),
-                counts.get(kind).copied().unwrap_or(0)
-            ));
+                counts.get(kind).copied().unwrap_or(0).to_string(),
+            );
         }
     }
-    lines.push(String::new());
-    lines.push(format!(
+    out.line(format!(
         "{}  {}",
         link(
             "[fires alongside]",
@@ -1751,7 +1758,7 @@ fn reactive_flare(
         ),
         link("[intercepts]", format!("cstats intercepts {}", hunts.words))
     ));
-    Ok(lines)
+    Ok(out)
 }
 
 /// The flares that fire with `name`, and how often: one count per attack
@@ -1851,24 +1858,28 @@ fn flare_base(conn: &Connection, set: &str, real: &str) -> Result<FlareBase, Err
 /// # Errors
 ///
 /// The file cannot be read.
-pub fn flare_effects(conn: &Connection, who: &Who, name: &str) -> Result<Vec<String>, Error> {
+pub fn flare_effects(conn: &Connection, who: &Who, name: &str) -> Result<Report, Error> {
     let Some(all) = resolve(conn, who, &Scope::All)? else {
-        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+        return Ok(Report::from_lines(vec![
+            "No hunts recorded yet.".to_owned(),
+        ]));
     };
     let set = all.sql_in();
     let name = name.trim().trim_end_matches('*');
     let Some(real) = flare_named(conn, &set, name)? else {
-        return Ok(vec![format!("No flare named '{name}'.")]);
+        return Ok(Report::from_lines(vec![format!(
+            "No flare named '{name}'."
+        )]));
     };
     let (_, swings, first_flight) = flare_base(conn, &set, &real)?;
-    let mut lines = vec![format!(
-        "=== {}: WITH AND WITHOUT EACH EFFECT ===",
-        real.replace('_', " ").to_uppercase()
-    )];
-    lines.extend(while_up_lines(conn, &all, &swings, first_flight)?);
-    lines.push(String::new());
-    lines.push(link("[flare]", format!("cstats flare {real}")));
-    Ok(lines)
+    let mut out = Out::new();
+    out.title(format!(
+        "{}: with and without each effect",
+        real.replace('_', " ")
+    ));
+    while_up_lines(conn, &all, &swings, first_flight, &mut out)?;
+    out.line(link("[flare]", format!("cstats flare {real}")));
+    Ok(out.into_report())
 }
 
 /// A flare's rate by every item held, each by its id.
@@ -1876,29 +1887,27 @@ pub fn flare_effects(conn: &Connection, who: &Who, name: &str) -> Result<Vec<Str
 /// # Errors
 ///
 /// The file cannot be read.
-pub fn flare_items(conn: &Connection, who: &Who, name: &str) -> Result<Vec<String>, Error> {
+pub fn flare_items(conn: &Connection, who: &Who, name: &str) -> Result<Report, Error> {
     let Some(all) = resolve(conn, who, &Scope::All)? else {
-        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+        return Ok(Report::from_lines(vec![
+            "No hunts recorded yet.".to_owned(),
+        ]));
     };
     let set = all.sql_in();
     let name = name.trim().trim_end_matches('*');
     let Some(real) = flare_named(conn, &set, name)? else {
-        return Ok(vec![format!("No flare named '{name}'.")]);
+        return Ok(Report::from_lines(vec![format!(
+            "No flare named '{name}'."
+        )]));
     };
     let (_, swings, first_flight) = flare_base(conn, &set, &real)?;
-    let mut lines = vec![format!(
-        "=== {}: BY ITEM HELD ===",
-        real.replace('_', " ").to_uppercase()
-    )];
-    let items = item_lines(conn, &set, &real, &swings, first_flight, false)?;
-    if items.is_empty() {
-        lines.push("  No item held is recorded for its swings.".to_owned());
-    } else {
-        lines.extend(items);
+    let mut out = Out::new();
+    out.title(format!("{}: by item held", real.replace('_', " ")));
+    if !item_lines(conn, &set, &real, &swings, first_flight, false, &mut out)? {
+        out.note("No item held is recorded for its swings.");
     }
-    lines.push(String::new());
-    lines.push(link("[flare]", format!("cstats flare {real}")));
-    Ok(lines)
+    out.line(link("[flare]", format!("cstats flare {real}")));
+    Ok(out.into_report())
 }
 
 /// One own swing that could carry a flare: when and in which hunt, its
@@ -1972,15 +1981,15 @@ fn gemstone_lines(
     real: &str,
     rode: &[String],
     inbound: bool,
-) -> Result<Vec<String>, Error> {
+    out: &mut Out,
+) -> Result<(), Error> {
     let Some(property) = hydra_model::state::combat::defs::defs().gemstone_property(real) else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     let set = hunts.sql_in();
     let Some(mnemonic) = property else {
-        return Ok(vec![
-            "  Gemstone flare: its property's word is not yet known.".to_owned(),
-        ]);
+        out.note("Gemstone flare: its property's word is not yet known.");
+        return Ok(());
     };
     // Each hunt's rank for the property, and whether its set was known.
     let mut stmt = conn.prepare(&format!(
@@ -2000,10 +2009,13 @@ fn gemstone_lines(
         .find_map(|(_, _, name, _)| name.clone())
         .unwrap_or_else(|| mnemonic.to_owned());
     let equipped = rows.iter().filter(|(_, rank, _, _)| rank.is_some()).count();
-    let mut lines = vec![format!(
-        "  Gemstone property: {name} ({mnemonic}), equipped over {equipped} of {} hunts",
-        rows.len()
-    )];
+    out.fact(
+        "Gemstone property",
+        format!(
+            "{name} ({mnemonic}), equipped over {equipped} of {} hunts",
+            rows.len()
+        ),
+    );
     // The hunts by rank: `-1` not equipped, `-2` set unknown.
     let mut by_rank: std::collections::BTreeMap<i64, Vec<i64>> = std::collections::BTreeMap::new();
     for (hunt, rank, _, known) in &rows {
@@ -2065,12 +2077,12 @@ fn gemstone_lines(
             pct(fired, base),
         ]);
     }
-    lines.extend(section(
-        "  By rank:",
+    out.section(
+        "By rank",
         &["Rank", "Hunts", "Base", "Fired", "Rate"],
         &table,
-    ));
-    Ok(lines)
+    );
+    Ok(())
 }
 
 /// A flare's firings by what made them: the weapon in hand (by the
@@ -2085,16 +2097,15 @@ fn gear_lines(
     real: &str,
     swings: &[Swing],
     first_flight: bool,
-) -> Result<Vec<String>, Error> {
+    out: &mut Out,
+) -> Result<(), Error> {
     let set = hunts.sql_in();
     if swings.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
-    let mut lines = Vec::new();
     if first_flight {
-        lines.push(
-            "  First flight: fires on a first shot only; a volley's later rounds are not in the base."
-                .to_owned(),
+        out.note(
+            "First flight: fires on a first shot only; a volley's later rounds are not in the base.",
         );
     }
     // By source: the weapon's own, the gauntlets', a gemstone's.
@@ -2107,17 +2118,16 @@ fn gear_lines(
         .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     if sources.len() > 1 || sources.first().is_some_and(|(s, _)| s != "weapon") {
-        lines.push(format!(
-            "  {:<28} {}",
-            "Source:",
+        out.fact(
+            "Source",
             sources
                 .iter()
                 .map(|(s, n)| format!("{s} {n}"))
                 .collect::<Vec<_>>()
-                .join(", ")
-        ));
+                .join(", "),
+        );
     }
-    lines.extend(item_lines(conn, &set, real, swings, first_flight, true)?);
+    item_lines(conn, &set, real, swings, first_flight, true, out)?;
     // By round: ordinary shots, then a volley's rounds.
     let mut by_round: BTreeMap<Option<i64>, (i64, i64)> = BTreeMap::new();
     for s in swings {
@@ -2141,14 +2151,9 @@ fn gear_lines(
                 ]
             })
             .collect();
-        lines.push(String::new());
-        lines.extend(section(
-            "  By round:",
-            &["Round", "Swings", "Fired", "Rate"],
-            &rows,
-        ));
+        out.section("By round", &["Round", "Swings", "Fired", "Rate"], &rows);
     }
-    Ok(lines)
+    Ok(())
 }
 
 /// The flare's rate by the item in hand: the hand whose item the flare
@@ -2162,8 +2167,8 @@ fn item_lines(
     swings: &[Swing],
     first_flight: bool,
     folded: bool,
-) -> Result<Vec<String>, Error> {
-    let mut lines = Vec::new();
+    out: &mut Out,
+) -> Result<bool, Error> {
     let right_name = "(SELECT n.name FROM names n WHERE n.id = a.right_gear)";
     let left_name = "(SELECT n.name FROM names n WHERE n.id = a.left_gear)";
     let hand = format!("CASE WHEN {right_name} = f.weapon THEN a.right_item ELSE a.left_item END");
@@ -2179,7 +2184,7 @@ fn item_lines(
         .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
     if !held.iter().any(|(id, _, _)| id.is_some()) {
-        return Ok(lines);
+        return Ok(false);
     }
     // Swings with each item in either hand, counted once over the base.
     let mut in_hand: BTreeMap<i64, i64> = BTreeMap::new();
@@ -2197,7 +2202,6 @@ fn item_lines(
         }
     };
     let unknown = || "(hands not known)".to_owned();
-    lines.push(String::new());
     if folded {
         // One row an item name: its ids counted, its swings and procs summed.
         let mut by_name: BTreeMap<String, (i64, i64, i64)> = BTreeMap::new();
@@ -2228,14 +2232,14 @@ fn item_lines(
                 ]
             })
             .collect();
-        lines.extend(section(
-            "  By the weapon in hand:",
+        out.section(
+            "By the weapon in hand",
             &["Item", "Items", "Swings", "Fired", "Rate"],
             &rows,
-        ));
+        );
         if more {
-            lines.push(format!(
-                "  {}: every item by its id.",
+            out.line(format!(
+                "{}: every item by its id.",
                 link("[by item]", format!("cstats flare {real} items"))
             ));
         }
@@ -2253,13 +2257,13 @@ fn item_lines(
                 ]
             })
             .collect();
-        lines.extend(section(
-            "  By the weapon in hand:",
+        out.section(
+            "By the weapon in hand",
             &["Item", "Id", "Swings", "Fired", "Rate"],
             &rows,
-        ));
+        );
     }
-    Ok(lines)
+    Ok(true)
 }
 
 /// The gear over a scope: every item held as a swing was made, with the
@@ -2674,12 +2678,13 @@ fn while_up_lines(
     hunts: &Hunts,
     swings: &[Swing],
     first_flight: bool,
-) -> Result<Vec<String>, Error> {
+    out: &mut Out,
+) -> Result<(), Error> {
     /// Swings an effect must be up for, and down for, to say anything.
     const ENOUGH: i64 = 100;
     let swings: Vec<&Swing> = swings.iter().filter(|s| s.in_base(first_flight)).collect();
     if swings.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let set = hunts.sql_in();
     let mut stmt = conn.prepare(&format!(
@@ -2760,14 +2765,15 @@ fn while_up_lines(
         })
         .collect();
     if rows.is_empty() {
-        return Ok(vec![format!(
-            "  No effect was up for {ENOUGH} swings and down for {ENOUGH} more."
-        )]);
+        out.note(format!(
+            "No effect was up for {ENOUGH} swings and down for {ENOUGH} more."
+        ));
+        return Ok(());
     }
-    let mut lines = vec![format!(
-        "With and without each effect, the ten widest gaps (effects up and down for {ENOUGH} swings each):"
-    )];
-    lines.extend(grid(
+    out.section(
+        &format!(
+            "With and without each effect, the ten widest gaps (effects up and down for {ENOUGH} swings each)"
+        ),
         &[
             "Effect",
             "Up: procs/swings",
@@ -2776,8 +2782,8 @@ fn while_up_lines(
             "Rate",
         ],
         &rows,
-    ));
-    Ok(lines)
+    );
+    Ok(())
 }
 
 #[cfg(test)]

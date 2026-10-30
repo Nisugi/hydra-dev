@@ -552,7 +552,7 @@ fn a_swing_is_recorded_with_what_made_it() {
     );
     let said = hydra_combat_log::analytics::flare(conn.connection(), &who(), Some("briar"))
         .expect("the report");
-    let text = said.join("\n");
+    let text = said.text().join("\n");
     assert!(text.contains("ruic longbow"), "{text}");
     assert!(
         text.contains("volley round 1") && text.contains("volley round 2"),
@@ -560,7 +560,7 @@ fn a_swing_is_recorded_with_what_made_it() {
     );
     let said = hydra_combat_log::analytics::flare(conn.connection(), &who(), Some("dispel"))
         .expect("the report");
-    let text = said.join("\n");
+    let text = said.text().join("\n");
     assert!(text.contains("gloves 1"), "{text}");
     assert!(text.contains("First flight"), "{text}");
     let said = hydra_combat_log::analytics::gear(
@@ -634,7 +634,7 @@ fn a_block_before_the_roll_is_not_a_hit_that_would_have_been() {
     let said =
         hydra_combat_log::analytics::flare(conn.connection(), &who(), Some("wthorns640_block"))
             .expect("the report");
-    let text = said.join("\n");
+    let text = said.text().join("\n");
     assert!(
         text.contains("Blocks: 1 in 1 hunts, before any roll"),
         "{text}"
