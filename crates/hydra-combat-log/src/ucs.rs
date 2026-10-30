@@ -6,10 +6,7 @@
 //!
 //! Over the landed strikes below excellent, a tier that rose is told
 //! apart by its strike: the offered follow-up taken, or not. A rise with
-//! no follow-up taken is counted as rising without it. What landed on the
-//! creature between the two strikes, a knockdown or a stun, is shown
-//! beside that count as something to watch: the report never offers it
-//! as the cause.
+//! no follow-up taken is counted as rising without it.
 //!
 //! The arms are Bold Brawler's rank as each hunt's gemstone set said it,
 //! so a test with the gem off and on splits on its own. The game's line
@@ -30,10 +27,6 @@ const ATTACKS: &str = "'jab', 'punch', 'kick', 'grapple'";
 
 /// The gemstone property the arms are split by.
 const PROPERTY: &str = "boldbrawler";
-
-/// A status that leaves a creature off its feet, and one that stuns it.
-const DOWN: &[&str] = &["prone", "sitting", "kneeling"];
-const STUN: &[&str] = &["stunned"];
 
 /// A tier's word as the game says it, and its rank.
 fn tier_of(word: &str) -> Option<u8> {
@@ -58,7 +51,6 @@ fn word_of(tier: u8) -> &'static str {
 struct Strike {
     hunt: i64,
     creature: i64,
-    at: i64,
     name: String,
     landed: bool,
     tier: Option<u8>,
@@ -107,36 +99,43 @@ struct Arm {
     named: BTreeMap<String, i64>,
     taken: i64,
     taken_rose: i64,
-    /// Below excellent, the follow-up not taken: by what landed between,
-    /// `(eligible, rose)`.
-    between: BTreeMap<&'static str, (i64, i64)>,
+    /// Landed below excellent with the follow-up not taken, and those
+    /// whose next strike was a tier higher.
+    eligible: i64,
+    rose: i64,
 }
 
-/// What a strike's chunk said: its tier and the follow-up it named, by
-/// hunt, creature and second.
-type Said = HashMap<(i64, i64, i64), (Option<u8>, Option<String>)>;
+/// What one strike's lines said: its tier, and the follow-up it named.
+type Slot = (Option<u8>, Option<String>);
 
-/// What landed on each creature, by its row: when, and what.
-type Landed = HashMap<i64, Vec<(i64, &'static str)>>;
+/// The UCS lines of one hunt, creature and second, as written: each
+/// line's status and its word.
+type Lines = HashMap<(i64, i64, i64), Vec<(String, Option<String>)>>;
+
+/// What the strikes of one hunt, creature and second said, in the order
+/// they were said: a second with a jab and its echo holds two.
+type Said = HashMap<(i64, i64, i64), Vec<Slot>>;
+
+/// A second's UCS lines, in order, as one slot a strike: a positioning
+/// line opens the next strike's slot, and an offer belongs to the strike
+/// whose positioning came before it.
+fn slots<'a>(lines: impl IntoIterator<Item = (&'a str, Option<&'a str>)>) -> Vec<Slot> {
+    let mut out: Vec<Slot> = Vec::new();
+    for (status, action) in lines {
+        if status == "position" {
+            out.push((action.and_then(tier_of), None));
+        } else if let Some(last) = out.last_mut().filter(|s| s.1.is_none()) {
+            last.1 = action.map(str::to_owned);
+        } else {
+            out.push((None, action.map(str::to_owned)));
+        }
+    }
+    out
+}
 
 /// An arm and an attack: the arm's label, 0 for one attack or 1 for
 /// all of them (so the arm's whole comes last), and the attack.
 type Key = (String, u8, String);
-
-/// What landed on `a`'s creature between strike `a` and strike `b`: a
-/// knockdown before a stun, else nothing.
-fn between(landed_on: &Landed, a: &Strike, b: &Strike) -> &'static str {
-    let mut said = "nothing";
-    for (at, what) in landed_on.get(&a.creature).into_iter().flatten() {
-        if *at >= a.at && *at < b.at {
-            if *what == "a knockdown" {
-                return "a knockdown";
-            }
-            said = what;
-        }
-    }
-    said
-}
 
 /// The report.
 ///
@@ -158,15 +157,11 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
         return Ok(out.into_report());
     }
     let arms = arms_of(conn, &set)?;
-    let landed_on = landings(conn, &set)?;
-    let counted = count(&strikes, &arms, &landed_on);
+    let counted = count(&strikes, &arms);
     let rows: Vec<Vec<String>> = counted
         .iter()
         .map(|((label, _, attack), arm)| {
-            let (eligible, rose) = arm
-                .between
-                .values()
-                .fold((0, 0), |t, (e, r)| (t.0 + e, t.1 + r));
+            let (eligible, rose) = (arm.eligible, arm.rose);
             vec![
                 label.clone(),
                 attack.clone(),
@@ -198,30 +193,22 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
     out.note(
         "No strike at excellent opens a follow-up, so the offer rate counts the landed strikes below it. Decent and good offer at different rates: between arms, compare them tier by tier (the table below). Eligible: a landed strike below excellent, followed by another at the same creature, the offered follow-up not taken. Intervals are 95% (Wilson).",
     );
-    let mut rows = Vec::new();
-    for ((label, _, attack), arm) in &counted {
-        for (between, (eligible, rose)) in &arm.between {
-            rows.push(vec![
+    let rows: Vec<Vec<String>> = counted
+        .iter()
+        .map(|((label, _, attack), arm)| {
+            vec![
                 label.clone(),
                 attack.clone(),
-                (*between).to_owned(),
-                eligible.to_string(),
-                share(*rose, *eligible),
-            ]);
-        }
-    }
+                arm.eligible.to_string(),
+                share(arm.rose, arm.eligible),
+            ]
+        })
+        .collect();
     out.section(
-        "Rose without the follow-up, by what landed between",
-        &[
-            "Arm",
-            "Attack",
-            "Landed on it between",
-            "Eligible",
-            "Rose (95%)",
-        ],
+        "Rose without the follow-up",
+        &["Arm", "Attack", "Eligible", "Rose (95%)"],
         &rows,
     );
-    out.note("Shown to watch, not as a cause: what landed between the two strikes and the rise may only travel together.");
     tier_tables(&mut out, &counted);
     Ok(out.into_report())
 }
@@ -266,11 +253,7 @@ fn tier_tables(out: &mut Out, counted: &BTreeMap<Key, Arm>) {
 
 /// Every landed strike counted into its arm by attack, and into the
 /// arm's whole.
-fn count(
-    strikes: &[Strike],
-    arms: &BTreeMap<i64, String>,
-    landed_on: &Landed,
-) -> BTreeMap<Key, Arm> {
+fn count(strikes: &[Strike], arms: &BTreeMap<i64, String>) -> BTreeMap<Key, Arm> {
     // Each arm by attack, and every attack of the arm together, last.
     let mut counted: BTreeMap<Key, Arm> = BTreeMap::new();
     for (i, a) in strikes.iter().enumerate() {
@@ -306,10 +289,8 @@ fn count(
                 arm.taken += 1;
                 arm.taken_rose += i64::from(after > tier);
             } else if tier < 3 {
-                let between = between(landed_on, a, b);
-                let e = arm.between.entry(between).or_insert((0, 0));
-                e.0 += 1;
-                e.1 += i64::from(after > tier);
+                arm.eligible += 1;
+                arm.rose += i64::from(after > tier);
             }
         }
     }
@@ -319,13 +300,15 @@ fn count(
 /// Every own UCS strike over `set`, by creature and time, with the tier
 /// and the offer its chunk said.
 fn strikes_of(conn: &Connection, set: &str) -> Result<Vec<Strike>, Error> {
-    // The status rows of a strike's chunk: same hunt, creature and second.
+    // The status rows of a strike's second: same hunt and creature, in the
+    // order they were written, a slot a strike.
     let mut stmt = conn.prepare(&format!(
         "SELECT hunt_id, creature_id, occurred_at, status, action FROM statuses
          WHERE hunt_id {set} AND kind = 'ucs' AND status IN ('position', 'tierup')
-           AND creature_id IS NOT NULL"
+           AND creature_id IS NOT NULL
+         ORDER BY id"
     ))?;
-    let mut said: Said = HashMap::new();
+    let mut lines: Lines = HashMap::new();
     for row in stmt.query_map([], |r| {
         Ok((
             r.get::<_, i64>(0)?,
@@ -336,12 +319,22 @@ fn strikes_of(conn: &Connection, set: &str) -> Result<Vec<Strike>, Error> {
         ))
     })? {
         let (hunt, creature, at, status, action) = row?;
-        let e = said.entry((hunt, creature, at)).or_default();
-        match status.as_str() {
-            "position" => e.0 = action.as_deref().and_then(tier_of),
-            _ => e.1 = action,
-        }
+        lines
+            .entry((hunt, creature, at))
+            .or_default()
+            .push((status, action));
     }
+    let said: Said = lines
+        .into_iter()
+        .map(|(key, rows)| {
+            (
+                key,
+                slots(rows.iter().map(|(s, a)| (s.as_str(), a.as_deref()))),
+            )
+        })
+        .collect();
+    // The strikes of one second take its slots in turn.
+    let mut taken: HashMap<(i64, i64, i64), usize> = HashMap::new();
     let mut stmt = conn.prepare(&format!(
         "SELECT a.hunt_id, a.creature_id, a.occurred_at, a.name,
             EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL
@@ -362,11 +355,17 @@ fn strikes_of(conn: &Connection, set: &str) -> Result<Vec<Strike>, Error> {
     let mut strikes = Vec::new();
     for row in rows {
         let (hunt, creature, at, name, landed) = row?;
-        let (tier, offer) = said.get(&(hunt, creature, at)).cloned().unwrap_or_default();
+        let key = (hunt, creature, at);
+        let index = taken.entry(key).or_insert(0);
+        let (tier, offer) = said
+            .get(&key)
+            .and_then(|s| s.get(*index))
+            .cloned()
+            .unwrap_or_default();
+        *index += 1;
         strikes.push(Strike {
             hunt,
             creature,
-            at,
             name,
             landed,
             tier,
@@ -407,38 +406,22 @@ fn arms_of(conn: &Connection, set: &str) -> Result<BTreeMap<i64, String>, Error>
     Ok(arms)
 }
 
-/// What landed on each creature, and when: a knockdown or a stun.
-fn landings(conn: &Connection, set: &str) -> Result<Landed, Error> {
-    let names: Vec<String> = DOWN.iter().chain(STUN).map(|s| format!("'{s}'")).collect();
-    let mut stmt = conn.prepare(&format!(
-        "SELECT creature_id, occurred_at, status FROM statuses
-         WHERE hunt_id {set} AND kind = 'status' AND action = 'add' AND creature_id IS NOT NULL
-           AND status IN ({})
-         ORDER BY creature_id, occurred_at",
-        names.join(", ")
-    ))?;
-    let mut by: Landed = HashMap::new();
-    for row in stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, i64>(1)?,
-            r.get::<_, String>(2)?,
-        ))
-    })? {
-        let (creature, at, status) = row?;
-        let what = if DOWN.contains(&status.as_str()) {
-            "a knockdown"
-        } else {
-            "a stun"
-        };
-        by.entry(creature).or_default().push((at, what));
-    }
-    Ok(by)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::share;
+    use super::{share, slots};
+
+    #[test]
+    fn a_second_s_lines_are_one_slot_a_strike_in_order() {
+        // A jab at decent that opened a jab follow-up, then its echo at
+        // excellent that opened nothing.
+        let said = slots([
+            ("position", Some("decent")),
+            ("tierup", Some("jab")),
+            ("position", Some("excellent")),
+        ]);
+        assert_eq!(said, [(Some(1), Some("jab".to_owned())), (Some(3), None)]);
+        assert_eq!(slots([("position", Some("good"))]), [(Some(2), None)]);
+    }
 
     #[test]
     fn a_share_carries_its_interval() {
