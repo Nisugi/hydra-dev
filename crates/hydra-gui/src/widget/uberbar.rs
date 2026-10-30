@@ -26,7 +26,8 @@ use crate::theme::{self, T};
 
 /// The doll's column, points across.
 const DOLL_WIDTH: f32 = 110.0;
-/// The doll's height, points.
+/// The least height the doll's box has, points: it grows to what the
+/// doll needs to fill the column's width.
 const DOLL_HEIGHT: f32 = 150.0;
 /// The gap between two bars on one row, points.
 const GAP: f32 = 4.0;
@@ -56,7 +57,11 @@ pub(super) fn draw(ui: &mut egui::Ui, state: Option<&GameState>, shown: &Uberbar
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(DOLL_WIDTH);
-            ui.allocate_ui(egui::vec2(DOLL_WIDTH, DOLL_HEIGHT), |ui| {
+            // The box offers the panel's height so the doll scales to the
+            // column's width, not to a fixed height; it takes only what
+            // the doll draws.
+            let tall = ui.available_height().max(DOLL_HEIGHT);
+            ui.allocate_ui(egui::vec2(DOLL_WIDTH, tall), |ui| {
                 let injuries = state.map(|state| &state.character.injuries);
                 super::doll::doll(ui, injuries, shown.doll.as_ref());
             });
