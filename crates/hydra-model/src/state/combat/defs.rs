@@ -482,6 +482,48 @@ impl Defs {
             .any(|def| def.name == name && def.flag("first_flight"))
     }
 
+    /// Whether the flare `name`'s line says whose it is: some row of it
+    /// captures the attacker, or speaks to us (`you`, `your`). A flare
+    /// whose every row names no one is ours only on a named swing of ours.
+    #[must_use]
+    pub fn names_its_owner(&self, name: &str) -> bool {
+        // The main table's rows say it when the flare has any there: a
+        // mirror row's other wording ("echo in your ears") is no owner.
+        let main: Vec<&Def> = self
+            .family("flare")
+            .iter()
+            .filter(|d| d.name == name)
+            .collect();
+        let rows: Vec<&Def> = if main.is_empty() {
+            self.family("flare_mirror")
+                .iter()
+                .filter(|d| d.name == name)
+                .collect()
+        } else {
+            main
+        };
+        rows.iter().any(|def| {
+            def.pattern.contains("(?<attacker>")
+                || def
+                    .pattern
+                    .split(|c: char| !c.is_ascii_alphabetic())
+                    .any(|w| matches!(w.to_ascii_lowercase().as_str(), "you" | "your" | "yourself"))
+        })
+    }
+
+    /// For a flare that is a lasting effect's tick (`lowsteel_dot`,
+    /// `minorfire906_burn`, `telepathy_loreflaredot`), the start every
+    /// flare that sets it off begins with: `lowsteel`, `minorfire906`,
+    /// `telepathy`. A tick is whoever's set it off on that creature.
+    #[must_use]
+    pub fn tick_of(name: &str) -> Option<&str> {
+        if let Some(lore) = name.strip_suffix("_loreflaredot") {
+            return Some(lore);
+        }
+        name.strip_suffix("_dot")
+            .or_else(|| name.strip_suffix("_burn"))
+    }
+
     /// Whether the flare `name` spreads to creatures beyond the one its
     /// swing was at (`spreads=1` on its row): what a firing could have
     /// reached is counted for it alone. The `aoe` flag is not this: it

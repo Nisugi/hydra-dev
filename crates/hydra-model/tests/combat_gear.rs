@@ -155,6 +155,28 @@ fn the_worn_list_is_carried_when_it_changes_and_first_flight_is_flagged() {
     assert!(defs().spreads("spectral_bloom"));
     assert!(!defs().spreads("ensorcell"));
     assert!(!defs().spreads("phosphorescence"));
+
+    assert!(defs().names_its_owner("phosphorescence"));
+    assert!(defs().names_its_owner("benediction307_lorebenefit"));
+    assert!(!defs().names_its_owner("necromancy_flourish"));
+    assert!(!defs().names_its_owner("reckoning"));
+    assert!(!defs().names_its_owner("spectral_bloom"));
+    assert_eq!(
+        hydra_model::state::combat::defs::Defs::tick_of("lowsteel_dot"),
+        Some("lowsteel")
+    );
+    assert_eq!(
+        hydra_model::state::combat::defs::Defs::tick_of("minorfire906_burn"),
+        Some("minorfire906")
+    );
+    assert_eq!(
+        hydra_model::state::combat::defs::Defs::tick_of("telepathy_loreflaredot"),
+        Some("telepathy")
+    );
+    assert_eq!(
+        hydra_model::state::combat::defs::Defs::tick_of("fire"),
+        None
+    );
 }
 
 /// A creature's second swing blocked in the same chunk is a second

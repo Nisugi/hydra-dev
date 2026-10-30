@@ -406,6 +406,48 @@ const MIGRATIONS: &[&str] = &[
     "UPDATE flare_rows SET ours = 0 WHERE ours = 1 AND attack_id IN (
         SELECT id FROM attacks
         WHERE foreign_caster = 1 OR unowned = 1 OR orphan = 1 OR target_kind = 'foreign');",
+    // 10: a flare whose line names no owner was never ours on an unknown
+    // attack, and a lasting effect's tick is ours only when a flare of ours
+    // set it off on that creature earlier in the hunt.
+    "UPDATE flare_rows SET ours = 0 WHERE ours = 1
+        AND attack_id IN (SELECT id FROM attacks WHERE name = 'unknown')
+        AND name_id IN (SELECT id FROM names WHERE kind = 'flare' AND name IN (
+            'advancedspellshielding_gs', 'air_flourish', 'air_gef', 'arboreal_agonyflare',
+            'aspear1408_dispel', 'balancefrenzy_doubleflare', 'balancefrenzy_flare',
+            'balefire_demonattack', 'bindingshot_gs', 'bloodstone', 'breeze',
+            'bs_hallowedreprisal', 'bshatter1106_lorebenefit', 'cold_gef',
+            'daynightbringer_anomalyflare', 'demonology_loreflare', 'dispel_flux',
+            'dispulsionward_gs', 'earth_flourish', 'earth_gef', 'elink1117_propagation',
+            'etherflux_gs', 'fire_flourish', 'fire_gef', 'glowbright', 'greater_sd_darkrasp',
+            'greaterrhimar', 'lightning_gef', 'manipulation_loreflare', 'mechanicalquiver',
+            'minoracid904_melt', 'minorfire906_ignite', 'minorshock901_stunshock',
+            'minorwater903_soak', 'mirthbrand_bravecompanions', 'natures_decay',
+            'necromancy_flourish', 'parasite', 'phytomorphic_putrescenceflare',
+            'pure_drakar_2ndflare', 'pure_gornar_2ndflare', 'pure_rhimar_2ndflare',
+            'pure_zorchar_2ndflare', 'purified_sephwir', 'rangertrinket_resistance',
+            'reckoning', 'religion_flourish', 'rusalkan', 'sanguinesacrifice',
+            'shadow_daggers', 'shadowdeathweapon', 'smite302_instantdeath', 'spectral_bloom',
+            'spirit_animal', 'spirit_animal_echo', 'spirit_animal_growl', 'spore_burst',
+            'spore_dispersion', 'spore_environment', 'steam_gef', 'summoning_flourish',
+            'telepathy_flourish', 'tetheredstrike_gs', 'thornsfrost_gs', 'thornsimpact_gs',
+            'thundercloud', 'tome_spellvault', 'tome_spellweaver', 'valence', 'vialflare',
+            'void_gef', 'water_flourish', 'webbingcaughtfire', 'wither_lorebenefit'));
+    UPDATE flare_rows SET ours = 0 WHERE ours = 1
+        AND name_id IN (SELECT id FROM names WHERE kind = 'flare'
+            AND (name LIKE '%\\_loreflaredot' ESCAPE '\\' OR name LIKE '%\\_dot' ESCAPE '\\'
+                 OR name LIKE '%\\_burn' ESCAPE '\\'))
+        AND NOT EXISTS (
+            SELECT 1 FROM flare_rows g JOIN names gn ON gn.id = g.name_id
+            JOIN attacks ga ON ga.id = g.attack_id
+            WHERE g.ours = 1 AND g.creature_id = flare_rows.creature_id AND g.id < flare_rows.id
+              AND ga.hunt_id = (SELECT hunt_id FROM attacks WHERE id = flare_rows.attack_id)
+              AND gn.name NOT LIKE '%dot' AND gn.name NOT LIKE '%\\_burn' ESCAPE '\\'
+              AND gn.name LIKE (
+                SELECT CASE
+                    WHEN n.name LIKE '%\\_loreflaredot' ESCAPE '\\' THEN substr(n.name, 1, length(n.name) - 13)
+                    WHEN n.name LIKE '%\\_dot' ESCAPE '\\' THEN substr(n.name, 1, length(n.name) - 4)
+                    ELSE substr(n.name, 1, length(n.name) - 5)
+                END FROM names n WHERE n.id = flare_rows.name_id) || '%');",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the

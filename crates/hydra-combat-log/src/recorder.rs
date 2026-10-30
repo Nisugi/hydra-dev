@@ -60,6 +60,9 @@ pub struct Recorder {
     /// The last damaging attack on each creature row: its id, and whether
     /// it was ours.
     last_hit: HashMap<i64, (i64, bool)>,
+    /// The flares of ours on each creature this hunt, by creature row: a
+    /// lasting effect's tick is ours only when one of these set it off.
+    own_flares: HashMap<i64, HashSet<String>>,
     /// Creature rows already marked killed this hunt.
     killed: HashSet<i64>,
     /// The character's gemstones as last carried on a chunk's facts; `None`
@@ -104,6 +107,7 @@ impl Recorder {
             chunk_seq: 0,
             creatures: HashMap::new(),
             last_hit: HashMap::new(),
+            own_flares: HashMap::new(),
             killed: HashSet::new(),
             gemstones: None,
             hunt_gemstones: None,
@@ -158,6 +162,7 @@ impl Recorder {
         self.open_gear.clear();
         self.creatures.clear();
         self.last_hit.clear();
+        self.own_flares.clear();
         self.killed.clear();
         self.seq = 0;
         self.hunt_gemstones = None;
@@ -364,6 +369,7 @@ impl Recorder {
             seq: &mut self.seq,
             creatures: &mut self.creatures,
             last_hit: &mut self.last_hit,
+            own_flares: &mut self.own_flares,
             killed: &mut self.killed,
             attack_ids: Vec::new(),
             flare_ids: HashMap::new(),
@@ -449,6 +455,7 @@ struct ChunkWriter<'a> {
     seq: &'a mut i64,
     creatures: &'a mut HashMap<i64, i64>,
     last_hit: &'a mut HashMap<i64, (i64, bool)>,
+    own_flares: &'a mut HashMap<i64, HashSet<String>>,
     killed: &'a mut HashSet<i64>,
     /// The attack row of each event, by its index in the chunk.
     attack_ids: Vec<i64>,
@@ -614,6 +621,7 @@ impl ChunkWriter<'_> {
                 flare,
                 swing_creature,
                 event.flares_can_be_ours(),
+                event.name != "unknown",
             )?;
             self.flare_ids.insert((index, seq + 1), flare_id);
             let target = match flare.target.as_ref().filter(|a| a.id.is_some()) {
@@ -678,15 +686,39 @@ impl ChunkWriter<'_> {
         flare: &FlareEvent,
         swing_creature: Option<i64>,
         can_be_ours: bool,
+        named: bool,
     ) -> Result<i64, Error> {
         let creature = match flare.target.as_ref().filter(|a| a.id.is_some()) {
             Some(actor) => self.creature(actor)?,
             None => swing_creature,
         };
+        // Ours by its line and its attack; then a tick is ours only when a
+        // flare of ours set it off on that creature, and a line that names
+        // no owner is ours only on a named swing of ours.
+        let defs = hydra_model::state::combat::defs::defs();
+        let ours = flare.is_ours()
+            && can_be_ours
+            && match hydra_model::state::combat::defs::Defs::tick_of(&flare.name) {
+                Some(start) => creature.is_some_and(|c| {
+                    self.own_flares
+                        .get(&c)
+                        .is_some_and(|names| names.iter().any(|n| n.starts_with(start)))
+                }),
+                None => named || defs.names_its_owner(&flare.name),
+            };
+        if ours
+            && hydra_model::state::combat::defs::Defs::tick_of(&flare.name).is_none()
+            && let Some(c) = creature
+        {
+            self.own_flares
+                .entry(c)
+                .or_default()
+                .insert(flare.name.clone());
+        }
         // What a spreading flare could have reached: the room's living
         // hostiles less the one it was fired at. A flare that rides each
         // target of a swing but spreads to no other is not one.
-        let eligible = hydra_model::state::combat::defs::defs()
+        let eligible = defs
             .spreads(&flare.name)
             .then(|| i64::try_from(self.room_targets.saturating_sub(1)).unwrap_or(0));
         let name_id = hydra_ledger::name_id(self.tx, "flare", &flare.name, None, None)?;
@@ -706,7 +738,7 @@ impl ChunkWriter<'_> {
                     .first()
                     .map(|o| o.as_str().to_owned())
                     .or_else(|| flare.kind.clone()),
-                flare.is_ours() && can_be_ours,
+                ours,
                 eligible,
                 flare_source(flare),
             ],
