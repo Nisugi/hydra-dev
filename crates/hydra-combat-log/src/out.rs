@@ -38,7 +38,42 @@ pub fn cell(words: &str) -> Cell {
     {
         return Cell::Percent(x);
     }
+    if let Some((_, places)) = plain.split_once('.')
+        && places.chars().all(|c| c.is_ascii_digit())
+        && let Ok(x) = plain.parse::<f64>()
+    {
+        return Cell::Float(x, u8::try_from(places.len()).unwrap_or(1));
+    }
     Cell::Text(trimmed.to_owned())
+}
+
+/// A line of `Key: value` pairs set apart by three spaces or more, as
+/// the text reports say their facts: the pairs, or nothing when any
+/// piece is not one.
+fn facts_of(line: &str) -> Option<Vec<(String, String)>> {
+    let pieces: Vec<&str> = line
+        .split("   ")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    if pieces.is_empty() {
+        return None;
+    }
+    pieces
+        .iter()
+        .map(|piece| {
+            let (name, value) = piece.split_once(": ")?;
+            let name = name.trim();
+            let first = name.chars().next()?;
+            (first.is_ascii_uppercase()
+                && name.len() < 32
+                && name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || " /'-()".contains(c))
+                && !value.trim().is_empty())
+            .then(|| (name.to_owned(), value.trim().to_owned()))
+        })
+        .collect()
 }
 
 impl Out {
@@ -161,6 +196,61 @@ impl Out {
         self.table(cols, rows)
     }
 
+    /// A report said as lines, its grids read back as tables: a run of a
+    /// rule, a header, a rule, rows and a rule (`grid`) is a table, the
+    /// line before it ending in a colon its heading, and `=== TITLE ===`
+    /// a heading; every other line is text.
+    #[must_use]
+    pub fn from_text(lines: &[String]) -> Report {
+        let mut out = Self::new();
+        let mut i = 0;
+        while i < lines.len() {
+            let line = &lines[i];
+            if let Some(end) = grid_end(lines, i) {
+                // The grid's heading was the last text line, when it
+                // ended in a colon.
+                if let Some(Block::Text(text)) = out.report.blocks.last_mut()
+                    && text.last().is_some_and(|t| t.trim_end().ends_with(':'))
+                    && let Some(title) = text.pop()
+                {
+                    if text.is_empty() {
+                        out.report.blocks.pop();
+                    }
+                    out.title(title.trim().trim_end_matches(':'));
+                }
+                let cells = |row: &str| -> Vec<String> {
+                    let inner = row.trim().trim_start_matches('|').trim_end_matches('|');
+                    inner.split('|').map(|c| c.trim().to_owned()).collect()
+                };
+                let header = cells(&lines[i + 1]);
+                let rows: Vec<Vec<String>> = lines[i + 3..end].iter().map(|r| cells(r)).collect();
+                let cols: Vec<&str> = header.iter().map(String::as_str).collect();
+                out.table(&cols, &rows);
+                i = end + 1;
+                continue;
+            }
+            let trimmed = line.trim();
+            if let Some(title) = trimmed
+                .strip_prefix("=== ")
+                .and_then(|t| t.strip_suffix(" ==="))
+            {
+                out.title(title);
+            } else if trimmed.is_empty() {
+                // A blank line only sets blocks apart.
+            } else if trimmed.chars().all(|c| c == '-') && trimmed.len() >= 10 {
+                // A rule, drawn by the window's own spacing.
+            } else if let Some(facts) = facts_of(line).filter(|_| !line.contains('\u{1}')) {
+                for (name, value) in facts {
+                    out.fact(name, value);
+                }
+            } else {
+                out.line(line.clone());
+            }
+            i += 1;
+        }
+        out.into_report()
+    }
+
     /// How many characters the last line shows, for a layout that counts.
     #[must_use]
     pub fn last_width(&self) -> usize {
@@ -169,6 +259,27 @@ impl Out {
             _ => 0,
         }
     }
+}
+
+/// Whether a grid starts at `lines[at]`: the index of its closing rule
+/// when it does.
+fn grid_end(lines: &[String], at: usize) -> Option<usize> {
+    let rule = |l: &String| {
+        let t = l.trim();
+        t.starts_with('+') && t.ends_with('+') && t.chars().all(|c| c == '+' || c == '-')
+    };
+    let row = |l: &String| l.trim().starts_with('|') && l.trim().ends_with('|');
+    if !rule(&lines[at])
+        || !lines.get(at + 1).is_some_and(row)
+        || !lines.get(at + 2).is_some_and(rule)
+    {
+        return None;
+    }
+    let mut end = at + 3;
+    while lines.get(end).is_some_and(row) {
+        end += 1;
+    }
+    lines.get(end).filter(|l| rule(l)).map(|_| end)
 }
 
 #[cfg(test)]
@@ -181,11 +292,50 @@ mod tests {
         assert_eq!(cell("-"), Cell::Empty);
         assert_eq!(cell(""), Cell::Empty);
         assert_eq!(cell("12.5%"), Cell::Percent(12.5));
+        assert_eq!(cell("115.4"), Cell::Float(115.4, 1));
+        assert_eq!(
+            facts_of("  Kills: 3    Assists: 1    Damage Dealt: 2,100"),
+            Some(vec![
+                ("Kills".to_owned(), "3".to_owned()),
+                ("Assists".to_owned(), "1".to_owned()),
+                ("Damage Dealt".to_owned(), "2,100".to_owned()),
+            ])
+        );
+        assert_eq!(facts_of("QUICK ACTIONS:"), None);
+        assert_eq!(facts_of("  [1] #7 - kobold"), None);
         assert_eq!(cell("5/10 (50.0%)"), Cell::Text("5/10 (50.0%)".to_owned()));
         assert_eq!(
             cell(&crate::report::link("#7", "cstats 7")),
             Cell::Link("#7".to_owned(), "cstats 7".to_owned())
         );
+    }
+
+    #[test]
+    fn a_text_report_s_grids_come_back_as_tables_under_their_headings() {
+        let mut lines = vec![
+            "=== SESSION REPORT #3 ===".to_owned(),
+            "Character: Nisugi".to_owned(),
+            String::new(),
+            "CREATURES (2):".to_owned(),
+        ];
+        lines.extend(crate::report::grid(
+            &["Kind", "Kills"],
+            &[vec!["kobold".into(), "2".into()]],
+        ));
+        lines.push("-".repeat(60));
+        lines.push("QUICK ACTIONS:".to_owned());
+        let report = Out::from_text(&lines);
+        assert!(matches!(&report.blocks[0], Block::Heading(h) if h == "SESSION REPORT #3"));
+        assert!(
+            matches!(&report.blocks[1], Block::Facts(f) if f[0].0 == "Character" && f[0].1 == Cell::Text("Nisugi".to_owned()))
+        );
+        assert!(matches!(&report.blocks[2], Block::Heading(h) if h == "CREATURES (2)"));
+        let Block::Table(table) = &report.blocks[3] else {
+            panic!("a table, got {:?}", report.blocks[3]);
+        };
+        assert_eq!(table.columns[1].name, "Kills");
+        assert_eq!(table.rows[0][1], Cell::Number(2));
+        assert!(matches!(&report.blocks[4], Block::Text(t) if t == &["QUICK ACTIONS:"]));
     }
 
     #[test]

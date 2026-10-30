@@ -313,7 +313,8 @@ pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, 
 }
 
 /// Answer `asked` for `who` out of `ledger`, as blocks: the flare and
-/// creature reports say tables and facts; the rest are lines still.
+/// creature reports say tables and facts; the rest are lines, their grids
+/// read back as tables.
 ///
 /// # Errors
 ///
@@ -321,7 +322,9 @@ pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, 
 pub fn answer_report(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Report, String> {
     let reader = ledger.reader().map_err(|e| e.to_string())?;
     let conn = reader.connection();
-    let lines = |said: Result<Vec<String>, crate::report::Error>| said.map(Report::from_lines);
+    let lines = |said: Result<Vec<String>, crate::report::Error>| {
+        said.map(|l| crate::out::Out::from_text(&l))
+    };
     let said = match asked {
         Asked::Help => {
             let mut help: Vec<String> = HELP.iter().map(|&l| l.to_owned()).collect();
