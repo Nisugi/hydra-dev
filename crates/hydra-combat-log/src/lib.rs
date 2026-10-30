@@ -15,6 +15,8 @@
 //! - [`listing`]: every attack name or creature over a scope, a page at a time.
 //! - [`out`]: a report's blocks gathered as a report says them.
 //! - [`analytics`]: flares, defences, HP, control, aim, efficiency, compared.
+//! - [`ucs`]: unarmed positioning: follow-ups offered and taken, and tiers
+//!   that rose without one.
 //! - [`command`]: `.cstats`, parsed and answered.
 //! - [`catalog`]: the reports named, for a window that lists them.
 
@@ -27,6 +29,7 @@ pub mod out;
 pub mod recorder;
 pub mod report;
 pub mod task;
+pub mod ucs;
 
 pub use catalog::{CATALOG, Entry, Takes};
 pub use command::{Asked, HELP, answer, answer_report, parse, run, run_report};

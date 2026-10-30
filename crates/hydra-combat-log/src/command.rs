@@ -29,6 +29,7 @@ pub const HELP: &[&str] = &[
     "cstats compare [<id> <id>]  two hunts side by side (the latest two by default)",
     "cstats barkskin             each bark cast: its absorbs, what they took, whether it held",
     "cstats intercepts [SCOPE]   every barrier together: of the attacks that would have hit, how many were stopped, by barrier and by attacker",
+    "cstats ucs [SCOPE]          unarmed positioning: follow-ups offered and taken, tiers that rose without one, by Bold Brawler rank",
     "cstats gear [SCOPE]         what the swings were made with: each item held and the flares seen on it, the gauntlets' flares, the items worn",
     "cstats effects [SCOPE]      what was up over the hunts: each spell, buff, debuff and cooldown, for how long; effect <name> [SCOPE], one effect's recorded values",
     "SCOPE: a hunt id, all, last <n>, or between <id> <id>; the latest hunt by default.",
@@ -100,6 +101,8 @@ pub enum Asked {
     Intercepts(Scope),
     /// What the swings were made with, over a scope.
     Gear(Scope),
+    /// Unarmed positioning over a scope.
+    Ucs(Scope),
     /// What was up over the hunts.
     Effects(Scope),
     /// One effect's recorded values over the hunts.
@@ -249,6 +252,10 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             words.remove(0);
             Asked::Intercepts(scope_from(&mut words))
         }
+        Some("ucs" | "positioning") => {
+            words.remove(0);
+            Asked::Ucs(scope_from(&mut words))
+        }
         Some("gear" | "equipment") => {
             words.remove(0);
             Asked::Gear(scope_from(&mut words))
@@ -364,6 +371,7 @@ pub fn answer_report(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Report
         Asked::Barkskin => lines(crate::analytics::barkskin(conn, who)),
         Asked::Intercepts(scope) => lines(crate::analytics::intercepts(conn, who, scope)),
         Asked::Gear(scope) => lines(crate::analytics::gear(conn, who, scope)),
+        Asked::Ucs(scope) => crate::ucs::ucs(conn, who, scope),
         Asked::Effects(scope) => lines(crate::analytics::effects(conn, who, scope)),
         Asked::Effect(name, scope) => lines(crate::analytics::effect(conn, who, name, scope)),
     };
