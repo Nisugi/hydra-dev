@@ -684,9 +684,10 @@ impl ChunkWriter<'_> {
             None => swing_creature,
         };
         // What a spreading flare could have reached: the room's living
-        // hostiles less the one it was fired at.
-        let eligible = flare
-            .aoe
+        // hostiles less the one it was fired at. A flare that rides each
+        // target of a swing but spreads to no other is not one.
+        let eligible = hydra_model::state::combat::defs::defs()
+            .spreads(&flare.name)
             .then(|| i64::try_from(self.room_targets.saturating_sub(1)).unwrap_or(0));
         let name_id = hydra_ledger::name_id(self.tx, "flare", &flare.name, None, None)?;
         self.tx.execute(

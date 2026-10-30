@@ -151,6 +151,10 @@ fn the_worn_list_is_carried_when_it_changes_and_first_flight_is_flagged() {
     assert!(defs().first_flight("dispel"));
     assert!(!defs().first_flight("briar"));
     assert!(!defs().first_flight("fire"));
+    assert!(!defs().first_flight("ensorcell"));
+    assert!(defs().spreads("spectral_bloom"));
+    assert!(!defs().spreads("ensorcell"));
+    assert!(!defs().spreads("phosphorescence"));
 }
 
 /// A creature's second swing blocked in the same chunk is a second

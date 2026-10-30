@@ -38,8 +38,8 @@ flare	disruption		36		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? rele
 flare	earth_flourish		37		damaging=1;aoe=1;spawns=0	\*\* Chunks of earth violently orbit .+?, pelting (?<target>.+?) with heavy debris and stone! \*\*
 flare	earth_gef		38		damaging=1;aoe=1;spawns=0	\*\* A violent explosion of frenetic energy rumbles from .+? and pummels (?<target>[^!]+)! \*\*
 flare	energy		39		damaging=1;aoe=1;spawns=0;markup=1	\*\* A beam of .+? energy emits from the tip of your .+? and collides with (?<target>.+?</a>) .+?! \*\*
-flare	ensorcell		40		damaging=0;aoe=1;spawns=0;first_flight=1	\*\* Necrotic energy from your .+? overflows into you! \*\*
-flare	ensorcell		41		damaging=0;aoe=1;spawns=0;first_flight=1	\*\* Necrotic energy from (?<attacker>.+?) flares up momentarily! \*\*
+flare	ensorcell		40		damaging=0;aoe=1;spawns=0	\*\* Necrotic energy from your .+? overflows into you! \*\*
+flare	ensorcell		41		damaging=0;aoe=1;spawns=0	\*\* Necrotic energy from (?<attacker>.+?) flares up momentarily! \*\*
 flare	fire		42		damaging=1;aoe=1;spawns=0	\*\* Your .+? flares with a burst of flame! \*\*
 flare	fire		43		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? flares with a burst of flame! \*\*
 flare	fire_flourish		44		damaging=1;aoe=1;spawns=0	\*\* A blazing inferno erupts around .+?, engulfing (?<target>.+?) and scorching everything in its wake! \*\*
@@ -71,7 +71,7 @@ flare	plasma		69		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? pulses w
 flare	phosphorescence		70		damaging=1;aoe=1;spawns=0;first_flight=1	\*\* Countless points of pale phosphorescence awaken across your .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
 flare	phosphorescence		71		damaging=1;aoe=1;spawns=0;first_flight=1	\*\* Countless points of pale phosphorescence awaken across (?<attacker>.+?)'s .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
 flare	glowbright		72		damaging=0;aoe=1;spawns=0;first_flight=1	\*\* Phosphorescent light races through the .+? as its entire surface blossoms with dazzling radiance, flooding the surroundings in ghostly light! \*\*
-flare	spectral_bloom		73		damaging=1;aoe=1;spawns=0	\*\* A bloom of spectral light blossoms around (?<target>.+?), engulfing .+? in searing brilliance! \*\*
+flare	spectral_bloom		73		damaging=1;aoe=1;spawns=0;spreads=1	\*\* A bloom of spectral light blossoms around (?<target>.+?), engulfing .+? in searing brilliance! \*\*
 flare	psychic_assault		74		damaging=1;aoe=1;spawns=0	\*\* Your .+? unleashes a blast of psychic energy(?: at the (?<target>[^!]+))?! \*\*
 flare	psychic_assault		75		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? unleashes a blast of psychic energy(?: at the (?<target>[^!]+))?! \*\*
 flare	religion_flourish		76		damaging=1;aoe=1;spawns=0	\*\* Divine flames kindle around .+?, leaping forth to engulf (?<target>.+?) in a sacred inferno! \*\*

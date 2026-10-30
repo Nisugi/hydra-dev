@@ -224,9 +224,32 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Report,
             format!("{} ({carrier})", pct(fired_all, swings_all)),
         );
     }
+    // What the flare did comes first: each outcome, and each status it
+    // put on, by its share of the firings, or of the targets for a flare
+    // that spreads.
+    let spreads = hydra_model::state::combat::defs::defs().spreads(&real);
+    let unit = if spreads && targets > procs {
+        "targets"
+    } else {
+        "procs"
+    };
+    let base = if unit == "targets" { targets } else { procs };
+    for (title, head, pairs) in [
+        ("Outcomes", "Outcome", &outcomes),
+        ("Statuses inflicted", "Status", &statuses),
+    ] {
+        if pairs.is_empty() {
+            continue;
+        }
+        let rows: Vec<Vec<String>> = pairs
+            .iter()
+            .map(|(name, n)| vec![name.clone(), n.to_string(), pct(*n, base)])
+            .collect();
+        out.section(title, &[head, "N", &format!("Share of {unit}")], &rows);
+    }
     gemstone_lines(conn, &all, &real, &rode, false, &mut out)?;
     gear_lines(conn, &all, &real, &swings, first_flight, &mut out)?;
-    if targets > procs {
+    if spreads && targets > procs {
         #[allow(clippy::cast_precision_loss)]
         let mean = targets as f64 / procs as f64;
         out.fact(
@@ -269,28 +292,11 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Report,
             }
         }
     }
-    let unit = if targets > procs { "targets" } else { "procs" };
     let listed = |pairs: &[(String, i64)], f: &dyn Fn(&(String, i64)) -> String| {
         pairs.iter().map(f).collect::<Vec<_>>().join(", ")
     };
     if !weapons.is_empty() {
         out.fact("Weapons", listed(&weapons, &|(w, c)| format!("{w} {c}")));
-    }
-    if !outcomes.is_empty() {
-        out.fact(
-            "Outcomes",
-            listed(&outcomes, &|(o, c)| {
-                format!("{o} {c} ({})", pct(*c, targets))
-            }),
-        );
-    }
-    if !statuses.is_empty() {
-        out.fact(
-            "Statuses inflicted",
-            listed(&statuses, &|(s, c)| {
-                format!("{s} {c} ({} of {unit})", pct(*c, targets))
-            }),
-        );
     }
     if !children.is_empty() {
         out.fact(

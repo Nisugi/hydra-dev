@@ -482,6 +482,18 @@ impl Defs {
             .any(|def| def.name == name && def.flag("first_flight"))
     }
 
+    /// Whether the flare `name` spreads to creatures beyond the one its
+    /// swing was at (`spreads=1` on its row): what a firing could have
+    /// reached is counted for it alone. The `aoe` flag is not this: it
+    /// says a flare may ride each target of a multi-target swing.
+    #[must_use]
+    pub fn spreads(&self, name: &str) -> bool {
+        ["flare", "flare_mirror"]
+            .into_iter()
+            .flat_map(|family| self.family(family))
+            .any(|def| def.name == name && def.flag("spreads"))
+    }
+
     /// Whether the flare `name` is a gemstone's (`gemstone=1` on its row,
     /// in the main table or the mirror), and the property's mnemonic when
     /// the row names it (`property=`): `Some(None)` for a gemstone flare
