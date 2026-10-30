@@ -222,7 +222,7 @@ pub fn ucs(
         &rows,
     );
     out.note(
-        "No strike at excellent opens a follow-up, so the offer rate counts the landed strikes below it. Decent and good offer at different rates: between arms, compare them tier by tier (the table below). Eligible: a landed strike below excellent, followed by another at the same creature, the offered follow-up not taken. Intervals are 95% (Wilson).",
+        "Arm: Bold Brawler's rank in the hunt's gemstone set; off, not equipped; unread, the set not yet read. No strike at excellent opens a follow-up, so the offer rate counts the landed strikes below it. Decent and good offer at different rates: between arms, compare them tier by tier (the table below). Eligible: a landed strike below excellent, followed by another at the same creature, the offered follow-up not taken. Intervals are 95% (Wilson).",
     );
     let rows: Vec<Vec<String>> = counted
         .iter()
@@ -409,9 +409,10 @@ fn strikes_of(conn: &Connection, set: &str) -> Result<Vec<Strike>, Error> {
     Ok(strikes)
 }
 
-/// Each hunt's arm: Bold Brawler's rank, not equipped, or the set not
-/// yet read; with the hunt's instance before it when `by_instance`, so a
-/// test run on two instances keeps its arms apart.
+/// Each hunt's arm: Bold Brawler's rank, `off` when not equipped, or
+/// `unread` when the set was not yet read; with the hunt's instance before
+/// it when `by_instance`, so a test run on two instances keeps its arms
+/// apart.
 fn arms_of(
     conn: &Connection,
     set: &str,
@@ -436,8 +437,8 @@ fn arms_of(
         let (hunt, instance, rank, known) = row?;
         let arm = match (rank, known) {
             (Some(rank), _) => format!("rank {rank}"),
-            (None, true) => "not equipped".to_owned(),
-            (None, false) => "before the set was read".to_owned(),
+            (None, true) => "off".to_owned(),
+            (None, false) => "unread".to_owned(),
         };
         arms.insert(
             hunt,
