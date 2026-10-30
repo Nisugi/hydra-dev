@@ -239,6 +239,12 @@ impl Out {
                 // A blank line only sets blocks apart.
             } else if trimmed.chars().all(|c| c == '-') && trimmed.len() >= 10 {
                 // A rule, drawn by the window's own spacing.
+            } else if let Some(title) = trimmed.strip_suffix(':')
+                && !title.contains(": ")
+                && title.len() < 48
+            {
+                // A line that only names what follows.
+                out.title(title);
             } else if let Some(facts) = facts_of(line).filter(|_| !line.contains('\u{1}')) {
                 for (name, value) in facts {
                     out.fact(name, value);
@@ -335,7 +341,7 @@ mod tests {
         };
         assert_eq!(table.columns[1].name, "Kills");
         assert_eq!(table.rows[0][1], Cell::Number(2));
-        assert!(matches!(&report.blocks[4], Block::Text(t) if t == &["QUICK ACTIONS:"]));
+        assert!(matches!(&report.blocks[4], Block::Heading(h) if h == "QUICK ACTIONS"));
     }
 
     #[test]
