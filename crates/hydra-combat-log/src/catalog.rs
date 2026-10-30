@@ -126,6 +126,12 @@ pub const CATALOG: &[Entry] = &[
         takes: Takes::Scope,
     },
     Entry {
+        name: "Biggest commands",
+        words: "biggest",
+        blurb: "The commands that dealt the most: both hands, flares, blink's strikes and echoes, each linked to its attacks",
+        takes: Takes::Scope,
+    },
+    Entry {
         name: "UCS positioning",
         words: "ucs",
         blurb: "Unarmed positioning: follow-ups offered and taken, tiers that rose without one, by Bold Brawler rank",

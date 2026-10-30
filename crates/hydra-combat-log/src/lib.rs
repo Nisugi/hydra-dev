@@ -17,10 +17,13 @@
 //! - [`analytics`]: flares, defences, HP, control, aim, efficiency, compared.
 //! - [`ucs`]: unarmed positioning: follow-ups offered and taken, and tiers
 //!   that rose without one.
+//! - [`biggest`]: the commands that dealt the most, and one command's
+//!   attacks.
 //! - [`command`]: `.cstats`, parsed and answered.
 //! - [`catalog`]: the reports named, for a window that lists them.
 
 pub mod analytics;
+pub mod biggest;
 pub mod catalog;
 pub mod command;
 pub mod detail;

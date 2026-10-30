@@ -30,7 +30,9 @@ pub const HELP: &[&str] = &[
     "cstats barkskin             each bark cast: its absorbs, what they took, whether it held",
     "cstats intercepts [SCOPE]   every barrier together: of the attacks that would have hit, how many were stopped, by barrier and by attacker",
     "cstats ucs [SCOPE] [ATTACK] unarmed positioning: follow-ups offered and taken, tiers that rose without one, by Bold Brawler rank; ATTACK is jab, punch, kick, grapple or combined",
-    "cstats gear [SCOPE]         what the swings were made with: each item held and the flares seen on it, the gauntlets' flares, the items worn",
+    "cstats biggest [SCOPE] [top <n>]  the commands that dealt the most: both hands, flares, blink's strikes and echoes, each linked to its attacks",
+    "cstats chunk <hunt> <chunk> one command's attacks, one by one",
+    "cstats gear [SCOPE]        what the swings were made with: each item held and the flares seen on it, the gauntlets' flares, the items worn",
     "cstats effects [SCOPE]      what was up over the hunts: each spell, buff, debuff and cooldown, for how long; effect <name> [SCOPE], one effect's recorded values",
     "SCOPE: a hunt id, all, last <n>, or between <id> <id>; the latest hunt by default.",
     "Add both to any of them to run it over the character's hunts on every instance, Prime and Test together.",
@@ -106,6 +108,10 @@ pub enum Asked {
     /// jab, punch, kick and grapple, `combined` for them together, or
     /// `None` for each.
     Ucs(Scope, Option<String>),
+    /// The commands that dealt the most over a scope, the top so many.
+    Biggest(Scope, usize),
+    /// One command's attacks: its hunt, and its chunk in the hunt.
+    Chunk(i64, i64),
     /// What was up over the hunts.
     Effects(Scope),
     /// One effect's recorded values over the hunts.
@@ -255,6 +261,23 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             words.remove(0);
             Asked::Intercepts(scope_from(&mut words))
         }
+        Some("biggest" | "big") => {
+            words.remove(0);
+            // `top <n>`, anywhere: a bare number would be a hunt.
+            let top = words
+                .iter()
+                .position(|w| w.eq_ignore_ascii_case("top"))
+                .and_then(|i| {
+                    let n = words.get(i + 1)?.parse::<usize>().ok()?;
+                    words.drain(i..=i + 1);
+                    Some(n.max(1))
+                });
+            Asked::Biggest(scope_from(&mut words), top.unwrap_or(crate::biggest::SHOWN))
+        }
+        Some("chunk" | "command") => match (number(1), number(2)) {
+            (Some(hunt), Some(chunk)) => Asked::Chunk(hunt, chunk),
+            _ => return Err("say which: cstats chunk <hunt> <chunk>.".to_owned()),
+        },
         Some("ucs" | "positioning") => {
             words.remove(0);
             let show = words
@@ -395,6 +418,8 @@ pub fn answer_report(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Report
         Asked::Intercepts(scope) => lines(crate::analytics::intercepts(conn, who, scope)),
         Asked::Gear(scope) => lines(crate::analytics::gear(conn, who, scope)),
         Asked::Ucs(scope, show) => crate::ucs::ucs(conn, who, scope, show.as_deref()),
+        Asked::Biggest(scope, top) => crate::biggest::biggest(conn, who, scope, *top),
+        Asked::Chunk(hunt, chunk) => crate::biggest::chunk(conn, *hunt, *chunk),
         Asked::Effects(scope) => lines(crate::analytics::effects(conn, who, scope)),
         Asked::Effect(name, scope) => lines(crate::analytics::effect(conn, who, name, scope)),
     };
@@ -460,6 +485,14 @@ mod tests {
             Ok(Asked::Ucs(Scope::Last(2), Some("combined".into())))
         );
         assert_eq!(parse("ucs"), Ok(Asked::Ucs(Scope::Latest, None)));
+        assert_eq!(parse("biggest all"), Ok(Asked::Biggest(Scope::All, 20)));
+        assert_eq!(
+            parse("biggest top 5 last 3"),
+            Ok(Asked::Biggest(Scope::Last(3), 5))
+        );
+        assert_eq!(parse("biggest 12"), Ok(Asked::Biggest(Scope::One(12), 20)));
+        assert_eq!(parse("chunk 3052 5185"), Ok(Asked::Chunk(3052, 5185)));
+        assert!(parse("chunk 3052").is_err());
         let nisugi = Who::new("Prime", "Nisugi");
         let (rest, who) = on_both("ucs all BOTH", &nisugi);
         assert_eq!(rest, "ucs all");
