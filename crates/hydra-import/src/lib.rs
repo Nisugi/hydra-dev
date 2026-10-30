@@ -8,6 +8,17 @@
 //! mind-state bar into the exp tracker, every row stamped by the prompt's
 //! own time. Nothing is ever sent to a game.
 //!
+//! # Lich's logs
+//!
+//! Lich writes the same wire, game to client, as `.xml` files under
+//! `logs\<GAME>-<Name>\`, named by when each began: `GSIV-Nisugi\2026\01\
+//! xml\2026-01-03_12-28-32.xml`. The folder names the character and its
+//! game (`GSIV` is Prime), and the file the stamp. Each file opens with a
+//! date line of Lich's own, which is not the game's and is left out. Lich
+//! cuts a login into files by size, and only the first holds the login
+//! burst: a file without one is the next part of the session before it,
+//! so a hunt across the cut stays one hunt.
+//!
 //! # Never twice
 //!
 //! 1. A session imported is noted by its character and stamp, and refused
@@ -51,20 +62,37 @@ pub fn sessions(paths: &[String]) -> Vec<Session> {
     files.sort();
     let mut sessions: Vec<Session> = Vec::new();
     for file in files {
-        let Some((game_code, character, stamp)) = name_of(&file) else {
-            continue;
-        };
-        match sessions
-            .iter_mut()
-            .find(|s| s.character == character && s.stamp == stamp)
-        {
-            Some(session) => session.parts.push(file),
-            None => sessions.push(Session {
-                game_code,
-                character,
-                stamp,
-                parts: vec![file],
-            }),
+        if let Some((game_code, character, stamp)) = name_of(&file) {
+            match sessions
+                .iter_mut()
+                .find(|s| s.character == character && s.stamp == stamp)
+            {
+                Some(session) => session.parts.push(file),
+                None => sessions.push(Session {
+                    game_code,
+                    character,
+                    stamp,
+                    parts: vec![file],
+                }),
+            }
+        } else if let Some((game_code, character, stamp)) = lich_name_of(&file) {
+            // A Lich file without a login burst is the next part of the
+            // character's last Lich session.
+            let last = sessions.iter_mut().rev().find(|s| s.character == character);
+            match last {
+                Some(session)
+                    if session.parts.last().is_some_and(|p| is_lich(p))
+                        && !opens_a_login(&file) =>
+                {
+                    session.parts.push(file);
+                }
+                _ => sessions.push(Session {
+                    game_code,
+                    character,
+                    stamp,
+                    parts: vec![file],
+                }),
+            }
         }
     }
     sessions.sort_by(|a, b| a.stamp.cmp(&b.stamp).then(a.character.cmp(&b.character)));
@@ -78,9 +106,79 @@ fn gather(path: &Path, out: &mut Vec<PathBuf>) {
                 gather(&entry.path(), out);
             }
         }
-    } else if path.extension().is_some_and(|e| e == "bytes") {
+    } else if path.extension().is_some_and(|e| e == "bytes") || lich_name_of(path).is_some() {
         out.push(path.to_path_buf());
     }
+}
+
+/// Whether `path` is a Lich log.
+fn is_lich(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "xml")
+}
+
+/// A Lich log's character, game code and stamp: `2026-01-03_12-28-32.xml`
+/// under a `GSIV-Nisugi` folder is Nisugi on `GS3`, at that stamp. Lich's
+/// code for Prime is `GSIV`; its others are Hydra's own.
+#[must_use]
+pub fn lich_name_of(path: &Path) -> Option<(Option<String>, String, String)> {
+    if !is_lich(path) {
+        return None;
+    }
+    let stamp = path.file_stem()?.to_str()?;
+    // `YYYY-MM-DD_HH-MM-SS`.
+    let shaped = stamp.len() == 19
+        && stamp.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 | 13 | 16 => b == b'-',
+            10 => b == b'_',
+            _ => b.is_ascii_digit(),
+        });
+    if !shaped {
+        return None;
+    }
+    let folder = path.ancestors().skip(1).find_map(|dir| {
+        let name = dir.file_name()?.to_str()?;
+        let (code, character) = name.split_once('-')?;
+        (!code.is_empty()
+            && code.bytes().all(|b| b.is_ascii_uppercase())
+            && !character.is_empty()
+            && character.bytes().all(|b| b.is_ascii_alphabetic()))
+        .then(|| (code.to_owned(), character.to_owned()))
+    })?;
+    let (code, character) = folder;
+    let code = if code == "GSIV" {
+        "GS3".to_owned()
+    } else {
+        code
+    };
+    Some((Some(code), character, stamp.to_owned()))
+}
+
+/// Whether a Lich log holds a login's opening burst, by its first stretch.
+fn opens_a_login(path: &Path) -> bool {
+    use std::io::Read as _;
+    let mut head = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(1 << 20).read_to_end(&mut head))
+        .is_ok()
+        && (find(&head, b"<settingsInfo").is_some()
+            || find(&head, b"Welcome to GemStone").is_some())
+}
+
+/// A part's bytes as the game sent them: a Lich log without the date line
+/// Lich puts on top (`2026-01-03 12:28pm`).
+fn game_bytes<'a>(path: &Path, bytes: &'a [u8]) -> &'a [u8] {
+    if !is_lich(path) {
+        return bytes;
+    }
+    let Some(end) = bytes.iter().position(|b| *b == b'\n') else {
+        return bytes;
+    };
+    let first = &bytes[..end];
+    let dated = first.len() < 40
+        && first.len() > 10
+        && first[..4].iter().all(u8::is_ascii_digit)
+        && first[4] == b'-';
+    if dated { &bytes[end + 1..] } else { bytes }
 }
 
 /// `GS3_Nisugi-2026-10-14_02-53-24-000.bytes` as its game code, character
@@ -222,7 +320,7 @@ pub async fn import_into(
         for part in &session.parts {
             let read = std::fs::read(part).map_err(|e| format!("{}: {e}", part.display()))?;
             size += read.len();
-            bytes.extend_from_slice(&read);
+            bytes.extend_from_slice(game_bytes(part, &read));
         }
         // The wire's word first; the file's name when the burst is cut off.
         let instance = instance_of(&bytes).or_else(|| {
@@ -435,6 +533,79 @@ mod tests {
         );
         assert_eq!(name_of(Path::new("Nisugi-2026-10-01_23-16-16.log")), None);
         assert_eq!(name_of(Path::new("notes.bytes")), None);
+    }
+
+    #[test]
+    fn a_lich_log_s_folder_and_name_say_whose_and_when() {
+        let log = Path::new("E:/archive/GSIV-Nisugi/2026/01/xml/2026-01-03_12-28-32.xml");
+        assert_eq!(
+            lich_name_of(log),
+            Some((
+                Some("GS3".to_owned()),
+                "Nisugi".to_owned(),
+                "2026-01-03_12-28-32".to_owned()
+            ))
+        );
+        assert_eq!(
+            lich_name_of(Path::new("logs/GST-Nisugi/2026-01-03_12-28-32.xml"))
+                .and_then(|(code, _, _)| code),
+            Some("GST".to_owned())
+        );
+        assert_eq!(
+            lich_name_of(Path::new("logs/GSIV-Nisugi/2026-01-03_12-28-32.log")),
+            None
+        );
+        assert_eq!(lich_name_of(Path::new("logs/GSIV-Nisugi/notes.xml")), None);
+        assert_eq!(
+            lich_name_of(Path::new("loose/2026-01-03_12-28-32.xml")),
+            None
+        );
+    }
+
+    #[test]
+    fn lich_s_date_line_is_left_out() {
+        let log = Path::new("GSIV-Nisugi/2026-01-03_12-28-32.xml");
+        assert_eq!(
+            game_bytes(log, b"2026-01-03 12:28pm\n<prompt time=\"1\">"),
+            b"<prompt time=\"1\">"
+        );
+        assert_eq!(
+            game_bytes(log, b"<prompt time=\"1\">\nx"),
+            b"<prompt time=\"1\">\nx"
+        );
+        let recording = Path::new("GS3_Nisugi-2026-10-14_02-53-24-000.bytes");
+        assert_eq!(
+            game_bytes(recording, b"2026-01-03 12:28pm\nx"),
+            b"2026-01-03 12:28pm\nx"
+        );
+    }
+
+    #[test]
+    fn a_lich_file_without_a_login_joins_the_session_before_it() {
+        let dir = std::env::temp_dir().join(format!("hydra-import-lich-{}", std::process::id()));
+        let logs = dir.join("GSIV-Nisugi");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&logs).expect("a folder");
+        let write = |name: &str, body: &str| std::fs::write(logs.join(name), body).expect("a file");
+        write(
+            "2026-01-03_12-03-33.xml",
+            "2026-01-03 12:03pm\n<settingsInfo instance='GS4'/>\n",
+        );
+        write(
+            "2026-01-03_12-28-32.xml",
+            "2026-01-03 12:28pm\n<prompt time=\"1\">&gt;</prompt>\n",
+        );
+        write(
+            "2026-01-03_13-13-53.xml",
+            "2026-01-03 1:13pm\nWelcome to GemStone IV\n",
+        );
+        let found = sessions(&[dir.display().to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found.len(), 2, "{found:#?}");
+        assert_eq!(found[0].stamp, "2026-01-03_12-03-33");
+        assert_eq!(found[0].parts.len(), 2);
+        assert_eq!(found[1].stamp, "2026-01-03_13-13-53");
+        assert_eq!(found[1].game_code.as_deref(), Some("GS3"));
     }
 
     #[test]

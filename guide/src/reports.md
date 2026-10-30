@@ -181,3 +181,15 @@ Each session is replayed as it was played, and every hunt and pulse it
 holds is recorded. A file is never read twice, a session that overlaps
 hunts or pulses already on file is refused, and a pulse already on file is
 skipped.
+
+Lich's own logs read back the same way: point `hydra import` at a Lich
+`logs` folder, or any folder under a `GSIV-<Name>` one, and its `.xml`
+files are read (the plain `.log` files beside them hold nothing a report
+can use). The folder names the character and its game; the files Lich
+cut a login into are read as one session, so a hunt across a cut stays
+whole. A log older than the game's experience numbers on the mind bar
+brings its hunts but no experience.
+
+```
+hydra import "E:\Gemstone\data\log archive\GSIV-Nisugi\2026\01\xml"
+```

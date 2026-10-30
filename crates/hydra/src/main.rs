@@ -52,7 +52,7 @@ const USAGE: &str = "usage:
   hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>] [--web <port>]
                                                                     resting, no window
   hydra replay <file.bytes|file.xml> [--summary | --text]
-  hydra import <file.bytes|folder>...                               recordings into the ledger: hunts and experience
+  hydra import <file.bytes|lich log.xml|folder>...                  recordings and Lich's logs into the ledger: hunts and experience
   hydra lookout seed                                                the player logs taught to the lookout, Hydra stopped";
 
 fn main() -> ExitCode {
