@@ -249,15 +249,25 @@ impl Hunts {
     }
 }
 
-/// The hunts `scope` names for `who`. `None`: nothing recorded, or no such
-/// hunt.
+/// The instance a character is named on to mean every instance it plays
+/// on: its hunts on Prime and on Test together.
+pub const EVERY_INSTANCE: &str = "*";
+
+/// `who` on every instance it plays on.
+#[must_use]
+pub fn on_every_instance(who: &Who) -> Who {
+    Who::new(EVERY_INSTANCE, who.character.clone())
+}
+
+/// The hunts `scope` names for `who`, on every instance when `who` is
+/// named on [`EVERY_INSTANCE`]. `None`: nothing recorded, or no such hunt.
 ///
 /// # Errors
 ///
 /// The file cannot be read.
 pub fn resolve(conn: &Connection, who: &Who, scope: &Scope) -> Result<Option<Hunts>, Error> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id FROM hunts WHERE instance = ?1 AND character = ?2 ORDER BY id",
+        "SELECT id FROM hunts WHERE (?1 = '*' OR instance = ?1) AND character = ?2 ORDER BY id",
     )?;
     let all: Vec<i64> = stmt
         .query_map(params![who.instance, who.character], |r| r.get(0))?
@@ -265,7 +275,18 @@ pub fn resolve(conn: &Connection, who: &Who, scope: &Scope) -> Result<Option<Hun
     if all.is_empty() {
         return Ok(None);
     }
-    Ok(match scope {
+    let every = who.instance == EVERY_INSTANCE;
+    Ok(resolved(all, scope).map(|mut hunts| {
+        if every {
+            hunts.label.push_str(", EVERY INSTANCE");
+        }
+        hunts
+    }))
+}
+
+/// The hunts `scope` names among `all`, oldest first.
+fn resolved(all: Vec<i64>, scope: &Scope) -> Option<Hunts> {
+    match scope {
         Scope::Latest => all.last().map(|&id| Hunts {
             ids: vec![id],
             label: format!("SESSION #{id}"),
@@ -303,7 +324,7 @@ pub fn resolve(conn: &Connection, who: &Who, scope: &Scope) -> Result<Option<Hun
                 words: format!("between {a} {b}"),
             })
         }
-    })
+    }
 }
 
 /// A hit we dealt: its attack is ours, or it rode a flare of ours.

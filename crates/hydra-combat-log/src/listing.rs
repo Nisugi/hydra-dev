@@ -170,14 +170,22 @@ fn attacks_by_damage(
         return Ok(vec!["No attacks recorded.".to_owned()]);
     }
     let (limit, offset, page) = listing.page_of(total);
+    // Each use once, with its own damage, then each name: the use that
+    // dealt the most is found by its rank among its name's uses, in one
+    // pass.
     let mut stmt = conn.prepare(&format!(
-        "SELECT a.name, COUNT(*),
-            COALESCE(SUM(EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL)), 0),
-            COALESCE(SUM((SELECT COALESCE(SUM(h.damage), 0) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL)), 0) AS dmg,
-            COALESCE(SUM((SELECT COUNT(*) FROM flares f WHERE f.attack_id = a.id AND f.ours = 1)), 0),
-            MAX(a.id)
-         FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1
-         GROUP BY a.name ORDER BY dmg DESC, 2 DESC LIMIT ?1 OFFSET ?2"
+        "WITH per AS (
+            SELECT a.id, a.name,
+                EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL) AS landed,
+                (SELECT COALESCE(SUM(h.damage), 0) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL) AS d,
+                (SELECT COUNT(*) FROM flares f WHERE f.attack_id = a.id AND f.ours = 1) AS fl
+            FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1
+         ), ranked AS (
+            SELECT per.*, ROW_NUMBER() OVER (PARTITION BY name ORDER BY d DESC, id DESC) AS rn FROM per
+         )
+         SELECT name, COUNT(*), COALESCE(SUM(landed), 0), COALESCE(SUM(d), 0) AS dmg,
+            COALESCE(SUM(fl), 0), MAX(id), MAX(d), MAX(CASE WHEN rn = 1 THEN id END)
+         FROM ranked GROUP BY name ORDER BY dmg DESC, 2 DESC LIMIT ?1 OFFSET ?2"
     ))?;
     let rows: Vec<Vec<String>> = stmt
         .query_map(params![limit, offset], |r| {
@@ -187,6 +195,8 @@ fn attacks_by_damage(
             let dmg: i64 = r.get(3)?;
             let flares: i64 = r.get(4)?;
             let latest: i64 = r.get(5)?;
+            let most: i64 = r.get(6)?;
+            let most_id: i64 = r.get(7)?;
             Ok(vec![
                 link(&name, format!("cstats attack #{latest}")),
                 uses.to_string(),
@@ -199,13 +209,19 @@ fn attacks_by_damage(
                 } else {
                     "-".to_owned()
                 },
+                // The most one use dealt, a link to that use.
+                if most > 0 {
+                    link(most.to_string(), format!("cstats attack #{most_id}"))
+                } else {
+                    "-".to_owned()
+                },
                 flares.to_string(),
             ])
         })?
         .collect::<Result<_, _>>()?;
     Ok(section(
         &format!("Attacks by damage - {} ({page})", hunts.label),
-        &["Attack", "Uses", "Hits", "Dmg", "Avg", "Flares"],
+        &["Attack", "Uses", "Hits", "Dmg", "Avg", "Max", "Flares"],
         &rows,
     ))
 }

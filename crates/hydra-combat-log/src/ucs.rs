@@ -25,6 +25,10 @@ use crate::report::{Error, Scope, resolve};
 /// The attacks UCS positions.
 const ATTACKS: &str = "'jab', 'punch', 'kick', 'grapple'";
 
+/// The words that pick what the report shows: one attack, or `combined`
+/// for the four together.
+pub const SHOWN: [&str; 5] = ["jab", "punch", "kick", "grapple", "combined"];
+
 /// The gemstone property the arms are split by.
 const PROPERTY: &str = "boldbrawler";
 
@@ -133,16 +137,42 @@ fn slots<'a>(lines: impl IntoIterator<Item = (&'a str, Option<&'a str>)>) -> Vec
     out
 }
 
-/// An arm and an attack: the arm's label, 0 for one attack or 1 for
-/// all of them (so the arm's whole comes last), and the attack.
-type Key = (String, u8, String);
+/// An attack and an arm: 0 for one attack or 1 for all of them (so the
+/// whole comes last), the attack, and the arm's label. Ordered so each
+/// attack's arms sit side by side, the comparison a row apart.
+type Key = (u8, String, String);
 
-/// The report.
+/// The rows `show` keeps: one attack's, the four together (`combined`),
+/// or each attack's; and the four together too, unless one attack is all
+/// there is, when they would only say its rows again.
+fn shown(counted: &mut BTreeMap<Key, Arm>, show: Option<&str>) {
+    match show {
+        Some("combined") => counted.retain(|(order, _, _), _| *order == 1),
+        Some(attack) => counted.retain(|(order, name, _), _| *order == 0 && name == attack),
+        None => {
+            let attacks: std::collections::BTreeSet<&String> = counted
+                .keys()
+                .filter(|(order, _, _)| *order == 0)
+                .map(|(_, name, _)| name)
+                .collect();
+            if attacks.len() == 1 {
+                counted.retain(|(order, _, _), _| *order == 0);
+            }
+        }
+    }
+}
+
+/// The report; `show` picks one attack's rows, `combined`, or each.
 ///
 /// # Errors
 ///
 /// The file cannot be read.
-pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error> {
+pub fn ucs(
+    conn: &Connection,
+    who: &Who,
+    scope: &Scope,
+    show: Option<&str>,
+) -> Result<Report, Error> {
     let Some(hunts) = resolve(conn, who, scope)? else {
         return Ok(Report::from_lines(vec![
             "No hunts recorded yet.".to_owned(),
@@ -156,15 +186,16 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
         out.note("No jab, punch, kick or grapple of yours is recorded over these hunts.");
         return Ok(out.into_report());
     }
-    let arms = arms_of(conn, &set)?;
-    let counted = count(&strikes, &arms);
+    let arms = arms_of(conn, &set, who.instance == crate::report::EVERY_INSTANCE)?;
+    let mut counted = count(&strikes, &arms);
+    shown(&mut counted, show);
     let rows: Vec<Vec<String>> = counted
         .iter()
-        .map(|((label, _, attack), arm)| {
+        .map(|((_, attack, label), arm)| {
             let (eligible, rose) = (arm.eligible, arm.rose);
             vec![
-                label.clone(),
                 attack.clone(),
+                label.clone(),
                 arm.hunts.len().to_string(),
                 arm.landed.to_string(),
                 share(arm.at(3).0, arm.landed),
@@ -176,10 +207,10 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
         })
         .collect();
     out.section(
-        "By Bold Brawler rank and attack",
+        "By attack and Bold Brawler rank",
         &[
-            "Arm",
             "Attack",
+            "Arm",
             "Hunts",
             "Landed",
             "At excellent",
@@ -195,10 +226,10 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
     );
     let rows: Vec<Vec<String>> = counted
         .iter()
-        .map(|((label, _, attack), arm)| {
+        .map(|((_, attack, label), arm)| {
             vec![
-                label.clone(),
                 attack.clone(),
+                label.clone(),
                 arm.eligible.to_string(),
                 share(arm.rose, arm.eligible),
             ]
@@ -206,7 +237,7 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
         .collect();
     out.section(
         "Rose without the follow-up",
-        &["Arm", "Attack", "Eligible", "Rose (95%)"],
+        &["Attack", "Arm", "Eligible", "Rose (95%)"],
         &rows,
     );
     tier_tables(&mut out, &counted);
@@ -216,38 +247,41 @@ pub fn ucs(conn: &Connection, who: &Who, scope: &Scope) -> Result<Report, Error>
 /// The offer rate by the tier a strike was made at, and the follow-up
 /// each strike named.
 fn tier_tables(out: &mut Out, counted: &BTreeMap<Key, Arm>) {
-    let mut rows = Vec::new();
-    for ((label, _, attack), arm) in counted {
+    // Rows by attack, then tier or follow-up, then arm: the arms of one
+    // comparison side by side.
+    let mut rows: BTreeMap<(u8, String, u8, String), Vec<String>> = BTreeMap::new();
+    for ((order, attack, label), arm) in counted {
         for (tier, (landed, offered)) in &arm.by_tier {
-            rows.push(vec![
-                label.clone(),
-                attack.clone(),
-                word_of(*tier).to_owned(),
-                landed.to_string(),
-                share(*offered, *landed),
-            ]);
+            rows.insert(
+                (*order, attack.clone(), *tier, label.clone()),
+                vec![
+                    attack.clone(),
+                    word_of(*tier).to_owned(),
+                    label.clone(),
+                    landed.to_string(),
+                    share(*offered, *landed),
+                ],
+            );
         }
     }
     out.section(
         "Follow-up offered, by the tier the strike was made at: the fair comparison between arms",
-        &["Arm", "Attack", "Tier", "Landed", "Offered (95%)"],
-        &rows,
+        &["Attack", "Tier", "Arm", "Landed", "Offered (95%)"],
+        &rows.into_values().collect::<Vec<_>>(),
     );
-    let mut rows = Vec::new();
-    for ((label, _, attack), arm) in counted {
+    let mut rows: BTreeMap<(u8, String, String, String), Vec<String>> = BTreeMap::new();
+    for ((order, attack, label), arm) in counted {
         for (named, n) in &arm.named {
-            rows.push(vec![
-                label.clone(),
-                attack.clone(),
-                named.clone(),
-                n.to_string(),
-            ]);
+            rows.insert(
+                (*order, attack.clone(), named.clone(), label.clone()),
+                vec![attack.clone(), named.clone(), label.clone(), n.to_string()],
+            );
         }
     }
     out.section(
         "The follow-up named",
-        &["Arm", "Strike", "Follow-up named", "Offers"],
-        &rows,
+        &["Strike", "Follow-up named", "Arm", "Offers"],
+        &rows.into_values().collect::<Vec<_>>(),
     );
 }
 
@@ -270,8 +304,8 @@ fn count(strikes: &[Strike], arms: &BTreeMap<i64, String>) -> BTreeMap<Key, Arm>
             .filter(|b| b.creature == a.creature && b.hunt == a.hunt)
             .and_then(|b| b.tier.map(|t| (b, t)));
         for key in [
-            (label.clone(), 0, a.name.clone()),
-            (label.clone(), 1, "all".to_owned()),
+            (0, a.name.clone(), label.clone()),
+            (1, "all".to_owned(), label.clone()),
         ] {
             let arm = counted.entry(key).or_default();
             arm.landed += 1;
@@ -376,10 +410,15 @@ fn strikes_of(conn: &Connection, set: &str) -> Result<Vec<Strike>, Error> {
 }
 
 /// Each hunt's arm: Bold Brawler's rank, not equipped, or the set not
-/// yet read.
-fn arms_of(conn: &Connection, set: &str) -> Result<BTreeMap<i64, String>, Error> {
+/// yet read; with the hunt's instance before it when `by_instance`, so a
+/// test run on two instances keeps its arms apart.
+fn arms_of(
+    conn: &Connection,
+    set: &str,
+    by_instance: bool,
+) -> Result<BTreeMap<i64, String>, Error> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT h.id,
+        "SELECT h.id, h.instance,
             (SELECT g.rank FROM hunt_gemstones g WHERE g.hunt_id = h.id AND g.mnemonic = '{PROPERTY}'),
             EXISTS (SELECT 1 FROM hunt_gemstones g WHERE g.hunt_id = h.id)
          FROM hunts h WHERE h.id {set}"
@@ -387,19 +426,25 @@ fn arms_of(conn: &Connection, set: &str) -> Result<BTreeMap<i64, String>, Error>
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, i64>(0)?,
-            r.get::<_, Option<i64>>(1)?,
-            r.get::<_, bool>(2)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<i64>>(2)?,
+            r.get::<_, bool>(3)?,
         ))
     })?;
     let mut arms = BTreeMap::new();
     for row in rows {
-        let (hunt, rank, known) = row?;
+        let (hunt, instance, rank, known) = row?;
+        let arm = match (rank, known) {
+            (Some(rank), _) => format!("rank {rank}"),
+            (None, true) => "not equipped".to_owned(),
+            (None, false) => "before the set was read".to_owned(),
+        };
         arms.insert(
             hunt,
-            match (rank, known) {
-                (Some(rank), _) => format!("rank {rank}"),
-                (None, true) => "not equipped".to_owned(),
-                (None, false) => "before the set was read".to_owned(),
+            if by_instance {
+                format!("{instance}, {arm}")
+            } else {
+                arm
             },
         );
     }
@@ -408,7 +453,44 @@ fn arms_of(conn: &Connection, set: &str) -> Result<BTreeMap<i64, String>, Error>
 
 #[cfg(test)]
 mod tests {
-    use super::{share, slots};
+    use super::{Arm, Key, share, shown, slots};
+    use std::collections::BTreeMap;
+
+    fn rows(keys: &[(u8, &str)]) -> BTreeMap<Key, Arm> {
+        keys.iter()
+            .map(|(order, attack)| {
+                (
+                    (*order, (*attack).to_owned(), "rank 5".to_owned()),
+                    Arm::default(),
+                )
+            })
+            .collect()
+    }
+
+    fn kept(counted: &BTreeMap<Key, Arm>) -> Vec<String> {
+        counted
+            .keys()
+            .map(|(_, attack, _)| attack.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_report_shows_what_was_picked() {
+        let both = [(0, "jab"), (0, "kick"), (1, "all")];
+        let mut each = rows(&both);
+        shown(&mut each, None);
+        assert_eq!(kept(&each), ["jab", "kick", "all"]);
+        let mut jab = rows(&both);
+        shown(&mut jab, Some("jab"));
+        assert_eq!(kept(&jab), ["jab"]);
+        let mut combined = rows(&both);
+        shown(&mut combined, Some("combined"));
+        assert_eq!(kept(&combined), ["all"]);
+        // One attack alone: its combined rows would only repeat it.
+        let mut alone = rows(&[(0, "jab"), (1, "all")]);
+        shown(&mut alone, None);
+        assert_eq!(kept(&alone), ["jab"]);
+    }
 
     #[test]
     fn a_second_s_lines_are_one_slot_a_strike_in_order() {

@@ -203,6 +203,10 @@ pub(crate) struct Reports {
     /// The listings newest first, and the last so many when said.
     recent: bool,
     recent_n: String,
+    /// The combat reports over the character's hunts on every instance.
+    both: bool,
+    /// What UCS positioning shows: one attack, `combined`, or each.
+    ucs_show: Option<&'static str>,
     /// Rows a page of a listing.
     per: String,
     /// The commands run, oldest first, and which the pane shows.
@@ -235,6 +239,8 @@ impl Default for Reports {
             name: String::new(),
             recent: false,
             recent_n: String::new(),
+            both: false,
+            ucs_show: None,
             per: hydra_combat_log::PER_PAGE.to_string(),
             history: Vec::new(),
             at: 0,
@@ -467,12 +473,63 @@ impl Reports {
                         command.push_str(&words);
                     }
                 }
-                command
+                if is_ucs(&command) {
+                    command = with_ucs_show(&command, self.ucs_show);
+                }
+                with_both(&command, self.both)
             }
             Listed::Rewards(entry) => entry.command(),
             Listed::Silver(entry) => entry.command(),
             Listed::Loot(entry) => entry.command(),
-            Listed::Flare(name) => format!("cstats flare {name}"),
+            Listed::Flare(name) => with_both(&format!("cstats flare {name}"), self.both),
+        }
+    }
+
+    /// The attack picker, while UCS positioning is shown: picking asks it
+    /// again showing that attack, the four combined, or each.
+    fn ucs_box(&mut self, ui: &mut egui::Ui) {
+        let Some(shown) = self.history.get(self.at).cloned() else {
+            return;
+        };
+        if !is_ucs(&shown) {
+            return;
+        }
+        let before = self.ucs_show;
+        egui::ComboBox::from_id_salt("reports-ucs-show")
+            .selected_text(ucs_label(self.ucs_show))
+            .show_ui(ui, |ui| {
+                for show in UCS_SHOWN {
+                    ui.selectable_value(&mut self.ucs_show, show, ucs_label(show));
+                }
+            })
+            .response
+            .on_hover_text("Which attacks UCS positioning shows");
+        if self.ucs_show != before {
+            self.run(with_ucs_show(&shown, self.ucs_show));
+        }
+    }
+
+    /// The *Both instances* box: on a combat report, ticking or clearing
+    /// it asks the report shown again over the character's hunts on every
+    /// instance, or on the one picked. Greyed out on the other reports,
+    /// which are each instance's own.
+    fn both_box(&mut self, ui: &mut egui::Ui) {
+        let shown = self.history.get(self.at).cloned();
+        let combat = shown
+            .as_deref()
+            .is_none_or(|c| c.split_whitespace().next() == Some("cstats"));
+        let changed = ui
+            .add_enabled(
+                combat,
+                egui::Checkbox::new(&mut self.both, "Both instances"),
+            )
+            .on_hover_text(
+                "Run the combat reports over this character's hunts on Prime and Test together",
+            )
+            .on_disabled_hover_text("Only the combat reports read across instances")
+            .changed();
+        if changed && let Some(shown) = shown {
+            self.run(with_both(&shown, self.both));
         }
     }
 
@@ -595,6 +652,8 @@ impl Reports {
                 if self.scope_controls(ui) {
                     self.rescope();
                 }
+                self.both_box(ui);
+                self.ucs_box(ui);
                 ui.label("Name");
                 ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(140.0))
                     .on_hover_text("A creature's noun, for the reports that take one");
@@ -790,6 +849,65 @@ impl Reports {
             self.run(command);
         }
     }
+}
+
+/// What UCS positioning's picker offers: each attack (nothing said), one
+/// of them, or the four combined.
+const UCS_SHOWN: [Option<&str>; 6] = [
+    None,
+    Some("jab"),
+    Some("punch"),
+    Some("kick"),
+    Some("grapple"),
+    Some("combined"),
+];
+
+/// The picker's words for what UCS positioning shows.
+fn ucs_label(show: Option<&str>) -> &'static str {
+    match show {
+        None => "Every attack",
+        Some("jab") => "Jab",
+        Some("punch") => "Punch",
+        Some("kick") => "Kick",
+        Some("grapple") => "Grapple",
+        Some(_) => "Combined",
+    }
+}
+
+/// Whether `command` is UCS positioning.
+fn is_ucs(command: &str) -> bool {
+    let mut words = command.split_whitespace();
+    words.next() == Some("cstats")
+        && words
+            .next()
+            .is_some_and(|w| w.eq_ignore_ascii_case("ucs") || w.eq_ignore_ascii_case("positioning"))
+}
+
+/// UCS positioning's `command` showing `show`: its attack word replaced,
+/// or taken out for each attack; `both` kept last.
+fn with_ucs_show(command: &str, show: Option<&str>) -> String {
+    let mut words: Vec<&str> = command
+        .split_whitespace()
+        .filter(|w| !hydra_combat_log::ucs::SHOWN.contains(&w.to_ascii_lowercase().as_str()))
+        .collect();
+    let both = words.iter().any(|w| w.eq_ignore_ascii_case("both"));
+    if let Some(show) = show {
+        words.push(show);
+    }
+    with_both(&words.join(" "), both)
+}
+
+/// `command` with `both` said once at its end when `on`, and not at all
+/// when off.
+fn with_both(command: &str, on: bool) -> String {
+    let mut words: Vec<&str> = command
+        .split_whitespace()
+        .filter(|w| !w.eq_ignore_ascii_case("both"))
+        .collect();
+    if on {
+        words.push("both");
+    }
+    words.join(" ")
 }
 
 /// A character as the picker names it: `Nisugi (Prime)`.

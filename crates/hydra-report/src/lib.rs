@@ -302,7 +302,14 @@ impl Cell {
             #[allow(clippy::cast_precision_loss)]
             Self::Number(n) | Self::Duration(n) | Self::Time(_, n) => Key::Number(*n as f64),
             Self::Float(x, _) | Self::Percent(x) | Self::Bar(x, _, _) => Key::Number(*x),
-            Self::Text(text) | Self::Link(text, _) => Key::Words(text.trim().to_lowercase()),
+            // A link whose words are a number sorts as one: `1,234`, `#7`.
+            Self::Link(text, _) => text
+                .trim()
+                .trim_start_matches('#')
+                .replace(',', "")
+                .parse::<f64>()
+                .map_or_else(|_| Key::Words(text.trim().to_lowercase()), Key::Number),
+            Self::Text(text) => Key::Words(text.trim().to_lowercase()),
             Self::Linked(text) => Key::Words(seen(text).trim().to_lowercase()),
         }
     }
@@ -598,6 +605,14 @@ mod tests {
         assert_eq!(lines[2], "all      56");
         assert_eq!(lines[3], "-----------");
         assert_eq!(lines[4], "sum   1,290");
+    }
+
+    #[test]
+    fn a_link_with_a_number_sorts_as_one() {
+        let link = |text: &str| Cell::Link(text.into(), "cstats attack #1".into());
+        assert!(link("99").key().order(&link("1,000").key()).is_lt());
+        assert!(link("#7").key().order(&link("#12").key()).is_lt());
+        assert_eq!(link("fire").key(), Key::Words("fire".into()));
     }
 
     #[test]

@@ -281,7 +281,9 @@ fn every_report_answers_over_a_replayed_hunt() {
         Asked::Intercepts(Scope::Latest),
         Asked::Gear(Scope::All),
         Asked::Gear(Scope::Latest),
-        Asked::Ucs(Scope::All),
+        Asked::Ucs(Scope::All, None),
+        Asked::Ucs(Scope::All, Some("jab".into())),
+        Asked::Ucs(Scope::All, Some("combined".into())),
     ];
     for ask in asked {
         let said = answer(&ledger, &who(), &ask);

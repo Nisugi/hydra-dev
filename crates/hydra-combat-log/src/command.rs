@@ -29,10 +29,11 @@ pub const HELP: &[&str] = &[
     "cstats compare [<id> <id>]  two hunts side by side (the latest two by default)",
     "cstats barkskin             each bark cast: its absorbs, what they took, whether it held",
     "cstats intercepts [SCOPE]   every barrier together: of the attacks that would have hit, how many were stopped, by barrier and by attacker",
-    "cstats ucs [SCOPE]          unarmed positioning: follow-ups offered and taken, tiers that rose without one, by Bold Brawler rank",
+    "cstats ucs [SCOPE] [ATTACK] unarmed positioning: follow-ups offered and taken, tiers that rose without one, by Bold Brawler rank; ATTACK is jab, punch, kick, grapple or combined",
     "cstats gear [SCOPE]         what the swings were made with: each item held and the flares seen on it, the gauntlets' flares, the items worn",
     "cstats effects [SCOPE]      what was up over the hunts: each spell, buff, debuff and cooldown, for how long; effect <name> [SCOPE], one effect's recorded values",
     "SCOPE: a hunt id, all, last <n>, or between <id> <id>; the latest hunt by default.",
+    "Add both to any of them to run it over the character's hunts on every instance, Prime and Test together.",
     "Nothing is ever sent to the game: the hunts are recorded from what the game says.",
 ];
 
@@ -101,8 +102,10 @@ pub enum Asked {
     Intercepts(Scope),
     /// What the swings were made with, over a scope.
     Gear(Scope),
-    /// Unarmed positioning over a scope.
-    Ucs(Scope),
+    /// Unarmed positioning over a scope, and the attack shown: one of
+    /// jab, punch, kick and grapple, `combined` for them together, or
+    /// `None` for each.
+    Ucs(Scope, Option<String>),
     /// What was up over the hunts.
     Effects(Scope),
     /// One effect's recorded values over the hunts.
@@ -254,7 +257,11 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
         }
         Some("ucs" | "positioning") => {
             words.remove(0);
-            Asked::Ucs(scope_from(&mut words))
+            let show = words
+                .iter()
+                .position(|w| crate::ucs::SHOWN.contains(&w.to_ascii_lowercase().as_str()))
+                .map(|i| words.remove(i).to_ascii_lowercase());
+            Asked::Ucs(scope_from(&mut words), show)
         }
         Some("gear" | "equipment") => {
             words.remove(0);
@@ -307,7 +314,23 @@ pub fn run_report(ledger: &Ledger, who: &Who, line: &str) -> Result<Report, Stri
     if !word.eq_ignore_ascii_case("cstats") {
         return Err(format!("{word} is not a combat report."));
     }
-    answer_report(ledger, who, &parse(rest)?)
+    let (rest, who) = on_both(rest, who);
+    answer_report(ledger, &who, &parse(&rest)?)
+}
+
+/// The words after `cstats` with `both` taken out, and whose hunts they
+/// are over: `who`'s, or `who`'s on every instance when `both` was said.
+#[must_use]
+pub fn on_both(rest: &str, who: &Who) -> (String, Who) {
+    let (both, kept): (Vec<&str>, Vec<&str>) = rest
+        .split_whitespace()
+        .partition(|w| w.eq_ignore_ascii_case("both"));
+    let who = if both.is_empty() {
+        who.clone()
+    } else {
+        crate::report::on_every_instance(who)
+    };
+    (kept.join(" "), who)
 }
 
 /// Answer `asked` for `who` out of `ledger`. Lines, in fixed width.
@@ -371,7 +394,7 @@ pub fn answer_report(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Report
         Asked::Barkskin => lines(crate::analytics::barkskin(conn, who)),
         Asked::Intercepts(scope) => lines(crate::analytics::intercepts(conn, who, scope)),
         Asked::Gear(scope) => lines(crate::analytics::gear(conn, who, scope)),
-        Asked::Ucs(scope) => crate::ucs::ucs(conn, who, scope),
+        Asked::Ucs(scope, show) => crate::ucs::ucs(conn, who, scope, show.as_deref()),
         Asked::Effects(scope) => lines(crate::analytics::effects(conn, who, scope)),
         Asked::Effect(name, scope) => lines(crate::analytics::effect(conn, who, name, scope)),
     };
@@ -428,5 +451,22 @@ mod tests {
         );
         assert_eq!(parse("compare 3 5"), Ok(Asked::Compare(vec![3, 5])));
         assert!(parse("bogus").is_err());
+        assert_eq!(
+            parse("ucs all Jab"),
+            Ok(Asked::Ucs(Scope::All, Some("jab".into())))
+        );
+        assert_eq!(
+            parse("ucs combined last 2"),
+            Ok(Asked::Ucs(Scope::Last(2), Some("combined".into())))
+        );
+        assert_eq!(parse("ucs"), Ok(Asked::Ucs(Scope::Latest, None)));
+        let nisugi = Who::new("Prime", "Nisugi");
+        let (rest, who) = on_both("ucs all BOTH", &nisugi);
+        assert_eq!(rest, "ucs all");
+        assert_eq!(who, Who::new("*", "Nisugi"));
+        assert_eq!(
+            on_both("flare briar", &nisugi),
+            ("flare briar".to_owned(), nisugi)
+        );
     }
 }

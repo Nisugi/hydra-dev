@@ -25,6 +25,8 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
         let roster_name = roster_name.clone();
         crate::commands::spawn(async move {
             let said = who(&roster_name).and_then(|who| {
+                // `both`: over the character's hunts on every instance.
+                let (rest, who) = hydra_combat_log::command::on_both(&rest, &who);
                 let asked = hydra_combat_log::parse(&rest)?;
                 // Help in help's own columns, its quick actions after it.
                 if matches!(asked, hydra_combat_log::Asked::Help) {
