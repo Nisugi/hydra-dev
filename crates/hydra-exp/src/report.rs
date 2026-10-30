@@ -14,7 +14,7 @@ use crate::levels;
 pub const GAP: i64 = 90;
 
 /// Pulses this many seconds apart or closer count as consecutive.
-const PULSE_STAND_IN: i64 = 30;
+pub(crate) const PULSE_STAND_IN: i64 = 30;
 
 /// `HH:MM:SS`, Eastern.
 #[must_use]
@@ -321,8 +321,8 @@ pub fn timing(pulses: &[Pulse]) -> Vec<String> {
 }
 
 /// Experience per hour over `pulses` (oldest first), on the time spent
-/// absorbing: a gap counts as one pulse's worth, not its length. At the
-/// cap nothing but ascension moves, and the rate is ascension's, so named.
+/// absorbing: a gap counts as one pulse's worth, not its length. The rate
+/// is in whichever moved more, ascension's once capped, and so named.
 #[must_use]
 pub fn rate(pulses: &[Pulse]) -> (i64, i64, &'static str) {
     let times: Vec<i64> = pulses
@@ -338,10 +338,11 @@ pub fn rate(pulses: &[Pulse]) -> (i64, i64, &'static str) {
         })
         .sum();
     let exp: i64 = pulses.iter().map(|p| p.exp_gained).sum();
-    let (gained, unit) = if exp > 0 {
-        (exp, "exp")
+    let axp: i64 = pulses.iter().map(|p| p.axp_gained).sum();
+    let (gained, unit) = if axp > exp {
+        (axp, "ascension")
     } else {
-        (pulses.iter().map(|p| p.axp_gained).sum(), "ascension")
+        (exp, "exp")
     };
     let per_hour = if active > 0 {
         gained * 3600 / active

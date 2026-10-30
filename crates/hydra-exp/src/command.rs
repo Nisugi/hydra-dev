@@ -4,17 +4,23 @@
 use hydra_ledger::{Ledger, Pulse, Row, SnapshotKind, Source, Stamp, Who, Writer};
 use hydra_net::eastern;
 
-use crate::report;
+use crate::{analysis, report};
 
 /// What `.exp help` says.
 pub const HELP: &[&str] = &[
     "exp session            this session: since the first pulse within the last day",
     "exp today              today's totals, since midnight on the game's clock",
-    "exp hour               the last hour's gains and rate",
+    "exp hours [n]          the last 24 hours (or n), a bar an hour, with the mind state and the idle time",
+    "exp mind [span]        where the time went: each mind state's share, the pool at its cap, the pulses' spacing",
+    "exp week               seven days, a bar each, against the seven before",
+    "exp clock [days]       the average by hour of the day over 14 days (or days)",
+    "exp hunts [n|span]     the last ten hunts (or n): length, kills, what was absorbed, the rate",
+    "exp bonus [span]       each bonus on against off, a pulse's worth either way; where the gains came from",
+    "exp all                every character today on one table",
     "exp daily              ten days of totals, a line each",
     "exp last               the last ten pulses; exp instant, the last ten bounties, brooch rubs and lumps",
-    "exp timing             how far apart the pulses came",
-    "exp level              the level reached, what is left, and when at today's pace",
+    "exp level              the level reached, what is left, and when at today's, the week's and the best day's pace",
+    "a span is today (the default), week, or two times as exp report takes them",
     "exp favor              Voln favor as last seen; exp resource, the profession's points",
     "exp report <from> <to>  the whole report over a span: times as 13:05, \"07-20 13:05\" or \"2026-07-20 13:05:52\"",
     "exp addgain <n>        a gain the bar did not state, typed in",
@@ -26,6 +32,79 @@ pub const HELP: &[&str] = &[
 const SHOWN: usize = 10;
 /// How many normal pulses `timing` looks at.
 const TIMED: usize = 1000;
+/// How many hours `hours` shows unasked, and the most it will.
+const HOURS: usize = 24;
+const HOURS_MOST: usize = 24 * 14;
+/// How many days `clock` averages over unasked, and the most it will.
+const CLOCK_DAYS: i64 = 14;
+const CLOCK_MOST: i64 = 90;
+/// How many hunts `hunts` shows unasked.
+const HUNTS: usize = 10;
+
+/// A span a report covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Span {
+    /// Since midnight on the game's clock.
+    Today,
+    /// The last seven days, today included.
+    Week,
+    /// From one time to another, Unix seconds.
+    Between(i64, i64),
+}
+
+impl Span {
+    /// The words after a report's own: nothing for today, `today`,
+    /// `week`, or two times.
+    fn parse(words: &[String], now: i64) -> Result<Self, String> {
+        Ok(
+            match words.first().map(|w| w.to_ascii_lowercase()).as_deref() {
+                None | Some("today") => Self::Today,
+                Some("week") => Self::Week,
+                Some(from) => {
+                    let to = words
+                        .get(1)
+                        .ok_or_else(|| "say the span: today, week, or two times.".to_owned())?;
+                    Self::Between(
+                        parse_time(from, now).ok_or_else(|| format!("`{from}` is not a time."))?,
+                        parse_time(to, now).ok_or_else(|| format!("`{to}` is not a time."))? + 1,
+                    )
+                }
+            },
+        )
+    }
+
+    /// `from <= at < to` at `now`.
+    #[must_use]
+    pub fn bounds(self, now: i64) -> (i64, i64) {
+        let day = report::day_start(now);
+        match self {
+            Self::Today => (day, i64::MAX),
+            Self::Week => (day - 6 * eastern::DAY, i64::MAX),
+            Self::Between(from, to) => (from, to),
+        }
+    }
+
+    /// Said after a report's title.
+    #[must_use]
+    pub fn label(self) -> String {
+        match self {
+            Self::Today => "today".to_owned(),
+            Self::Week => "this week".to_owned(),
+            Self::Between(from, to) => {
+                format!("{} to {}", report::stamp(from), report::stamp(to - 1))
+            }
+        }
+    }
+}
+
+/// Which hunts `hunts` lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HuntPick {
+    /// The newest so many.
+    Last(usize),
+    /// Those that opened in a span.
+    In(Span),
+}
 
 /// What was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +121,20 @@ pub enum Asked {
     Daily,
     /// The last hour.
     Hour,
+    /// The last so many hours, a bar each.
+    Hours(usize),
+    /// Where the time went, by mind state.
+    Mind(Span),
+    /// Seven days against the seven before.
+    Week,
+    /// By hour of the day, over so many days.
+    Clock(i64),
+    /// By hunt.
+    Hunts(HuntPick),
+    /// Each bonus on against off.
+    Bonus(Span),
+    /// Every character today.
+    All,
     /// Pulse timing.
     Timing,
     /// The level and its ETA.
@@ -76,6 +169,33 @@ pub fn parse(rest: &str, now: i64) -> Result<Asked, String> {
         Some("today") => Asked::Today,
         Some("daily") => Asked::Daily,
         Some("hour") => Asked::Hour,
+        Some("hours") => Asked::Hours(match words.get(1) {
+            None => HOURS,
+            Some(n) => n
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=HOURS_MOST).contains(n))
+                .ok_or_else(|| format!("`{n}` is not a count of hours, 1 to {HOURS_MOST}."))?,
+        }),
+        Some("mind") => Asked::Mind(Span::parse(&words[1..], now)?),
+        Some("week") => Asked::Week,
+        Some("clock") => Asked::Clock(match words.get(1) {
+            None => CLOCK_DAYS,
+            Some(n) => n
+                .parse::<i64>()
+                .ok()
+                .filter(|n| (1..=CLOCK_MOST).contains(n))
+                .ok_or_else(|| format!("`{n}` is not a count of days, 1 to {CLOCK_MOST}."))?,
+        }),
+        Some("hunts" | "hunt") => Asked::Hunts(match words.get(1) {
+            None => HuntPick::Last(HUNTS),
+            Some(n) if n.parse::<usize>().is_ok() => {
+                HuntPick::Last(n.parse::<usize>().unwrap_or(HUNTS).max(1))
+            }
+            Some(_) => HuntPick::In(Span::parse(&words[1..], now)?),
+        }),
+        Some("bonus" | "bonuses") => Asked::Bonus(Span::parse(&words[1..], now)?),
+        Some("all" | "everyone") => Asked::All,
         Some("timing") => Asked::Timing,
         Some("level") => Asked::Level,
         Some("favor") => Asked::Snapshots(SnapshotKind::Favor),
@@ -268,6 +388,39 @@ pub fn read(ledger: &Ledger, who: &Who, asked: &Asked, now: i64) -> Result<Vec<S
         }
         Asked::Today => report::today(name, &read(day, i64::MAX)?),
         Asked::Hour => report::hour(name, &read(now - eastern::HOUR, i64::MAX)?),
+        Asked::Hours(count) => {
+            let hours = i64::try_from(count).unwrap_or(24);
+            let rows = read(now - hours * eastern::HOUR, i64::MAX)?;
+            analysis::hours(name, &rows, now, count)
+        }
+        Asked::Mind(span) => {
+            let (from, to) = span.bounds(now);
+            analysis::mind(name, &read(from, to)?, &span.label())
+        }
+        Asked::Week => analysis::week(name, &read(day - 13 * eastern::DAY, i64::MAX)?, now),
+        Asked::Clock(days) => {
+            let rows = read(day - (days - 1) * eastern::DAY, i64::MAX)?;
+            analysis::clock_of_day(name, &rows, days)
+        }
+        Asked::Hunts(pick) => hunts_report(&reader, who, name, pick, now)?,
+        Asked::Bonus(span) => {
+            let (from, to) = span.bounds(now);
+            analysis::bonus(name, &read(from, to)?, &span.label())
+        }
+        Asked::All => {
+            let mut seats = Vec::new();
+            for who in reader.characters().map_err(|e| e.to_string())? {
+                let today = reader
+                    .pulses(&who, day, i64::MAX)
+                    .map_err(|e| e.to_string())?;
+                let latest = reader
+                    .last_pulses(&who, 1)
+                    .map_err(|e| e.to_string())?
+                    .pop();
+                seats.push(analysis::Seat { who, today, latest });
+            }
+            analysis::everyone(&seats, now)
+        }
         Asked::Daily => report::daily(&read(now - 10 * eastern::DAY, i64::MAX)?, now),
         Asked::Timing => {
             let rows = reader.last_pulses(who, TIMED).map_err(|e| e.to_string())?;
@@ -275,7 +428,9 @@ pub fn read(ledger: &Ledger, who: &Who, asked: &Asked, now: i64) -> Result<Vec<S
         }
         Asked::Level => {
             let latest = reader.last_pulses(who, 1).map_err(|e| e.to_string())?;
-            report::level(name, latest.first(), &read(day, i64::MAX)?, now)
+            let week = read(day - 6 * eastern::DAY, i64::MAX)?;
+            let today: Vec<Pulse> = week.iter().filter(|p| p.stamp.at >= day).cloned().collect();
+            analysis::level(name, latest.first(), &today, &week, now)
         }
         Asked::Snapshots(kind) => {
             let latest = reader.latest_snapshots(who).map_err(|e| e.to_string())?;
@@ -289,6 +444,39 @@ pub fn read(ledger: &Ledger, who: &Who, asked: &Asked, now: i64) -> Result<Vec<S
             return Err("that changes the ledger: it is typed, never clicked.".to_owned());
         }
     })
+}
+
+/// `exp hunts`: the hunts `pick` names, with the pulses while they ran.
+fn hunts_report(
+    reader: &hydra_ledger::Reader,
+    who: &Who,
+    name: &str,
+    pick: HuntPick,
+    now: i64,
+) -> Result<Vec<String>, String> {
+    let (hunts, label) = match pick {
+        HuntPick::Last(n) => (
+            reader
+                .hunts(who, 0, i64::MAX, n)
+                .map_err(|e| e.to_string())?,
+            format!("the last {n}"),
+        ),
+        HuntPick::In(span) => {
+            let (from, to) = span.bounds(now);
+            (
+                reader
+                    .hunts(who, from, to, usize::MAX)
+                    .map_err(|e| e.to_string())?,
+                span.label(),
+            )
+        }
+    };
+    let first = hunts.iter().map(|h| h.started_at).min().unwrap_or(0);
+    let last = hunts.iter().map(|h| h.ended_at).max().unwrap_or(0);
+    let pulses = reader
+        .pulses(who, first, last + 1)
+        .map_err(|e| e.to_string())?;
+    Ok(analysis::hunts(name, &hunts, &pulses, &label))
 }
 
 #[cfg(test)]
@@ -318,6 +506,29 @@ mod tests {
             ))
         );
         assert!(parse("report 13:05", now).is_err());
+        assert_eq!(parse("hours", now), Ok(Asked::Hours(24)));
+        assert_eq!(parse("hours 12", now), Ok(Asked::Hours(12)));
+        assert!(parse("hours 0", now).is_err());
+        assert_eq!(parse("mind", now), Ok(Asked::Mind(Span::Today)));
+        assert_eq!(parse("mind week", now), Ok(Asked::Mind(Span::Week)));
+        assert_eq!(
+            parse("bonus 13:05 15:02", now),
+            Ok(Asked::Bonus(Span::Between(
+                eastern::midnight((2026, 7, 22)) + 13 * 3600 + 5 * 60,
+                eastern::midnight((2026, 7, 22)) + 15 * 3600 + 2 * 60 + 1
+            )))
+        );
+        assert!(parse("mind 13:05", now).is_err());
+        assert_eq!(parse("clock 30", now), Ok(Asked::Clock(30)));
+        assert_eq!(parse("hunts", now), Ok(Asked::Hunts(HuntPick::Last(10))));
+        assert_eq!(parse("hunts 20", now), Ok(Asked::Hunts(HuntPick::Last(20))));
+        assert_eq!(
+            parse("hunts week", now),
+            Ok(Asked::Hunts(HuntPick::In(Span::Week)))
+        );
+        assert_eq!(parse("all", now), Ok(Asked::All));
+        assert_eq!(parse("week", now), Ok(Asked::Week));
+        assert_eq!(Span::Week.bounds(now).0, eastern::midnight((2026, 7, 16)));
         assert!(parse("report 25:00 15:02", now).is_err());
     }
 

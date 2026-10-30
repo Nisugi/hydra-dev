@@ -13,8 +13,11 @@
 //! - [`recorder`]: the task on a session that looks and writes.
 //! - [`levels`]: the experience each level takes.
 //! - [`report`]: lines from rows.
+//! - [`analysis`]: the reports across time: by the hour, the day, the
+//!   hour of the day, the mind's state, the hunt, the bonus, and everyone.
 //! - [`command`]: `.exp`, parsed and answered.
 
+pub mod analysis;
 pub mod catalog;
 pub mod command;
 pub mod levels;
@@ -23,6 +26,6 @@ pub mod report;
 pub mod tracker;
 
 pub use catalog::{CATALOG, Entry, Takes};
-pub use command::{Asked, HELP, answer, parse, read, run};
+pub use command::{Asked, HELP, HuntPick, Span, answer, parse, read, run};
 pub use recorder::{names_a_snapshot, start};
 pub use tracker::{BOUNTY_WINDOW, Tracker};

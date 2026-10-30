@@ -179,6 +179,21 @@ pub struct Snapshot {
     pub total: Option<i64>,
 }
 
+/// A hunt as the experience reports see it: its span and what it killed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HuntSummary {
+    /// The hunt's row id.
+    pub id: i64,
+    /// When it opened.
+    pub started_at: i64,
+    /// When it closed: its end when recorded, else its last attack.
+    pub ended_at: i64,
+    /// Creatures killed in it, whoever's the kill.
+    pub kills: i64,
+    /// The creature name seen most in it.
+    pub mostly: Option<String>,
+}
+
 /// A day's login reward, as the game gave it on the character's login.
 ///
 /// One per character per Eastern day: the game gives the reward once a day,

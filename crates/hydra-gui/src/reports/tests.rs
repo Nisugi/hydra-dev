@@ -172,7 +172,7 @@ fn an_experience_report_is_listed_searched_and_asked_for() {
     ));
     harness.state_mut().search = "pulses".to_owned();
     harness.run();
-    assert!(harness.query_by_label("Timing").is_some());
+    assert!(harness.query_by_label("Mind").is_some());
     assert!(harness.query_by_label("Intercepts").is_none());
     let reports = harness.state_mut();
     reports.search.clear();

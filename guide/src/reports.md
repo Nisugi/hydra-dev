@@ -17,7 +17,7 @@ top left chooses any character the ledger holds.
 Down the left is the list, by family: **Experience**, **Combat**, and
 **Flares**, which opens to every flare recorded for the character, by
 name. The box above it finds a report by its name or by what it shows:
-type `barrier` and Intercepts is left, `pulses` and Timing. Enter runs the
+type `barrier` and Intercepts is left, `pulses` and Mind. Enter runs the
 first that fits. A click on a report runs it.
 
 The strip along the top sets what a report runs over:
@@ -43,6 +43,42 @@ writes it to a file under the data folder's `reports`.
 
 A hunt closing runs the report shown again on its own, so a hunt's numbers
 are current without a click.
+
+## Experience
+
+Every absorption pulse is a row: what the bar said was gained, in
+experience and in ascension, the field pool against its cap, the mind's
+state and the bonuses on. The reports read those rows; the ones across
+time draw a bar a row, so a day or a week is seen at a glance. Each counts
+in whichever gain moved more over its span, which is ascension once a
+character is capped, and says which in its title. The time absorbing is
+the pulses' own: a break longer than a pulse and a half counts as one
+pulse, so an hour away does not drag a rate down.
+
+- **Hours** is the last 24, a bar an hour, newest last, with the mind
+  state the hour mostly sat in and how long of it went idle. `exp hours
+  12` is the last twelve.
+- **Week** is seven days, a bar each, with each day's rate and time
+  absorbing, against the seven days before, and the best and worst day.
+- **Clock** is the average for each hour of the day over fourteen days:
+  when the gains come. `exp clock 30` averages over thirty.
+- **Mind** is where the time went: each state's share of it and what a
+  pulse absorbed there, how long the pool sat at its cap (a kill past the
+  cap absorbs nothing) or empty, and how far apart the pulses came. `exp
+  mind week`, or two times, widens it.
+- **Hunts** is one row a hunt, newest first: its length, its kills, what
+  was absorbed while it ran and the rate, the creature seen most, and its
+  id linked to its combat report. `exp hunts 20`, `exp hunts week`.
+- **Bonus** is each bonus on against off, a pulse's worth either way, and
+  where the span's gains came from: absorbed, bounties, the brooch.
+- **Everyone** is every character today on one table, with each one's
+  mind state and last pulse.
+- **Level** is the level reached and when the next comes at today's pace,
+  this week's, and the best day's; at the cap, the pace in what still
+  moves.
+
+**Session**, **Today**, **Daily**, **Last pulses**, **Instant** and
+**Between times** add a span up, as before.
 
 ## Flares
 

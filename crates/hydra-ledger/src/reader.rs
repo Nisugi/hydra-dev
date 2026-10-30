@@ -6,8 +6,8 @@
 use rusqlite::{Connection, Row as Sql, params};
 
 use crate::row::{
-    Pulse, Reward, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Transaction, TransactionKind,
-    Who,
+    HuntSummary, Pulse, Reward, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Transaction,
+    TransactionKind, Who,
 };
 use crate::{Error, Ledger};
 
@@ -192,6 +192,43 @@ impl Reader {
             |r| r.get(0),
         )?;
         Ok(n > 0)
+    }
+
+    /// A character's hunts that opened with `from <= started_at < to`,
+    /// newest first, at most `limit`: each with its span, its kills and
+    /// the creature seen most.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn hunts(
+        &self,
+        who: &Who,
+        from: i64,
+        to: i64,
+        limit: usize,
+    ) -> Result<Vec<HuntSummary>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT h.id, h.started_at,
+                    COALESCE(h.ended_at, (SELECT MAX(occurred_at) FROM attacks WHERE hunt_id = h.id), h.started_at),
+                    (SELECT COUNT(*) FROM creatures c WHERE c.hunt_id = h.id AND c.killed_at IS NOT NULL),
+                    (SELECT c.name FROM creatures c WHERE c.hunt_id = h.id AND c.name IS NOT NULL
+                       GROUP BY c.name ORDER BY COUNT(*) DESC LIMIT 1)
+             FROM hunts h
+             WHERE h.instance = ?1 AND h.character = ?2 AND h.started_at >= ?3 AND h.started_at < ?4
+             ORDER BY h.id DESC LIMIT ?5",
+        )?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![who.instance, who.character, from, to, limit], |r| {
+            Ok(HuntSummary {
+                id: r.get(0)?,
+                started_at: r.get(1)?,
+                ended_at: r.get(2)?,
+                kills: r.get(3)?,
+                mostly: r.get(4)?,
+            })
+        })?;
+        rows.collect()
     }
 
     /// A character's newest login rewards, newest first, at most `limit`.

@@ -39,9 +39,45 @@ pub const CATALOG: &[Entry] = &[
         takes: Takes::Nothing,
     },
     Entry {
-        name: "Hour",
-        words: "hour",
-        blurb: "The last hour's gains and rate",
+        name: "Hours",
+        words: "hours",
+        blurb: "The last 24 hours, a bar an hour, with the mind state and the idle time",
+        takes: Takes::Nothing,
+    },
+    Entry {
+        name: "Week",
+        words: "week",
+        blurb: "Seven days, a bar each, against the seven before",
+        takes: Takes::Nothing,
+    },
+    Entry {
+        name: "Clock",
+        words: "clock",
+        blurb: "When in the day the gains come: the average by hour over 14 days",
+        takes: Takes::Nothing,
+    },
+    Entry {
+        name: "Mind",
+        words: "mind",
+        blurb: "Where today went: each mind state's share, the pool at its cap, the pulses' spacing",
+        takes: Takes::Nothing,
+    },
+    Entry {
+        name: "Hunts",
+        words: "hunts",
+        blurb: "The last ten hunts: length, kills, what was absorbed, the rate",
+        takes: Takes::Nothing,
+    },
+    Entry {
+        name: "Bonus",
+        words: "bonus",
+        blurb: "Each bonus on against off today, and where the gains came from",
+        takes: Takes::Nothing,
+    },
+    Entry {
+        name: "Everyone",
+        words: "all",
+        blurb: "Every character today on one table",
         takes: Takes::Nothing,
     },
     Entry {
@@ -63,15 +99,9 @@ pub const CATALOG: &[Entry] = &[
         takes: Takes::Nothing,
     },
     Entry {
-        name: "Timing",
-        words: "timing",
-        blurb: "How far apart the pulses came",
-        takes: Takes::Nothing,
-    },
-    Entry {
         name: "Level",
         words: "level",
-        blurb: "The level reached, what is left, and when at today's pace",
+        blurb: "The level reached, what is left, and when at today's, the week's and the best day's pace",
         takes: Takes::Nothing,
     },
     Entry {
