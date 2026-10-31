@@ -121,9 +121,7 @@ by a script is a line typed.
 
 **The stance dance.** Two macros on two keys. `F5`: `stance off, rt,
 weapon barrage`. `F6`: `stance def`. Press `F6` straight after `F5` and
-Hydra waits the attack's roundtime out before it asks for defensive. Cast
-a spell between and it goes guarded through the cast roundtime, then
-defensive.
+Hydra waits the attack's roundtime out before it asks for defensive.
 
 **A cast chain.** `stance off, prep 901, cast, rt, stance def`: the prep
 and the cast go at once, the cast's roundtime is waited for, then the

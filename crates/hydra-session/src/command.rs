@@ -631,8 +631,9 @@ impl SessionHandle {
                 Step::Behaviour { word, rest } => {
                     let stopped = self.stopping();
                     match self.behave(&word, &rest, typed, &stopped).await {
-                        Ok(went) => outcome = went,
-                        Err(why) => {
+                        Ok(went) if !stopped.is_cancelled() => outcome = went,
+                        Ok(_) | Err(None) => return outcome,
+                        Err(Some(why)) => {
                             self.chain_stopped(&why);
                             return outcome;
                         }
@@ -677,7 +678,9 @@ impl SessionHandle {
                                     if let Err(why) =
                                         handle.behave(&word, &rest, typed, &stopped).await
                                     {
-                                        handle.chain_stopped(&why);
+                                        if let Some(why) = why {
+                                            handle.chain_stopped(&why);
+                                        }
                                         return;
                                     }
                                     sent = 0;
@@ -742,16 +745,24 @@ impl SessionHandle {
 
     /// A behaviour word of a chain, carried out (`crate::behaviour`); a
     /// word with no behaviour yet is sent as the command it reads as.
-    /// `Err`: why it could not, said, and the chain stops.
+    /// `Err`: the chain stops, said why when `Some`, quietly when stopped.
     async fn behave(
         &self,
         word: &str,
         rest: &str,
         typed: bool,
         stopped: &tokio_util::sync::CancellationToken,
-    ) -> Result<Outcome, String> {
+    ) -> Result<Outcome, Option<String>> {
         if word == "stance" {
             return crate::behaviour::stance(self, rest, stopped)
+                .await
+                .map(|()| Outcome::Claimed)
+                .map_err(Some);
+        }
+        if word == "weapon"
+            && let Some(assault) = crate::behaviour::assault::find(rest)
+        {
+            return crate::behaviour::assault::run(self, assault, rest, stopped)
                 .await
                 .map(|()| Outcome::Claimed);
         }

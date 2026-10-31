@@ -1,5 +1,11 @@
 //! Probe: a recording imported into a scratch ledger.
-#![allow(clippy::all, clippy::pedantic, clippy::unwrap_used, clippy::expect_used, missing_docs)]
+#![allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    missing_docs
+)]
 fn main() {
     let data = std::env::args().nth(1).unwrap();
     let files: Vec<String> = std::env::args().skip(2).collect();

@@ -1,0 +1,50 @@
+# The weapon assaults and the game's lines that answer one, each a regular
+# expression matched against a whole main-window line.
+#
+# kind:
+#   name     the assault's mnemonic, and its name as the game says it
+#   end      the assault over: its own last line, or one that ends any
+#            assault (technique *), including one that never began
+#   refusal  the game would not: the chain stops with its words
+#   moved    the character could not move: sent once more, when it can
+#   recovered  the character can move again
+#
+# {name} in a pattern is the assault's name as the game says it.
+#
+# kind	technique	pattern
+name	barrage	Barrage
+name	flurry	Flurry
+name	fury	Fury
+name	gthrusts	Guardant Thrusts
+name	pummel	Pummel
+name	thrash	Thrash
+end	barrage	Your satisfying display of dexterity bolsters you and inspires those around you!
+end	flurry	The mesmerizing sway of body and blade glides to its inevitable end with one final twirl of your .+[.!]
+end	fury	Your furious assault bolsters you and inspires those around you!
+end	pummel	With a final snap of your wrist, you sweep your .+ back to the ready, your assault complete\.
+end	*	You complete your assault
+end	*	^With a final, explosive breath, you 
+end	*	recentering yourself for the fight
+end	*	Upon firing your last (?:arrow|bolt)
+end	*	Distracted, you hesitate
+end	*	may not be activated within 60 seconds of a Multi-Strike\.
+end	*	can not be used with attack as the attack type
+end	*	^I could not find what you were referring to\.$
+end	*	^.+ is quite dead already\.$
+end	*	^You are too injured to 
+end	*	^You don't seem to be able to move your legs to do that
+end	*	^A little bit late for that don't you think\?$
+refusal	*	^And give yourself away!  Never!$
+refusal	*	^You are unable to do that right now\.$
+refusal	*	^Provoking a GameMaster is not such a good idea\.$
+refusal	*	^You do not currently have a target\.$
+refusal	*	^Your mind clouds with confusion and you glance around uncertainly\.$
+refusal	*	^But your hands are full!$
+refusal	*	^You are still stunned\.$
+refusal	*	^You lack the momentum to attempt another skill\.$
+refusal	*	^You can't reach .+!$
+refusal	*	 attempting to .+ would be a rather awkward proposition\.$
+refusal	*	(?i)^{name} what\?$
+refusal	*	(?i)^{name} is still in cooldown\.
+moved	*	^You don't seem to be able to move to do that\.$
+recovered	*	^(?:You regain control of your senses!|The restricting force that envelops you dissolves away\.)$

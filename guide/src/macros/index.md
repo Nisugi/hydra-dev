@@ -49,7 +49,8 @@ stance off, rt, weapon barrage
 
 reads as *stance offensive, then wait for roundtime, then weapon
 barrage*. Hydra sends nothing for the stance when you already stand in
-it, waits out any roundtime, and only then sends the attack.
+it, and waits out any roundtime before the stance and before the
+attack.
 
 A comma inside quotes or brackets is kept, so a Lich command keeps its
 Ruby: `;e cast(901, "a rat"), look` is two pieces. A comma in speech is
@@ -63,21 +64,47 @@ minute. `.stop` stops a chain wherever it is.
 ## The behaviour words
 
 A behaviour word is a command Hydra carries out by reading the game
-first and the game's answer after. The first is **stance**.
+first and the game's answer after, in a chain: a macro, an alias, a
+key. A line typed and sent goes to the game as it is. The first
+behaviour word is **stance**.
 
 `stance <x>` takes any of the six stances, or the first letters of one:
 `stance off`, `stance def`, `stance gua`.
 
 1. Already in the stance asked for: nothing is sent.
-2. In roundtime: it is waited for, then the stance asked.
-3. In cast roundtime and asked for anything beyond guarded: the game
-   would refuse it and put you in guarded itself. Hydra sends `stance
-   guarded` first, sees it taken, waits the cast roundtime out, then asks
-   for the stance you wanted. A roundtime begun meanwhile is waited for.
+2. In roundtime: it is waited for, since the game takes no command then.
+3. Otherwise it is sent at once. Asked for defensive in a cast
+   roundtime, the game sets guarded and says why, and that is taken as
+   the answer.
 4. Sent, the stance bar is the truth. The step is done when the bar shows
    the stance. If the game does not show it within a few seconds, the
    chain stops and the story says why.
 
-Assault words come next, each with the same shape: read, wait, send,
-confirm, and each knowing its own cost so it never sends with less in the
-tank than the manoeuvre takes.
+### Assaults
+
+`weapon barrage`, `weapon flurry`, `weapon fury`, `weapon gthrusts`,
+`weapon pummel` and `weapon thrash`, with a target or without, are
+behaviour words too. An assault strikes a few times a round over several
+seconds, so the chain waits for the assault to end, not for it to begin.
+
+1. Not one of your techniques, not enough stamina, cooling down, or
+   overexerted: nothing is sent, the chain stops and the story says why.
+   What Hydra does not know yet stops nothing.
+2. Roundtime and cast roundtime are waited out, then the assault sent.
+3. The chain goes on when the game says the assault is over: its own last
+   line, or a line that ends any assault (`You complete your assault`,
+   `Distracted, you hesitate`, the target already dead). The roundtime
+   after each round of strikes ends nothing.
+4. A refusal, such as `Barrage is still in cooldown.` or `You are still
+   stunned.`, stops the chain with the game's words.
+5. With no end in 20 seconds, the chain stops and says so.
+
+Only the chain waits. Anything else you type, click or run goes to the
+game as ever, and the game decides whether it ends the assault.
+
+Any other `weapon` command is a command like any other.
+
+### A `...wait`
+
+When the game answers a behaviour word with `...wait 1 seconds.`, Hydra
+waits it out and sends the word again, at most three times.

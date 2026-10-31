@@ -22,8 +22,9 @@ use std::time::Duration;
 /// hold a character's commands for ten minutes.
 pub const LONGEST_WAIT: Duration = Duration::from_mins(1);
 
-/// The words Hydra carries out itself, each the first word of its piece.
-pub const BEHAVIOURS: [&str; 1] = ["stance"];
+/// The words Hydra carries out itself, each the first word of its piece:
+/// `weapon` only before an assault ([`crate::behaviour::assault`]).
+pub const BEHAVIOURS: [&str; 2] = ["stance", "weapon"];
 
 /// One step: a command sent, a wait, or a behaviour.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -130,7 +131,9 @@ fn step(piece: &str) -> Result<Step, String> {
         .split_once(char::is_whitespace)
         .map_or((piece, ""), |(word, rest)| (word, rest.trim()));
     let word = word.to_ascii_lowercase();
-    if BEHAVIOURS.contains(&word.as_str()) {
+    if BEHAVIOURS.contains(&word.as_str())
+        && (word != "weapon" || crate::behaviour::assault::find(rest).is_some())
+    {
         return Ok(Step::Behaviour {
             word,
             rest: rest.to_owned(),
@@ -222,11 +225,19 @@ mod tests {
                     rest: "Off".to_owned()
                 },
                 Step::Roundtime,
-                Step::Line("weapon barrage".to_owned()),
+                Step::Behaviour {
+                    word: "weapon".to_owned(),
+                    rest: "barrage".to_owned()
+                },
                 Step::Casttime,
                 Step::Line("'Hello, friend".to_owned()),
                 Step::Wait(Duration::from_secs(2)),
             ])
+        );
+        // `weapon` before anything but an assault is a command.
+        assert_eq!(
+            steps("weapon pindown"),
+            Ok(vec![Step::Line("weapon pindown".to_owned())])
         );
         assert_eq!(pieces("a,,b\\,c, "), ["a", "b,c"]);
         // Inside brackets or double quotes a comma is kept: a Lich command's

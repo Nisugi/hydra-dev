@@ -12,7 +12,7 @@ bound to one of:
 
 | Binding | What it does |
 |---|---|
-| `"commands"` | Text sent to the game as it is, all at once, with no logic. |
+| `"commands"` | Commands sent to the game, a chain: its waits and behaviour words carried out. |
 | `{ fill = "text" }` | Text put in the command line for you to finish. |
 | `{ action = "name" }` | One of Hydra's own actions: switch set, open a drawer, lock. |
 | `{ macro = "name" }` | Run the macro of that name. |
@@ -23,8 +23,9 @@ macro's own key, set on the Macros page, is listed among the keybinds as
 so a key two things claim is seen. A keybind in the keys file wins over a
 macro's key on the same chord.
 
-A send keybind is sent at once as it is written, with no logic. For a
-chain that waits or decides, make a macro and bind the key to it.
+A send keybind's text is a chain, as a macro's commands are: its waits,
+`rt`, `ct` and behaviour words are carried out. For a condition, a
+countdown or a button, make a macro and bind the key to it.
 
 ## Hotbars
 
