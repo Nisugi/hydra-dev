@@ -174,8 +174,8 @@ pub enum Countdown {
         #[serde(default)]
         name_match: NameMatch,
     },
-    /// A spell laid on the room: the time left of a breeze the character
-    /// evoked here.
+    /// A spell laid on the room: the time left of one the character cast
+    /// here, by the room-spell table.
     RoomSpell {
         /// The spell's name: `Breeze`.
         spell: String,
@@ -546,10 +546,7 @@ impl Countdown {
                     .max()?
             }
             Self::RoomSpell { spell } => {
-                if !spell.eq_ignore_ascii_case(hydra_model::state::room_spells::BREEZE) {
-                    return None;
-                }
-                let ends = state.breeze_here()?.ends_at?;
+                let ends = state.room_spell_here(spell)?.ends_at?;
                 ends.saturating_sub(state.game_time_now()?)
             }
         };

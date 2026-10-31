@@ -146,11 +146,11 @@ pub struct GameState {
     pub order_menu: order_menu::OrderMenu,
     /// Maneuvers the game has said are on cooldown.
     pub maneuvers: maneuvers::Maneuvers,
-    /// The rooms a breeze blows in, as the character saw them.
+    /// The spells laid on rooms, as the character saw them.
     pub room_spells: room_spells::RoomSpells,
-    /// When the character last let a prepared Breeze go, in server
-    /// seconds: the start or misfire that follows is its own.
-    breeze_evoked_at: Option<u32>,
+    /// The room spell the character last let go, and the server second it
+    /// did: the start or refusal that follows is its own.
+    let_go: Option<(String, u32)>,
     /// What the game says you can attack: the `dDBTarget` list.
     pub targeting: targeting::Targeting,
     /// Who is grouped with you.
@@ -352,7 +352,7 @@ impl GameState {
             }
             Frame::ProgressBar(bar) => self.apply_progress_bar(bar),
             Frame::Spell { text, link } => {
-                self.note_breeze_let_go(text);
+                self.note_spell_let_go(text);
                 self.prepared = Some(text.trim().to_owned());
                 self.prepared_id = hands::object_id(link.as_ref());
             }

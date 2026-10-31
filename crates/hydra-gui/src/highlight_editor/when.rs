@@ -219,7 +219,7 @@ fn fresh_beyond(kind: &str) -> Option<Condition> {
             name_match: NameMatch::Contains,
         },
         "room spell" => Condition::RoomSpell {
-            spell: hydra_model::state::room_spells::BREEZE.to_owned(),
+            spell: first_room_spell(),
         },
         _ => return None,
     })
@@ -557,9 +557,8 @@ fn fields_beyond(ui: &mut egui::Ui, test: &mut Condition, id: (usize, usize)) {
             contains(ui, name_match);
         }
         Condition::RoomSpell { spell } => {
-            // Breeze is the one room spell read yet.
-            ui.label(spell.as_str());
-            ui.weak("blows here")
+            room_spell_ui(ui, spell, salt("spell"));
+            ui.weak("is laid here")
                 .on_hover_text("As the character saw it: from its start or a beat, to its stop");
         }
         _ => {}
@@ -710,6 +709,25 @@ pub(crate) fn pick_name(ui: &mut egui::Ui, name: &mut String, names: &[String]) 
     })
     .response
     .on_hover_text("The names the character has had");
+}
+
+/// The first spell of the room-spell table, for a new test or timer.
+pub(crate) fn first_room_spell() -> String {
+    hydra_model::state::room_spells::kinds()
+        .first()
+        .map(|kind| kind.name.clone())
+        .unwrap_or_default()
+}
+
+/// A drop-down of the room-spell table's spells into `spell`.
+pub(crate) fn room_spell_ui(ui: &mut egui::Ui, spell: &mut String, id: egui::Id) {
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(spell.as_str())
+        .show_ui(ui, |ui| {
+            for kind in hydra_model::state::room_spells::kinds() {
+                ui.selectable_value(spell, kind.name.clone(), &kind.name);
+            }
+        });
 }
 
 /// A drop-down of `choices` into `value`.

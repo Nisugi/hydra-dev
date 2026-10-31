@@ -381,11 +381,12 @@ fn the_room_holds_an_object_and_a_breeze_blows_in_it() {
     state.room.id = Some("7503201".to_owned());
     assert!(!holds(&state, &breeze));
     state.room_spells.read(
+        hydra_model::state::room_spells::kinds(),
         "A strong breeze suddenly picks up and begins to blow around in different directions through the area!",
         Heard {
             room: "7503201",
             now: 1000,
-            evoked_at_level: Some(100),
+            own: Some(("Breeze", Some(100))),
         },
     );
     assert!(holds(&state, &breeze));

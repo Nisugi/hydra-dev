@@ -259,8 +259,8 @@ pub enum Condition {
         #[serde(default)]
         name_match: NameMatch,
     },
-    /// A spell laid on the room blows here, as the character saw it:
-    /// `Breeze`.
+    /// A spell laid on the room is here, as the character saw it: one of
+    /// the room-spell table's, `Breeze`.
     RoomSpell {
         /// The spell's name.
         spell: String,
@@ -717,10 +717,7 @@ impl Condition {
                 .objects
                 .iter()
                 .any(|object| name_match.matches(&object.text, name)),
-            Self::RoomSpell { spell } => {
-                spell.eq_ignore_ascii_case(hydra_model::state::room_spells::BREEZE)
-                    && state.breeze_here().is_some()
-            }
+            Self::RoomSpell { spell } => state.room_spell_here(spell).is_some(),
             _ => false,
         }
     }

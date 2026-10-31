@@ -1,0 +1,16 @@
+# Spells laid on a room: one row a spell, tab-separated, read by
+# src/state/room_spells.rs. A row is added from lines seen in play.
+#
+# name        the spell's name, as the game prepares it
+# starts      the line that lays it on the room
+# beats       a line it says while it lasts; empty, none
+# stops       the line that ends it
+# refuses     a line the caster's own cast gets while one is laid there; empty, none
+# per_level   seconds of it per level of its caster
+# seconds     seconds of it besides
+# beat        it ends on the last beat of this many seconds inside its time; 0, when its time is up
+#
+# Breeze, MEASURED: a level 100's evoke started at 00:22:20, beat every nine
+# seconds and stopped at 00:27:17: 297 seconds, the last beat inside 300.
+name	starts	beats	stops	refuses	per_level	seconds	beat
+Breeze	A strong breeze suddenly picks up and begins to blow around in different directions through the area!	A strong breeze continues to swirl through the area.	The strong breeze stops as suddenly as it arrived.	The spell misfires!	3	0	9

@@ -122,7 +122,7 @@ fn beyond_said(when: &Condition) -> String {
             compared(*cmp)
         ),
         Condition::RoomHolds { name, .. } => format!("the room holds {}", named(name)),
-        Condition::RoomSpell { spell } => format!("{spell} blows here"),
+        Condition::RoomSpell { spell } => format!("{spell} is laid here"),
         _ => String::new(),
     }
 }

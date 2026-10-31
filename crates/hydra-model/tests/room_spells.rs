@@ -1,4 +1,4 @@
-//! A breeze laid on a room, read off the wire: the character's own evoke
+//! A spell laid on a room, read off the wire: Breeze: the character's own evoke
 //! is known to end on its level's last beat, and its stop line ends it.
 
 use hydra_model::GameState;
@@ -32,18 +32,21 @@ fn fed(state: &mut GameState, parser: &mut Parser, wire: &str) {
 fn the_characters_own_breeze_ends_on_its_last_beat_or_its_stop() {
     let (mut state, mut parser) = (GameState::default(), Parser::new());
     fed(&mut state, &mut parser, EVOKED);
-    let blowing = state.breeze_here().expect("a breeze here");
+    let blowing = state.room_spell_here("Breeze").expect("a breeze here");
     assert_eq!(blowing.ends_at, Some(1297), "300 seconds cut to 297");
     fed(
         &mut state,
         &mut parser,
         "A strong breeze continues to swirl through the area.\n<prompt time=\"1009\">&gt;</prompt>\n",
     );
-    assert_eq!(state.breeze_here().map(|b| b.ends_at), Some(Some(1297)));
+    assert_eq!(
+        state.room_spell_here("Breeze").map(|b| b.ends_at),
+        Some(Some(1297))
+    );
     fed(
         &mut state,
         &mut parser,
         "The strong breeze stops as suddenly as it arrived.\n<prompt time=\"1297\">&gt;</prompt>\n",
     );
-    assert_eq!(state.breeze_here(), None);
+    assert_eq!(state.room_spell_here("Breeze"), None);
 }

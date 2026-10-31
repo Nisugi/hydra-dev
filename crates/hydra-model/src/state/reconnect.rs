@@ -43,7 +43,7 @@ impl GameState {
             targeting,
             maneuvers,
             room_spells: _,
-            breeze_evoked_at,
+            let_go,
             cast_time_ends,
             stun_ends,
             aiming,
@@ -106,9 +106,9 @@ impl GameState {
         kits.clear();
         targeting.clear();
         maneuvers.clear();
-        // A breeze blows on through a relog, timed in server seconds; one
-        // being evoked is not.
-        *breeze_evoked_at = None;
+        // A spell laid on a room lasts through a relog, timed in server
+        // seconds; one being let go does not.
+        *let_go = None;
         *stun_ends = None;
         (*prepared, *prepared_id) = (None, None);
         // Effects keep what they had LEFT, dated again by the next prompt.

@@ -610,8 +610,8 @@ pub(crate) fn countdown_ui(ui: &mut egui::Ui, countdowns: &mut Countdowns, names
 }
 
 /// One timer: nothing, roundtime, casttime, an effect's time, its name
-/// picked from those the character has had, or the time left of a breeze
-/// the character evoked in the room.
+/// picked from those the character has had, or the time left of a spell
+/// the character laid on the room.
 fn timer_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[String]) {
     ui.horizontal(|ui| {
         let kind = match countdown {
@@ -619,7 +619,7 @@ fn timer_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[Strin
             Some(Countdown::Roundtime) => "roundtime",
             Some(Countdown::Casttime) => "casttime",
             Some(Countdown::Effect { .. }) => "an effect's time",
-            Some(Countdown::RoomSpell { .. }) => "the room's Breeze",
+            Some(Countdown::RoomSpell { .. }) => "a room spell's time",
         };
         let mut chose = kind;
         egui::ComboBox::from_id_salt("hotbar-countdown")
@@ -630,7 +630,7 @@ fn timer_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[Strin
                     "roundtime",
                     "casttime",
                     "an effect's time",
-                    "the room's Breeze",
+                    "a room spell's time",
                 ] {
                     ui.selectable_value(&mut chose, one, one);
                 }
@@ -644,11 +644,18 @@ fn timer_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[Strin
                     name: String::new(),
                     name_match: NameMatch::Contains,
                 }),
-                "the room's Breeze" => Some(Countdown::RoomSpell {
-                    spell: hydra_model::state::room_spells::BREEZE.to_owned(),
+                "a room spell's time" => Some(Countdown::RoomSpell {
+                    spell: crate::highlight_editor::when::first_room_spell(),
                 }),
                 _ => None,
             };
+        }
+        if let Some(Countdown::RoomSpell { spell }) = countdown {
+            crate::highlight_editor::when::room_spell_ui(
+                ui,
+                spell,
+                egui::Id::new("hotbar-countdown-room-spell"),
+            );
         }
         if let Some(Countdown::Effect { category, name, .. }) = countdown {
             egui::ComboBox::from_id_salt("hotbar-countdown-list")
