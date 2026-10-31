@@ -250,6 +250,21 @@ pub enum Condition {
         #[serde(default)]
         hostile: bool,
     },
+    /// The room lists an object by this name: a spell's growth, a disk, a
+    /// portal.
+    RoomHolds {
+        /// The object's name.
+        name: String,
+        /// How the name is matched.
+        #[serde(default)]
+        name_match: NameMatch,
+    },
+    /// A spell laid on the room blows here, as the character saw it:
+    /// `Breeze`.
+    RoomSpell {
+        /// The spell's name.
+        spell: String,
+    },
 }
 
 /// A counted resource.
@@ -650,7 +665,9 @@ impl Condition {
             | Self::TargetFlag { .. }
             | Self::TargetKind { .. }
             | Self::TargetHealth { .. }
-            | Self::Creatures { .. } => self.holds_beyond(state),
+            | Self::Creatures { .. }
+            | Self::RoomHolds { .. }
+            | Self::RoomSpell { .. } => self.holds_beyond(state),
         }
     }
 
@@ -694,6 +711,15 @@ impl Condition {
                     creatures.in_room().count()
                 };
                 cmp.holds(i64::try_from(now).unwrap_or(i64::MAX), i64::from(*count))
+            }
+            Self::RoomHolds { name, name_match } => state
+                .room
+                .objects
+                .iter()
+                .any(|object| name_match.matches(&object.text, name)),
+            Self::RoomSpell { spell } => {
+                spell.eq_ignore_ascii_case(hydra_model::state::room_spells::BREEZE)
+                    && state.breeze_here().is_some()
             }
             _ => false,
         }

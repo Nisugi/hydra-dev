@@ -121,6 +121,8 @@ fn beyond_said(when: &Condition) -> String {
             },
             compared(*cmp)
         ),
+        Condition::RoomHolds { name, .. } => format!("the room holds {}", named(name)),
+        Condition::RoomSpell { spell } => format!("{spell} blows here"),
         _ => String::new(),
     }
 }
@@ -215,6 +217,7 @@ pub(crate) fn countdown(countdown: &Countdown) -> String {
         Countdown::Roundtime => "roundtime".to_owned(),
         Countdown::Casttime => "casttime".to_owned(),
         Countdown::Effect { name, .. } => format!("{}'s time", named(name)),
+        Countdown::RoomSpell { spell } => format!("the room's {spell}"),
     }
 }
 

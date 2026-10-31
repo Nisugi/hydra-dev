@@ -319,6 +319,8 @@ impl super::GameState {
         if let Some(name) = super::maneuvers::cooldown_refusal(text) {
             self.maneuvers.note_cooling(name, at);
         }
+        // A breeze laid on the room, blowing, or stopped.
+        self.read_breeze(text, at);
         // A creature the feed showed leaving, read off the link and the `<d>`.
         self.creatures.read_departure(line);
         // A spell that locks its recipients out, stamped with this prompt.

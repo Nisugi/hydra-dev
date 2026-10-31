@@ -609,8 +609,9 @@ pub(crate) fn countdown_ui(ui: &mut egui::Ui, countdowns: &mut Countdowns, names
     });
 }
 
-/// One timer: nothing, roundtime, casttime, or an effect's time, its name
-/// picked from those the character has had.
+/// One timer: nothing, roundtime, casttime, an effect's time, its name
+/// picked from those the character has had, or the time left of a breeze
+/// the character evoked in the room.
 fn timer_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[String]) {
     ui.horizontal(|ui| {
         let kind = match countdown {
@@ -618,12 +619,19 @@ fn timer_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[Strin
             Some(Countdown::Roundtime) => "roundtime",
             Some(Countdown::Casttime) => "casttime",
             Some(Countdown::Effect { .. }) => "an effect's time",
+            Some(Countdown::RoomSpell { .. }) => "the room's Breeze",
         };
         let mut chose = kind;
         egui::ComboBox::from_id_salt("hotbar-countdown")
             .selected_text(kind)
             .show_ui(ui, |ui| {
-                for one in ["nothing", "roundtime", "casttime", "an effect's time"] {
+                for one in [
+                    "nothing",
+                    "roundtime",
+                    "casttime",
+                    "an effect's time",
+                    "the room's Breeze",
+                ] {
                     ui.selectable_value(&mut chose, one, one);
                 }
             });
@@ -635,6 +643,9 @@ fn timer_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[Strin
                     category: EffectCategory::ActiveSpells,
                     name: String::new(),
                     name_match: NameMatch::Contains,
+                }),
+                "the room's Breeze" => Some(Countdown::RoomSpell {
+                    spell: hydra_model::state::room_spells::BREEZE.to_owned(),
                 }),
                 _ => None,
             };

@@ -174,6 +174,12 @@ pub enum Countdown {
         #[serde(default)]
         name_match: NameMatch,
     },
+    /// A spell laid on the room: the time left of a breeze the character
+    /// evoked here.
+    RoomSpell {
+        /// The spell's name: `Breeze`.
+        spell: String,
+    },
 }
 
 /// One timer counted down, and the colour its seconds are drawn in.
@@ -538,6 +544,13 @@ impl Countdown {
                     .filter(|(_, effect)| name_match.matches(&effect.text, name))
                     .filter_map(|(id, _)| state.effects.remaining(id, now))
                     .max()?
+            }
+            Self::RoomSpell { spell } => {
+                if !spell.eq_ignore_ascii_case(hydra_model::state::room_spells::BREEZE) {
+                    return None;
+                }
+                let ends = state.breeze_here()?.ends_at?;
+                ends.saturating_sub(state.game_time_now()?)
             }
         };
         (left > 0).then_some(left)

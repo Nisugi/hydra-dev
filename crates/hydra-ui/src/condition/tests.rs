@@ -343,3 +343,62 @@ fn encumbrance_and_resources_are_compared() {
         &flags
     ));
 }
+
+/// The room holds an object by its name, or part of it; Breeze blows in
+/// the room the character saw it start in, and its time left is counted
+/// down when the character evoked it.
+#[test]
+fn the_room_holds_an_object_and_a_breeze_blows_in_it() {
+    use hydra_model::state::room::RoomItem;
+    use hydra_model::state::room_spells::Heard;
+    let mut state = state();
+    let weed = Condition::RoomHolds {
+        name: "tangleweed".to_owned(),
+        name_match: NameMatch::Contains,
+    };
+    let breeze = Condition::RoomSpell {
+        spell: "Breeze".to_owned(),
+    };
+    let flags = crate::condition::Flags::default();
+    let holds = |state: &GameState, condition: &Condition| {
+        condition.holds(&World {
+            state,
+            flags: &flags,
+            statuses: &flags,
+            unix: 0,
+        })
+    };
+    assert!(!holds(&state, &weed));
+    state.room.objects.push(RoomItem {
+        id: "1".to_owned(),
+        noun: "tangleweed".to_owned(),
+        text: "writhing mass of tangleweed".to_owned(),
+        before: None,
+        after: None,
+        status: None,
+    });
+    assert!(holds(&state, &weed));
+    state.room.id = Some("7503201".to_owned());
+    assert!(!holds(&state, &breeze));
+    state.room_spells.read(
+        "A strong breeze suddenly picks up and begins to blow around in different directions through the area!",
+        Heard {
+            room: "7503201",
+            now: 1000,
+            evoked_at_level: Some(100),
+        },
+    );
+    assert!(holds(&state, &breeze));
+    let left = crate::hotbar::Countdown::RoomSpell {
+        spell: "Breeze".to_owned(),
+    }
+    .left(&World {
+        state: &state,
+        flags: &flags,
+        statuses: &flags,
+        unix: 0,
+    });
+    assert_eq!(left, Some(297));
+    state.room.id = Some("7503114".to_owned());
+    assert!(!holds(&state, &breeze), "another room");
+}

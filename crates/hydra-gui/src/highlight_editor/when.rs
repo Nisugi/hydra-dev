@@ -45,7 +45,7 @@ impl Live<'_, '_> {
 }
 
 /// The tests the form offers, by name.
-const KINDS: [&str; 22] = [
+const KINDS: [&str; 24] = [
     "effect up",
     "effect not up",
     "effect time left",
@@ -68,6 +68,8 @@ const KINDS: [&str; 22] = [
     "target kind",
     "target health",
     "creatures",
+    "room holds",
+    "room spell",
 ];
 
 /// What the target is, on a hover.
@@ -212,6 +214,13 @@ fn fresh_beyond(kind: &str) -> Option<Condition> {
             count: 1,
             hostile: true,
         },
+        "room holds" => Condition::RoomHolds {
+            name: String::new(),
+            name_match: NameMatch::Contains,
+        },
+        "room spell" => Condition::RoomSpell {
+            spell: hydra_model::state::room_spells::BREEZE.to_owned(),
+        },
         _ => return None,
     })
 }
@@ -242,6 +251,8 @@ fn kind_of(test: &Condition) -> &'static str {
         Condition::TargetKind { .. } => "target kind",
         Condition::TargetHealth { .. } => "target health",
         Condition::Creatures { .. } => "creatures",
+        Condition::RoomHolds { .. } => "room holds",
+        Condition::RoomSpell { .. } => "room spell",
         Condition::All { .. } | Condition::Any { .. } | Condition::Not { .. } => "group",
     }
 }
@@ -535,6 +546,21 @@ fn fields_beyond(ui: &mut egui::Ui, test: &mut Condition, id: (usize, usize)) {
             ui.checkbox(hostile, "that can be attacked").on_hover_text(
                 "Off: every creature in the room, the friendly and the dead among them",
             );
+        }
+        Condition::RoomHolds { name, name_match } => {
+            ui.add(
+                egui::TextEdit::singleline(name)
+                    .hint_text("an object's name")
+                    .desired_width(140.0),
+            )
+            .on_hover_text("What the room lists among its objects: tangleweed, a disk");
+            contains(ui, name_match);
+        }
+        Condition::RoomSpell { spell } => {
+            // Breeze is the one room spell read yet.
+            ui.label(spell.as_str());
+            ui.weak("blows here")
+                .on_hover_text("As the character saw it: from its start or a beat, to its stop");
         }
         _ => {}
     }

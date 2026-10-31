@@ -25,6 +25,8 @@ const KINDS = [
   ["spell_prepared", "A spell is prepared", () => ({ name: null, name_match: "exact" })],
   ["flag", "A flag is up", () => ({ name: "", active: true })],
   ["room", "The room", () => ({ name: "", name_match: "contains" })],
+  ["room_holds", "The room holds an object", () => ({ name: "", name_match: "contains" })],
+  ["room_spell", "Breeze blows in the room", () => ({ spell: "Breeze" })],
   ["stance", "The stance", () => ({ stance: "offensive" })],
   ["crtr_status", "A creature's status", () => ({ id: "stunned", active: true })],
 ];
@@ -312,6 +314,10 @@ export class WhenEditor {
       case "room":
         select("name_match", MATCHES, "How the title matches");
         text("name", "Room's title");
+        break;
+      case "room_holds":
+        select("name_match", MATCHES, "How the name matches");
+        text("name", "Object's name: tangleweed, a disk");
         break;
       case "stance":
         select("stance", STANCES, "Stance");
