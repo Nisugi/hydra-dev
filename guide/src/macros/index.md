@@ -11,7 +11,8 @@ word all point at it.
 Macros are made on the **Macros** page of the Editors window, in an editor with
 every field explained on hover. This chapter goes through [the chain
 language](#the-chain-language), [macros](macros.md) and what they keep,
-and [keybinds and hotbars](hotbars.md), the faces.
+[keybinds and hotbars](hotbars.md), the faces, and
+[countdowns](countdowns.md), what a button counts on its face.
 
 ## Aliases
 

@@ -24,11 +24,18 @@ condition](../images/macros_page.png)
 | Commands | What it does, a piece per line or with commas between, in [the chain language](index.md#the-chain-language). The syntax is under the box; rest the pointer on it for the whole of it. Under that the commands are read back as a sentence, or refused with why, as you type. |
 | Runs only when | The condition. With none, the macro always runs. |
 | On a hotbar | How its button looks on every bar it is on: its **Label** (its name unless given), its **Face** (the label, an icon, or both), the **Icon**, and folded under it, its look while no state holds: what it reads, its colours, dimmed. |
-| Advanced | Folded: a tooltip for its button, what its button counts down, how often it may run, and the states. |
+| Advanced | Folded: a tooltip for its button, what its button [counts down](countdowns.md), how often it may run, and the states. |
 
 **Save macro** keeps it where *Kept for* says. **Try** runs the commands
 on the character now, as the form has them, before you save. **Remove
 macro** takes it out of its file.
+
+To take several away at once, pick them in the list: Ctrl and a click adds
+a macro to the picked, Shift and a click picks every one from the last
+clicked to it. **Remove** at the top of the list takes the picked ones
+away, asked first, and the Delete key does the same while no field is
+being typed in. Every editor's list works this way: aliases, hotbars,
+highlights and stream rules too.
 
 ## The condition
 
