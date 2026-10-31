@@ -76,16 +76,18 @@ fn way(
     }
 }
 
+/// The first line of the game's answer to `ship info` with no ship named.
+const SHIP_INFO_STARTS: &str = "Please enter a valid ship";
+
 /// What the way by sea is found with, as the character is now: the ocean,
 /// whether its own ship may be taken, and its state -- SHIP INFO asked
-/// first, when `ask`, if the ship may be taken and nothing has said where
-/// it lies, since that decides the port sailed from. `.route2` never asks:
-/// it says what is known, and writes nothing to the game.
+/// first, if the ship may be taken and nothing has said where
+/// it lies, since that decides the port sailed from. The answer is kept out
+/// of the story from its first line; what the game says before it is shown.
 async fn at_sea(
     handle: &SessionHandle,
     dir: &Path,
     roster_name: &str,
-    ask: bool,
 ) -> (Option<&'static Ocean>, bool, Option<GameState>) {
     let ocean = hydra_map::ocean().as_ref().ok();
     let own_ship = crate::pages::travel_settings(dir, roster_name).on(OWN_SHIP);
@@ -95,14 +97,15 @@ async fn at_sea(
         .and_then(|(instance, name)| file::load(dir, instance, name).ok())
         .map(|notes| notes.ships)
         .unwrap_or_default();
-    if ask
-        && own_ship
+    if own_ship
         && saved.is_empty()
         && handle
             .snapshot()
             .await
             .is_some_and(|snapshot| snapshot.state.ship.owned.is_empty())
-        && handle.write_quietly("ship info", Origin::Travel).await
+        && handle
+            .write_quietly_from("ship info", Origin::Travel, SHIP_INFO_STARTS)
+            .await
     {
         let _ = until(
             handle,
@@ -154,7 +157,7 @@ pub(super) async fn asker(
     dir: &Path,
     roster_name: &str,
 ) -> impl Fn(&Here, &str, String) -> Result<super::Way, super::Said> + Send + 'static {
-    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name, true).await;
+    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name).await;
     move |here: &Here, what: &str, none: String| {
         let (what, sure) = match what.strip_suffix(" --no-confirm") {
             Some(what) => (what, true),
@@ -186,7 +189,7 @@ pub(super) async fn teller(
     dir: &Path,
     roster_name: &str,
 ) -> impl Fn(&Here, &str) -> Option<BySea> + Send + 'static {
-    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name, false).await;
+    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name).await;
     move |here: &Here, what: &str| {
         let (ocean, state) = ocean.zip(state.as_ref())?;
         let passage = passage(here, ocean, state, what)?;
