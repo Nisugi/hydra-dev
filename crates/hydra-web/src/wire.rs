@@ -1008,6 +1008,9 @@ pub struct ButtonOut {
     pub dim: bool,
     /// Seconds it counts down.
     pub countdown: Option<u32>,
+    /// The colour those seconds are drawn in, `#rrggbb`, when the timer
+    /// gives one.
+    pub countdown_colour: Option<String>,
 }
 
 /// `file`'s bars as they look in `world`, a button's macro read from
@@ -1039,6 +1042,7 @@ pub fn hotbars(
                             bg: look.bg,
                             dim: look.dim,
                             countdown: look.countdown,
+                            countdown_colour: look.countdown_colour,
                         })
                     })
                     .collect(),

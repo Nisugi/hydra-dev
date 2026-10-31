@@ -7,7 +7,7 @@ use hydra_ui::condition::{
     Cmp, Condition, DayPhase, EffectCategory, HandSlot, NameMatch, ResourceKind, TargetKindName,
     VitalKind, VitalUnit,
 };
-use hydra_ui::hotbar::{ButtonState, Countdown, Style};
+use hydra_ui::hotbar::{ButtonState, Countdown, Countdowns, Style};
 
 /// A condition, said: `in roundtime`, `health below 50%`, `not hidden`.
 pub(crate) fn condition(when: &Condition) -> String {
@@ -218,8 +218,18 @@ pub(crate) fn countdown(countdown: &Countdown) -> String {
     }
 }
 
+/// What countdowns count, said: `Barkskin's time, then Barkskin's time`.
+pub(crate) fn countdowns(counts: &Countdowns) -> String {
+    counts
+        .0
+        .iter()
+        .map(|timer| countdown(&timer.countdown))
+        .collect::<Vec<_>>()
+        .join(", then ")
+}
+
 /// A state's look and what it does, said: `dimmed, counts down roundtime`.
-pub(crate) fn look(style: &Style, counts: Option<&Countdown>, command: Option<&str>) -> String {
+pub(crate) fn look(style: &Style, counts: &Countdowns, command: Option<&str>) -> String {
     let mut said = Vec::new();
     if style.dim {
         said.push("dimmed".to_owned());
@@ -233,8 +243,8 @@ pub(crate) fn look(style: &Style, counts: Option<&Countdown>, command: Option<&s
     if let Some(bg) = &style.bg {
         said.push(format!("ground {bg}"));
     }
-    if let Some(counts) = counts {
-        said.push(format!("counts down {}", countdown(counts)));
+    if !counts.is_empty() {
+        said.push(format!("counts down {}", countdowns(counts)));
     }
     if let Some(command) = command {
         said.push(format!("sends \u{201c}{command}\u{201d}"));
@@ -251,11 +261,7 @@ pub(crate) fn state(state: &ButtonState) -> String {
     format!(
         "While {}: {}.",
         condition(&state.when),
-        look(
-            &state.style,
-            state.countdown.as_ref(),
-            state.command.as_deref()
-        )
+        look(&state.style, &state.countdown, state.command.as_deref())
     )
 }
 
@@ -295,7 +301,7 @@ pub(crate) fn offered(command: &str) -> Vec<Offered> {
         state: ButtonState {
             when,
             style,
-            countdown,
+            countdown: countdown.into(),
             command: None,
         },
     };
@@ -410,7 +416,7 @@ pub(crate) fn suggested(command: &str, has: &[ButtonState]) -> Vec<Offered> {
             state: ButtonState {
                 when,
                 style,
-                countdown,
+                countdown: countdown.into(),
                 command: None,
             },
         };

@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 
 use hydra_ui::condition::{Condition, World};
+use hydra_ui::hotbar::Countdowns;
 use hydra_ui::macros::{MacroDef, MacroState};
 
 use crate::highlight_editor::when::{Live, when_live};
@@ -443,7 +444,7 @@ impl Editor {
                         optional(ui, &mut self.draft.tooltip, "none");
                         ui.end_row();
                         ui.label("Counts down")
-                            .on_hover_text("What a button that runs it counts down on its face: nothing, the roundtime, the cast roundtime, or an effect's time left");
+                            .on_hover_text("What a button that runs it counts down on its face: the roundtime, the cast roundtime, or an effect's time left, each in its colour; with + then, the first running is shown");
                         countdown_ui(ui, &mut self.draft.countdown, &names);
                         ui.end_row();
                         ui.label("Again after")
@@ -502,6 +503,10 @@ impl Editor {
                                 ui.add(egui::TextEdit::singleline(&mut instead).hint_text("none; or stance def"));
                             });
                             state.chain = (!instead.trim().is_empty()).then_some(instead);
+                            ui.horizontal(|ui| {
+                                ui.label("Counts down instead").on_hover_text("What a button that runs it counts down while this state holds; nothing, the macro's own");
+                                countdown_ui(ui, &mut state.countdown, &names);
+                            });
                         });
                     });
                 }
@@ -513,7 +518,7 @@ impl Editor {
                         when: Condition::RtActive,
                         unavailable: true,
                         chain: None,
-                        countdown: None,
+                        countdown: Countdowns::default(),
                     });
                 }
             });

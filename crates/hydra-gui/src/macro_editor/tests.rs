@@ -204,3 +204,24 @@ fn a_new_macro_keeps_its_form_with_its_name_cleared() {
     };
     assert_eq!((made.name.as_str(), made.chain.as_str()), ("", "attack"));
 }
+
+/// "+ then" adds a timer after the macro's countdown, counted down when
+/// the one before it is not running.
+#[test]
+fn a_countdown_takes_a_timer_after_it() {
+    use hydra_ui::condition::{EffectCategory, NameMatch};
+    use hydra_ui::hotbar::{Countdown, Countdowns};
+    let mut editor = Editor::default();
+    shown(&mut editor, &["+ New macro"]);
+    editor.draft.chain = "incant 605".to_owned();
+    editor.draft.countdown = Countdowns::from(Some(Countdown::Effect {
+        category: EffectCategory::Buffs,
+        name: "Barkskin".to_owned(),
+        name_match: NameMatch::Contains,
+    }));
+    let asked = shown(&mut editor, &["Advanced", "+ then", "Save macro"]);
+    let [Asked::Save { made, .. }] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(made.countdown.0.len(), 2, "{:?}", made.countdown);
+}

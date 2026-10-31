@@ -207,11 +207,12 @@ pub(super) fn hotbar(seen: &Seen<'_>, state: &State, width: u16) -> Vec<Row> {
             };
             let button_of = &bar.buttons[*place];
             let look = button_of.look(&world);
-            let mut label = look.label.clone();
-            if let Some(seconds) = look.countdown {
-                label = format!("{label} {seconds}");
-            }
-            let face = fitted(&label, cell.saturating_sub(1));
+            // The seconds after the label, in the timer's colour.
+            let counted = look.countdown.map(|seconds| format!(" {seconds}"));
+            let room = cell
+                .saturating_sub(1)
+                .saturating_sub(counted.as_ref().map_or(0, String::len));
+            let face = fitted(&look.label, room);
             let style = face_style(&look, colors);
             row.push(if seen.own {
                 button(
@@ -222,6 +223,14 @@ pub(super) fn hotbar(seen: &Seen<'_>, state: &State, width: u16) -> Vec<Row> {
             } else {
                 word(face, style)
             });
+            if let Some(counted) = counted {
+                let fg = look
+                    .countdown_colour
+                    .as_deref()
+                    .and_then(parse_hex)
+                    .map_or_else(|| colors.color(Token::Warning), rgb);
+                row.push(word(counted, style.fg(fg)));
+            }
             row.push(word(" ", colors.canvas()));
         }
         rows.push(row);

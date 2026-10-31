@@ -188,7 +188,7 @@ fn a_bar_of_icons_as_drawn() {
             dim: true,
             ..hydra_ui::hotbar::Style::default()
         },
-        countdown: None,
+        countdown: hydra_ui::hotbar::Countdowns::default(),
         command: None,
     });
     let bar = Bar {

@@ -13,7 +13,7 @@ fn holding(when: Condition) -> ButtonState {
     ButtonState {
         when,
         style: Style::default(),
-        countdown: None,
+        countdown: hydra_ui::hotbar::Countdowns::default(),
         command: None,
     }
 }
@@ -60,7 +60,7 @@ fn a_state_is_said_with_its_look() {
             label: Some("Wait".to_owned()),
             ..Style::default()
         },
-        countdown: Some(Countdown::Roundtime),
+        countdown: Some(Countdown::Roundtime).into(),
         command: Some("stance defensive".to_owned()),
     };
     assert_eq!(
@@ -68,7 +68,14 @@ fn a_state_is_said_with_its_look() {
         "While in roundtime: dimmed, reads \u{201c}Wait\u{201d}, counts down roundtime, sends \
          \u{201c}stance defensive\u{201d}."
     );
-    assert_eq!(look(&Style::default(), None, None), "plain");
+    assert_eq!(
+        look(
+            &Style::default(),
+            &hydra_ui::hotbar::Countdowns::default(),
+            None
+        ),
+        "plain"
+    );
 }
 
 #[test]

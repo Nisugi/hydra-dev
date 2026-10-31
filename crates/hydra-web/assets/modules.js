@@ -758,6 +758,7 @@ export function renderHotbars(el, hotbars, press) {
         const left = document.createElement("span");
         left.className = "hotbar-countdown";
         left.textContent = String(slot.countdown);
+        if (slot.countdown_colour) left.style.color = slot.countdown_colour;
         el2.append(left);
       }
       el2.addEventListener("click", () => press(bar.name, slot.id));

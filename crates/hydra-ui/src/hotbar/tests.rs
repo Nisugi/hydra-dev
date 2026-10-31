@@ -89,11 +89,11 @@ fn a_bar_written_for_vellum_reads_and_is_written_back_whole() {
     assert_eq!(hide.states.len(), 2);
     assert_eq!(
         hide.countdown,
-        Some(Countdown::Effect {
+        Countdowns::from(Some(Countdown::Effect {
             category: EffectCategory::Cooldowns,
             name: "Shadow Mastery".to_owned(),
             name_match: NameMatch::Contains,
-        })
+        }))
     );
     // Its icon, a sheet's cell, and its face.
     assert_eq!(bar.icon_size, Some(32));
@@ -218,7 +218,7 @@ fn a_states_icon_shows_instead_of_the_buttons() {
             icon: Some(Icon::of(Art::Image("hidden.png".to_owned()))),
             ..Style::default()
         },
-        countdown: None,
+        countdown: Countdowns::default(),
         command: None,
     });
     let mut state = state();
@@ -277,11 +277,11 @@ fn the_first_state_that_holds_styles_the_button() {
 #[test]
 fn a_state_counts_down_and_sends_instead_of_the_button() {
     let mut attack = button("attack");
-    attack.countdown = Some(Countdown::Roundtime);
+    attack.countdown = Countdowns::from(Some(Countdown::Roundtime));
     attack.states.push(ButtonState {
         when: Condition::CtActive,
         style: Style::default(),
-        countdown: Some(Countdown::Casttime),
+        countdown: Countdowns::from(Some(Countdown::Casttime)),
         command: Some("stance defensive".to_owned()),
     });
     let mut state = state();
@@ -458,4 +458,60 @@ fn a_button_moved_trades_places_and_the_rest_stay() {
     assert_eq!(bar.grid().slots, [None, Some(0), Some(2), Some(1)]);
     let slots: Vec<_> = bar.buttons.iter().map(|button| button.slot).collect();
     assert_eq!(slots, [Some(1), Some(3), Some(2)]);
+}
+
+/// Timers in order, the first running counted down in its colour: a buff's
+/// time while it is up, its cooldown's once it is down, nothing when
+/// neither runs. One timer is written as a table, as a file before lists
+/// wrote it; more as a list.
+#[test]
+fn the_first_timer_running_is_counted_down_in_its_colour() {
+    let written = r##"
+[[bars]]
+name = "spells"
+
+[[bars.buttons]]
+id = "barkskin"
+label = "Bark"
+command = "incant 605"
+countdown = [
+    { source = "effect", category = "Buffs", name = "Barkskin", colour = "#40c040" },
+    { source = "effect", category = "Cooldowns", name = "Barkskin", colour = "#e04040" },
+]
+
+[[bars.buttons]]
+id = "hide"
+label = "Hide"
+command = "hide"
+countdown = { source = "roundtime" }
+"##;
+    let file = HotbarFile::parse(written).unwrap();
+    let bark = &file.bars[0].buttons[0];
+    assert_eq!(bark.countdown.0.len(), 2);
+    assert_eq!(file.bars[0].buttons[1].countdown.0.len(), 1);
+    assert_eq!(
+        HotbarFile::parse(&file.to_toml()).unwrap(),
+        file,
+        "written back as read"
+    );
+    let effect = |category: &str, ends_at: u32| Effect {
+        category: category.to_owned(),
+        text: "Barkskin".to_owned(),
+        ends_at: Some(ends_at),
+        percent: 50,
+    };
+    let mut state = state();
+    let counted = |state: &GameState| {
+        let look = look(bark, state);
+        (look.countdown, look.countdown_colour)
+    };
+    assert_eq!(counted(&state), (None, None), "neither runs");
+    state
+        .effects
+        .insert("605c".to_owned(), effect("Cooldowns", 1120));
+    assert_eq!(counted(&state), (Some(120), Some("#e04040".to_owned())));
+    state
+        .effects
+        .insert("605".to_owned(), effect("Buffs", 1300));
+    assert_eq!(counted(&state), (Some(300), Some("#40c040".to_owned())));
 }

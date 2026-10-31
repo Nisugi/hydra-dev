@@ -137,8 +137,8 @@ pub struct Button {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
     /// What it counts down.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub countdown: Option<Countdown>,
+    #[serde(default, skip_serializing_if = "Countdowns::is_empty")]
+    pub countdown: Countdowns,
     /// In order: the first that holds styles it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub states: Vec<ButtonState>,
@@ -176,6 +176,82 @@ pub enum Countdown {
     },
 }
 
+/// One timer counted down, and the colour its seconds are drawn in.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Timer {
+    /// What it counts.
+    #[serde(flatten)]
+    pub countdown: Countdown,
+    /// The seconds' colour, `#rrggbb`; none, the theme's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+}
+
+impl From<Countdown> for Timer {
+    fn from(countdown: Countdown) -> Self {
+        Self {
+            countdown,
+            colour: None,
+        }
+    }
+}
+
+/// What a button counts down: timers in order, the first running shown --
+/// a buff's time while it is up, then its cooldown's. The file writes one
+/// as a table and more as a list of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Countdowns(pub Vec<Timer>);
+
+impl Countdowns {
+    /// Whether it counts nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The seconds left of the first timer running in `world`, with its
+    /// colour.
+    #[must_use]
+    pub fn left(&self, world: &World<'_>) -> Option<(u32, Option<String>)> {
+        self.0.iter().find_map(|timer| {
+            timer
+                .countdown
+                .left(world)
+                .map(|seconds| (seconds, timer.colour.clone()))
+        })
+    }
+}
+
+impl From<Option<Countdown>> for Countdowns {
+    fn from(countdown: Option<Countdown>) -> Self {
+        Self(countdown.into_iter().map(Timer::from).collect())
+    }
+}
+
+impl Serialize for Countdowns {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0.as_slice() {
+            [one] => one.serialize(serializer),
+            many => many.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Countdowns {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Written {
+            Many(Vec<Timer>),
+            One(Timer),
+        }
+        Ok(match Written::deserialize(deserializer)? {
+            Written::Many(many) => Self(many),
+            Written::One(one) => Self(vec![one]),
+        })
+    }
+}
+
 /// A look a button takes while a condition holds.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct ButtonState {
@@ -185,8 +261,8 @@ pub struct ButtonState {
     #[serde(default)]
     pub style: Style,
     /// Counted down instead of the button's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub countdown: Option<Countdown>,
+    #[serde(default, skip_serializing_if = "Countdowns::is_empty")]
+    pub countdown: Countdowns,
     /// Sent instead of the button's command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
@@ -237,6 +313,9 @@ pub struct Look {
     /// The seconds left of what it counts down; none when nothing is
     /// running.
     pub countdown: Option<u32>,
+    /// The colour those seconds are drawn in, `#rrggbb`; none, the
+    /// theme's.
+    pub countdown_colour: Option<String>,
     /// What a press sends.
     pub command: String,
     /// The state that styles it, by its place; none for none.
@@ -408,6 +487,11 @@ impl Button {
         let matched = state.map(|place| &self.states[place]);
         let style = matched.map(|state| &state.style);
         let base = self.default_style.as_ref();
+        let counted = matched
+            .map(|state| &state.countdown)
+            .filter(|countdown| !countdown.is_empty())
+            .unwrap_or(&self.countdown)
+            .left(world);
         let pick = |part: fn(&Style) -> Option<&String>| {
             style
                 .and_then(part)
@@ -419,10 +503,8 @@ impl Button {
             fg: pick(|style| style.fg.as_ref()),
             bg: pick(|style| style.bg.as_ref()),
             dim: style.map_or_else(|| base.is_some_and(|base| base.dim), |style| style.dim),
-            countdown: matched
-                .and_then(|state| state.countdown.as_ref())
-                .or(self.countdown.as_ref())
-                .and_then(|countdown| countdown.left(world)),
+            countdown: counted.as_ref().map(|(seconds, _)| *seconds),
+            countdown_colour: counted.and_then(|(_, colour)| colour),
             command: matched
                 .and_then(|state| state.command.clone())
                 .unwrap_or_else(|| self.command.clone()),

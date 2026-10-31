@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 
 use hydra_ui::condition::{Condition, EffectCategory, NameMatch, World};
-use hydra_ui::hotbar::{Bar, Button, ButtonState, Countdown, IconMode, Style};
+use hydra_ui::hotbar::{Bar, Button, ButtonState, Countdown, Countdowns, IconMode, Style, Timer};
 
 use super::icon::{Folder, icon_ui};
 use super::said;
@@ -416,7 +416,7 @@ impl Form {
                     button.states.push(ButtonState {
                         when: Condition::RtActive,
                         style: Style::default(),
-                        countdown: None,
+                        countdown: Countdowns::default(),
                         command: None,
                     });
                     self.open = Some(button.states.len() - 1);
@@ -450,7 +450,7 @@ impl Form {
                 }
                 ui.label(format!(
                     "Otherwise: {}.",
-                    said::look(&base, button.countdown.as_ref(), None)
+                    said::look(&base, &button.countdown, None)
                 ));
             });
             let opened = self.open == Some(OTHERWISE);
@@ -515,7 +515,7 @@ pub(crate) fn optional(ui: &mut egui::Ui, value: &mut Option<String>, hint: &str
 /// down, and what it sends instead when it may.
 fn look_ui(
     ui: &mut egui::Ui,
-    (style, countdown): (&mut Style, &mut Option<Countdown>),
+    (style, countdown): (&mut Style, &mut Countdowns),
     command: Option<&mut Option<String>>,
     seen: Seen<'_>,
 ) {
@@ -570,9 +570,48 @@ pub(super) fn colour_ui(ui: &mut egui::Ui, colour: &mut Option<String>) {
     });
 }
 
-/// What a look counts down: nothing, roundtime, casttime, or an effect's
-/// time, its name picked from those the character has had.
-pub(crate) fn countdown_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[String]) {
+/// What a look counts down: timers in order, the first running shown, each
+/// with the colour its seconds are drawn in. "nothing" on a timer takes it
+/// away.
+pub(crate) fn countdown_ui(ui: &mut egui::Ui, countdowns: &mut Countdowns, names: &[String]) {
+    ui.vertical(|ui| {
+        let mut gone = None;
+        for (at, timer) in countdowns.0.iter_mut().enumerate() {
+            ui.push_id(at, |ui| {
+                ui.horizontal(|ui| {
+                    if at > 0 {
+                        ui.label("then");
+                    }
+                    let mut one = Some(timer.countdown.clone());
+                    timer_ui(ui, &mut one, names);
+                    match one {
+                        Some(countdown) => timer.countdown = countdown,
+                        None => gone = Some(at),
+                    }
+                    colour_ui(ui, &mut timer.colour);
+                });
+            });
+        }
+        if let Some(at) = gone {
+            countdowns.0.remove(at);
+        }
+        if countdowns.is_empty() {
+            let mut one = None;
+            timer_ui(ui, &mut one, names);
+            countdowns.0.extend(one.map(Timer::from));
+        } else if ui
+            .small_button("+ then")
+            .on_hover_text("Another timer, counted down when those before it are not running")
+            .clicked()
+        {
+            countdowns.0.push(Timer::from(Countdown::Roundtime));
+        }
+    });
+}
+
+/// One timer: nothing, roundtime, casttime, or an effect's time, its name
+/// picked from those the character has had.
+fn timer_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[String]) {
     ui.horizontal(|ui| {
         let kind = match countdown {
             None => "nothing",

@@ -386,12 +386,20 @@ fn paint(
     }
     if let Some(seconds) = look.countdown {
         let size = (rect.height() * 0.45).clamp(SMALLEST, 14.0);
+        // The timer's own colour, else the theme's.
+        let colour = look
+            .countdown_colour
+            .as_deref()
+            .and_then(hydra_ui::theme::parse_hex)
+            .map_or(visuals.warn_fg_color, |[r, g, b]| {
+                egui::Color32::from_rgb(r, g, b)
+            });
         painter.text(
             rect.right_top() + Vec2::new(-3.0, 2.0),
             Align2::RIGHT_TOP,
             seconds.to_string(),
             FontId::monospace(size),
-            visuals.warn_fg_color.gamma_multiply(opacity),
+            colour.gamma_multiply(opacity),
         );
     }
 }

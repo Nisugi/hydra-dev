@@ -119,7 +119,7 @@ fn a_state_added_in_one_click_is_saved_with_the_bar() {
                 dim: true,
                 ..Style::default()
             },
-            countdown: Some(hydra_ui::hotbar::Countdown::Roundtime),
+            countdown: Some(hydra_ui::hotbar::Countdown::Roundtime).into(),
             command: None,
         }]
     );

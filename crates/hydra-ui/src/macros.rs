@@ -37,7 +37,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::condition::{Condition, World};
-use crate::hotbar::{Button, Countdown, Look};
+use crate::hotbar::{Button, Countdowns, Look};
 
 /// The macros file's name.
 pub const FILE: &str = "macros.toml";
@@ -83,8 +83,8 @@ pub struct MacroDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tooltip: Option<String>,
     /// What it counts down, when a button shows it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub countdown: Option<Countdown>,
+    #[serde(default, skip_serializing_if = "Countdowns::is_empty")]
+    pub countdown: Countdowns,
     /// Its states, in order: the first whose condition holds decides.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub states: Vec<MacroState>,
@@ -105,8 +105,8 @@ pub struct MacroState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chain: Option<String>,
     /// What it counts down instead, when a button shows it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub countdown: Option<Countdown>,
+    #[serde(default, skip_serializing_if = "Countdowns::is_empty")]
+    pub countdown: Countdowns,
 }
 
 impl MacroFile {
@@ -235,8 +235,11 @@ pub fn button_look(button: &Button, world: &World<'_>, macros: &MacroFile) -> Lo
     if made.chain_in(world).is_err() {
         look.dim = true;
     }
-    if look.countdown.is_none() {
-        look.countdown = made.countdown_in(world);
+    if look.countdown.is_none()
+        && let Some((seconds, colour)) = made.countdown_in(world)
+    {
+        look.countdown = Some(seconds);
+        look.countdown_colour = colour;
     }
     look
 }
@@ -274,13 +277,15 @@ impl MacroDef {
         self.when.as_ref().is_none_or(|when| when.holds(world))
     }
 
-    /// What it counts down in `world`: its state's, else its own.
+    /// What it counts down in `world`, with the colour: its state's, else
+    /// its own.
     #[must_use]
-    pub fn countdown_in(&self, world: &World<'_>) -> Option<u32> {
+    pub fn countdown_in(&self, world: &World<'_>) -> Option<(u32, Option<String>)> {
         self.state_in(world)
-            .and_then(|state| state.countdown.as_ref())
-            .or(self.countdown.as_ref())
-            .and_then(|countdown| countdown.left(world))
+            .map(|state| &state.countdown)
+            .filter(|countdown| !countdown.is_empty())
+            .unwrap_or(&self.countdown)
+            .left(world)
     }
 }
 
