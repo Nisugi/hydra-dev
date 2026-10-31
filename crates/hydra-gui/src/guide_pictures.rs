@@ -426,6 +426,7 @@ fn streams_page() {
         ..Rule::like(None, LNET, &[], "lnet")
     };
     let rules = Rules {
+        loot_given: true,
         rules: vec![lnet.clone(), Rule::fighting()],
     };
     let mut editor = crate::stream_editor::Editor::default();

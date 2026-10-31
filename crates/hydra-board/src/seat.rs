@@ -303,7 +303,7 @@ impl Seat {
             name: name.to_owned(),
             game: game.to_owned(),
             instance: hydra_net::instance(game).map(str::to_owned),
-            story: Mutex::new(Story::default()),
+            story: Mutex::new(held_story()),
             snapshot: Mutex::new(None),
             lifecycle: Mutex::new(State::Connecting),
             typed,
@@ -800,12 +800,16 @@ async fn feed(
                     // The live prompt loses its `R` when roundtime ends,
                     // which no event says: so a roundtime keeps it asking.
                     let snapshot = Arc::new(snapshot);
-                    hydra_mem::part(hydra_mem::Part::Story, || {
+                    // A chunk held past its time is shown, and one still
+                    // held keeps the tick asking.
+                    let holding = hydra_mem::part(hydra_mem::Part::Story, || {
                         let mut story = seat.story();
+                        story.release_due(Instant::now());
                         story.settle(&snapshot.state);
                         story.see(Arc::clone(&snapshot));
+                        story.holding()
                     });
-                    dirty = snapshot.state.in_roundtime() == Some(true);
+                    dirty = snapshot.state.in_roundtime() == Some(true) || holding;
                     *lock(&seat.lifecycle) = snapshot.lifecycle;
                     *lock(&seat.snapshot) = Some(snapshot);
                     // A trigger on a condition alone fires as the story
@@ -821,6 +825,14 @@ async fn feed(
             else => return,
         }
     }
+}
+
+/// A live seat's story: each chunk held until it is whole, so a window
+/// shows it once, sorted and marked.
+fn held_story() -> Story {
+    let mut story = Story::default();
+    story.hold_chunks(true);
+    story
 }
 
 /// Send each typed line in order, each written as it comes.

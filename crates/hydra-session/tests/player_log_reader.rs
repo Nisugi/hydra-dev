@@ -509,6 +509,7 @@ fn a_past_line_is_read_back_as_the_rules_sort_it_now() {
         ..Rule::like(Some("main"), "", &[], "ambients")
     };
     let (rules, problems) = Compiled::new(&Rules {
+        loot_given: true,
         rules: vec![Rule::fighting(), howls],
     });
     assert!(problems.is_empty(), "{problems:?}");

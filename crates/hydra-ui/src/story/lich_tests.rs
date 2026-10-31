@@ -418,6 +418,57 @@ fn lichs_copy_takes_the_stream_rules_word_that_came_before_it() {
     assert!(shown(&story).contains(&"The room.".to_owned()));
 }
 
+/// In Lich's view a chunk is held until Lich's prompt ends its copy, not
+/// until the game's word is done: moved to combat, its prompt goes too.
+#[test]
+fn lichs_copy_is_held_until_its_prompt_and_moved_whole() {
+    use hydra_session::stream_rules::{COMBAT, SortedLine};
+    let mut story = Story::default();
+    story.hold_chunks(true);
+    story.hear(&Event::LichBegun { login: false });
+    let chunk = format!(
+        "You swing at a kobold.
+
+A kobold dies.
+{PROMPT}"
+    );
+    game(&mut story, &chunk);
+    let moved = |text: &str| SortedLine {
+        stream: "main".to_owned(),
+        text: text.to_owned(),
+        to: COMBAT.to_owned(),
+        copy: false,
+    };
+    story.hear(&Event::Sorted(vec![
+        moved("You swing at a kobold."),
+        moved("A kobold dies."),
+    ]));
+    story.hear(&Event::ChunkDone);
+    assert!(story.lines.is_empty(), "Lich has shown nothing yet");
+    lich(&mut story, &chunk, Mark::Game);
+    assert!(!story.holding(), "Lich's prompt ends the chunk");
+    assert!(
+        story
+            .lines
+            .iter()
+            .all(|(_, shown)| matches!(shown, Shown::From(stream, _) if stream == COMBAT)),
+        "{:?}",
+        story.lines
+    );
+    let combat: Vec<String> = story
+        .streams
+        .get(COMBAT)
+        .expect("combat")
+        .lines
+        .iter()
+        .map(|(_, runs)| runs.iter().map(|run| run.text.as_str()).collect())
+        .collect();
+    assert_eq!(
+        combat,
+        ["You swing at a kobold.", "", "A kobold dies.", ">"]
+    );
+}
+
 const FLARE: &str = "** Your bow flares with acid! **";
 const STUN: &str = "You are stunned for 5 rounds!";
 const FALLS: &str = "The kobold falls to the ground and dies.";
@@ -491,4 +542,216 @@ fn lichs_copy_of_a_quiet_answer_is_left_out() {
         !shown.iter().any(|line| line.contains("sloop")),
         "{shown:?}"
     );
+}
+
+/// The combat stream's lines, as text.
+fn combat_text(story: &Story) -> Vec<String> {
+    story
+        .streams
+        .get(hydra_session::stream_rules::COMBAT)
+        .map(|stream| {
+            stream
+                .lines
+                .iter()
+                .map(|(_, runs)| runs.iter().map(|run| run.text.as_str()).collect())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// In Lich's view a script's attack, echoed by Lich before the game's
+/// answer, goes to combat with its fight, ahead of it; one the stream rules
+/// did not sort stays in the story.
+#[test]
+fn a_scripts_attack_goes_with_its_fight() {
+    use hydra_session::stream_rules::{COMBAT, SortedLine};
+    let mut story = Story::default();
+    story.hold_chunks(true);
+    story.hear(&Event::LichBegun { login: false });
+    let moved = |stream: &str, text: &str| SortedLine {
+        stream: stream.to_owned(),
+        text: text.to_owned(),
+        to: COMBAT.to_owned(),
+        copy: false,
+    };
+    lich(&mut story, "[bigshot]>stance offensive\n", Mark::Lich);
+    lich(&mut story, "[bigshot]>fire #1160177756\n", Mark::Lich);
+    let chunk = format!("You fire a faewood arrow at a triton.\nRoundtime: 4 sec.\n{PROMPT}");
+    game(&mut story, &chunk);
+    story.hear(&Event::Sorted(vec![
+        moved("cmd/lich", "fire #1160177756"),
+        moved("main", "You fire a faewood arrow at a triton."),
+        moved("main", "Roundtime: 4 sec."),
+    ]));
+    story.hear(&Event::ChunkDone);
+    lich(&mut story, &chunk, Mark::Game);
+    assert_eq!(
+        combat_text(&story),
+        [
+            "[bigshot]>fire #1160177756",
+            "You fire a faewood arrow at a triton.",
+            "Roundtime: 4 sec.",
+            ">"
+        ]
+    );
+    let story_lines: Vec<&Shown> = story
+        .lines
+        .iter()
+        .map(|(_, shown)| shown)
+        .filter(|shown| !matches!(shown, Shown::From(stream, _) if stream == COMBAT))
+        .collect();
+    assert_eq!(story_lines.len(), 1, "{story_lines:?}");
+    assert!(
+        matches!(story_lines[0], Shown::Game(runs) if runs[0].text == "[bigshot]>stance offensive"),
+        "{story_lines:?}"
+    );
+}
+
+/// A stance typed with a creature by goes to combat with its answer, the
+/// prompt it was typed on with it; a line typed that no rule sorted stays.
+#[test]
+fn a_stance_typed_in_a_fight_goes_with_its_answer() {
+    use hydra_session::stream_rules::{COMBAT, SortedLine};
+    let mut story = Story::default();
+    story.hold_chunks(true);
+    let sent = |line: &str| Event::Sent {
+        line: line.to_owned(),
+        origin: Origin::Player,
+    };
+    story.hear(&sent("look"));
+    story.hear(&sent("stance offensive"));
+    game(
+        &mut story,
+        &format!("You are now in an offensive stance.\n{PROMPT}"),
+    );
+    story.hear(&Event::Sorted(vec![
+        SortedLine {
+            stream: "cmd/player".to_owned(),
+            text: "stance offensive".to_owned(),
+            to: COMBAT.to_owned(),
+            copy: false,
+        },
+        SortedLine {
+            stream: "main".to_owned(),
+            text: "You are now in an offensive stance.".to_owned(),
+            to: COMBAT.to_owned(),
+            copy: false,
+        },
+    ]));
+    story.hear(&Event::ChunkDone);
+    assert_eq!(
+        combat_text(&story),
+        [
+            ">stance offensive",
+            "You are now in an offensive stance.",
+            ">"
+        ]
+    );
+    assert!(
+        matches!(&story.lines[0].1, Shown::Typed { line, .. } if line == "look"),
+        "{:?}",
+        story.lines
+    );
+}
+
+/// A search, and eloot's command for it, are copied to loot whole, the
+/// creature fading and the prompt with them; the story keeps every line.
+#[test]
+fn a_search_is_copied_to_loot_whole() {
+    use hydra_session::stream_rules::{LOOT, SortedLine};
+    let mut story = Story::default();
+    story.hold_chunks(true);
+    story.hear(&Event::LichBegun { login: false });
+    let copied = |stream: &str, text: &str| SortedLine {
+        stream: stream.to_owned(),
+        text: text.to_owned(),
+        to: LOOT.to_owned(),
+        copy: true,
+    };
+    lich(&mut story, "[eloot]>loot #1160646007\n", Mark::Lich);
+    let chunk = format!(
+        "You search the triton psionicist.\nShe had nothing of interest.\nThe triton psionicist fades into transparency.\n{PROMPT}"
+    );
+    game(&mut story, &chunk);
+    story.hear(&Event::Sorted(vec![
+        copied("cmd/lich", "loot #1160646007"),
+        copied("main", "You search the triton psionicist."),
+        copied("main", "She had nothing of interest."),
+        copied("main", "The triton psionicist fades into transparency."),
+    ]));
+    story.hear(&Event::ChunkDone);
+    lich(&mut story, &chunk, Mark::Game);
+    let loot: Vec<String> = story
+        .streams
+        .get(LOOT)
+        .expect("loot")
+        .lines
+        .iter()
+        .map(|(_, runs)| runs.iter().map(|run| run.text.as_str()).collect())
+        .collect();
+    assert_eq!(
+        loot,
+        [
+            "[eloot]>loot #1160646007",
+            "You search the triton psionicist.",
+            "She had nothing of interest.",
+            "The triton psionicist fades into transparency.",
+            ">"
+        ]
+    );
+    assert!(
+        story
+            .lines
+            .iter()
+            .all(|(_, shown)| matches!(shown, Shown::Game(_) | Shown::Prompt(_))),
+        "{:?}",
+        story.lines
+    );
+}
+
+/// Two shots word for word alike, each sorted before Lich shows it: the
+/// second's sort waits for its own lines, never the first's, and both go
+/// to combat whole.
+#[test]
+fn a_shot_like_the_last_is_moved_too() {
+    use hydra_session::stream_rules::{COMBAT, SortedLine};
+    let mut story = Story::default();
+    story.hold_chunks(true);
+    story.hear(&Event::LichBegun { login: false });
+    let moved = |text: &str| SortedLine {
+        stream: "main".to_owned(),
+        text: text.to_owned(),
+        to: COMBAT.to_owned(),
+        copy: false,
+    };
+    let chunk = format!("You fire a faewood arrow at a triton.\nRoundtime: 4 sec.\n{PROMPT}");
+    for _ in 0..2 {
+        game(&mut story, &chunk);
+        story.hear(&Event::Sorted(vec![
+            moved("You fire a faewood arrow at a triton."),
+            moved("Roundtime: 4 sec."),
+        ]));
+        story.hear(&Event::ChunkDone);
+        lich(&mut story, &chunk, Mark::Game);
+    }
+    assert!(
+        story
+            .lines
+            .iter()
+            .all(|(_, shown)| matches!(shown, Shown::From(stream, _) if stream == COMBAT)),
+        "{:?}",
+        story.lines
+    );
+    assert_eq!(combat_text(&story).len(), 6, "{:?}", combat_text(&story));
+}
+
+/// A script's echo names it, its folder too.
+#[test]
+fn an_echo_names_its_script() {
+    assert_eq!(
+        super::script_echo("[custom/volley]>weapon volley"),
+        Some("weapon volley")
+    );
+    assert_eq!(super::script_echo("[bigshot]>fire #1"), Some("fire #1"));
+    assert_eq!(super::script_echo("[LNet]: hi"), None);
 }

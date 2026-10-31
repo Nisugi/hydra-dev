@@ -806,3 +806,40 @@ fn a_streams_line_right_clicked_is_taken_from_any_stream() {
         (None, "speech")
     );
 }
+
+/// The combat stream's menu says whether fights stay in the story too, and
+/// a click asks for the other.
+#[test]
+fn the_combat_menu_keeps_or_moves_fights() {
+    let mut harness = with_baelor();
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        layout.add_widget(Widget::Stream("combat".to_owned()), None);
+    }
+    harness.run();
+    harness.get_by_label("Combat").click_secondary();
+    harness.run();
+    // Ticked, as the rules keep them: a click asks to move them.
+    harness.get_by_label("Keep fights in the story").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .asked
+            .iter()
+            .any(|asked| matches!(asked, Asked::KeepCombat(false))),
+        "asked to move them"
+    );
+}
+
+/// Another stream's menu has no such check.
+#[test]
+fn only_the_combat_menu_keeps_fights() {
+    let mut harness = with_baelor();
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        layout.add_widget(Widget::Stream("thoughts".to_owned()), None);
+    }
+    harness.run();
+    harness.get_by_label("Thoughts").click_secondary();
+    harness.run();
+    assert!(harness.query_by_label("Keep fights in the story").is_none());
+}

@@ -39,6 +39,7 @@ pub mod relay;
 pub mod reward_claim;
 mod rewards_command;
 pub mod roster;
+mod rtprobe_command;
 pub mod session;
 mod silver_command;
 mod sorter_command;

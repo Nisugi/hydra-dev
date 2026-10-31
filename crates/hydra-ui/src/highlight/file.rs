@@ -367,11 +367,14 @@ impl HighlightFile {
                     regex: Some(super::matcher::pattern_of(rule)?),
                     from: None,
                     fighting: false,
+                    looting: false,
                     marked: false,
                     creature: Vec::new(),
                     to: to.to_owned(),
                     copy: rule.copy,
                     off: rule.off || !self.category_on(&rule.category),
+                    commands: None,
+                    setup: None,
                 })
             })
             .collect()

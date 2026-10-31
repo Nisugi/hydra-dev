@@ -274,6 +274,7 @@ pub fn install(
         crate::cstats_command::family(handle.clone(), roster_name.clone()),
         crate::lookout_command::family(handle.clone(), roster_name.clone()),
         crate::push_command::family(handle.clone(), roster_name.clone()),
+        crate::rtprobe_command::family(handle.clone(), roster_name.clone()),
         stop(handle.clone(), roster_name.clone()),
     ];
     if SURVEY {
@@ -354,7 +355,8 @@ fn stop(handle: SessionHandle, roster_name: String) -> Handler {
             return None;
         }
         let walking = crate::travel_command::stop_walk(&roster_name);
-        let surveying = crate::survey_command::stop_survey(&roster_name);
+        let surveying = crate::survey_command::stop_survey(&roster_name)
+            | crate::rtprobe_command::stop_probe(&roster_name);
         let repeating = crate::every_command::stop_every(&roster_name);
         let kill = format!("{}ka", handle.lich_symbol());
         let killed = handle.to_lich(&kill);

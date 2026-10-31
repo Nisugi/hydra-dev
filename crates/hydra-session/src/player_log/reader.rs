@@ -647,6 +647,7 @@ pub fn sort_again(entries: &mut [Entry], rules: &Compiled) {
             text: &entry.text,
             links: &entry.links,
             fighting: false,
+            looted: false,
             marked: false,
         };
         let Some(to) = rules

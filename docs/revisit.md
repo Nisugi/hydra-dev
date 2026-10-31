@@ -466,7 +466,16 @@ heading held in it, not over rooms alone. Open with it:
   found in it is a new item next time. Pages of a big container are not
   asked for (no recorded answer ever had one). Not read: what a mug
   scatters (only the room's objects after it say), gem and skin
-  appraisals by the character (none in the logs), the furrier. `.loot`
+  appraisals by the character (none in the logs), the furrier. The rare
+  finds are read too (`dust_found`, `gemstone_found` and `gemstone_seen`
+  at another's feet, `legendary_found` and `legendary_seen`, `fled` for
+  an evil eye's creature, `bauble_smashed` with its contents `found`),
+  each off the creature searched last, and reported against the searches
+  they took (`.loot gems|dust|keys|legendary`, `hydra-loot`'s `finds`);
+  the ascension creatures are the crate's `data/ascension.txt`, the
+  Onslaught's invaders apart until the game says whether they count. Not
+  run live. No key or lock drop line was ever logged: a key is a `found`
+  item by its name. `.loot`
   (today, all, creatures, cap) and the Reports window's Loot family read
   it; the keeper adopts an item another character of the household saw
   under the same id within a day, so a find sold by another is credited
@@ -580,6 +589,31 @@ what the review said, to be confirmed first:
   table are not tested.
 
 ## Built, not yet run live
+
+- **A chunk shown whole.** A live seat's story holds each chunk until the session says its
+  word is done (`Event::ChunkDone`), or in Lich's view until Lich's prompt, a quarter second
+  at most; sorts and marks find lines by the words the game sent, so a line a highlight
+  rewrote still reaches combat. A chunk moved to combat takes its blanks and prompt out of
+  the story with it. The combat widget's right-click menu has *Keep fights in the story*,
+  the rule's copy switch, saved as the Streams page saves. Check a hunt in both views, with
+  fights kept and moved.
+  Commands go with their chunk (`Rules::command`): a script's echo whose first word the
+  Combat rule lists (`commands`, built in `FIGHT_COMMANDS`) when its chunk was a fight; a
+  stance or target (`setup`, `SETUP_COMMANDS`), typed or a script's, takes its chunk while
+  `targets()` finds a hostile creature. The story keeps echoes and typed lines two chunks
+  for the sort to find. A stance right after the last kill finds no hostile and stays.
+  Not run live, nor built: check bigshot's `fire`, `stance` and `target`, and eloot's
+  stance after a kill.
+  The Loot rule built in (`Rule::looting`) copies a chunk the loot reader found a search or
+  a skin in (`LootEvent::is_search_or_skin`), prompt and `loot`/`search`/`skin` included, to
+  `loot`; a file without `loot_given` is given it once as it is read. The reader knows only
+  the skin that worked (`You skinned the X, yielding Y.`): learn a botch's and a
+  can't-be-skinned line the first time one is seen. Skins are kept in the ledger as
+  `skinned` rows; no loot report counts them yet.
+  Left for later: the slide that scrolls a chunk in, its length a setting (0 off); the
+  web page and terminal sliding too; and, in place
+  of a moved chunk, a condensed line in the story saying what the fight did, with the full
+  chunk in combat.
 
 - **The terminal and the programs beside Hydra updated together.** A release now carries
   `hydra-tui` beside `hydra`; an update writes both, sets each old one aside (`.old`, or

@@ -231,6 +231,7 @@ mod tests {
             text: "You see a rock.",
             links: &[],
             fighting: false,
+            looted: false,
             marked: false,
         };
         assert_eq!(
@@ -288,14 +289,14 @@ mod tests {
         let names: Vec<String> = (rules.current().rules().rules.iter())
             .map(|rule| rule.name.clone())
             .collect();
-        assert_eq!(names, ["lnet", "loot", "Combat"]);
+        assert_eq!(names, ["lnet", "loot", "Combat", "Loot"]);
         let now = highlights.file();
         assert!(!now.rules.contains_key("lnet"), "it did nothing else");
         assert_eq!(now.rules["loot"].redirect, None);
         assert_eq!(folding.fold(&dir, &highlights, &rules), None, "none left");
         crate::store::flush();
         let written = Rules::load(&dir).expect("the stream rules");
-        assert_eq!(written.rules.len(), 3);
+        assert_eq!(written.rules.len(), 4);
         let kept = HighlightFile::load(&dir).expect("the highlights");
         assert_eq!(kept.rules.keys().collect::<Vec<_>>(), ["loot"]);
         assert!(kept.rules["loot"].redirect.is_none());
@@ -325,14 +326,25 @@ mod tests {
         assert_eq!(said, "Added.");
         assert_eq!(
             shared.current().rules().rules,
-            [rocks.clone(), stream_rules::Rule::fighting()]
+            [
+                rocks.clone(),
+                stream_rules::Rule::fighting(),
+                stream_rules::Rule::looting()
+            ]
         );
         crate::store::flush();
         let written = Rules::load(&dir).expect("written");
-        assert_eq!(written.rules, [rocks, stream_rules::Rule::fighting()]);
+        assert_eq!(
+            written.rules,
+            [
+                rocks,
+                stream_rules::Rule::fighting(),
+                stream_rules::Rule::looting()
+            ]
+        );
         let refused = change(&dir, &shared, |_| Err("No.".to_owned()));
         assert_eq!(refused, Err("No.".to_owned()));
-        assert_eq!(shared.current().rules().rules.len(), 2, "unchanged");
+        assert_eq!(shared.current().rules().rules.len(), 3, "unchanged");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

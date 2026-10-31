@@ -511,6 +511,19 @@ impl App {
             }
             Asked::Character(n) => self.bring(context, seats, n),
             Asked::StreamRule(brought) => self.bring_rule(*brought),
+            Asked::KeepCombat(keep) => {
+                let done = hydra_board::stream_rules::change(
+                    &self.data,
+                    &self.sessions.stream_rules(),
+                    move |rules| rules.keep_combat(keep),
+                );
+                let (kind, said) = match done {
+                    Ok(said) => (hydra_session::NoticeKind::Info, said),
+                    Err(why) => (hydra_session::NoticeKind::Warn, why),
+                };
+                let said = hydra_session::Notice::line(kind, said).answering();
+                seat.story().push(hydra_ui::Shown::Said(said));
+            }
             Asked::Settings(page) => {
                 let whose = format!("{}:{}", seat.game, seat.name);
                 self.settings.open_at(Some(whose), page.as_deref());
@@ -775,6 +788,7 @@ impl App {
         // The streams the stream rules make and the lookout's, offered for a
         // window beside the game's.
         let streams = self.sessions.own_streams();
+        let combat_kept = self.sessions.stream_rules().current().rules().combat_kept();
         let tags: BTreeMap<u32, hydra_model::targetid::Style> = self
             .characters
             .values()
@@ -908,6 +922,7 @@ impl App {
                     symbol: seat.symbol(),
                     commands: &commands,
                     streams: &streams,
+                    combat_kept,
                 };
                 // The theme's frame, when it names one: the content keeps
                 // inside it, and it is painted over the panel after.

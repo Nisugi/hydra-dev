@@ -368,15 +368,14 @@ impl<'a> Game<'a> {
     async fn out_of_roundtime(&mut self) -> Result<(), Halt> {
         let until = Instant::now() + LONGEST_ROUNDTIME;
         loop {
-            let left = self
-                .state
-                .casttime_remaining()
-                .unwrap_or(0)
-                .max(self.state.roundtime_remaining().unwrap_or(0));
-            if left == 0 || Instant::now() >= until {
+            let left = self.state.until_out_of_roundtime().unwrap_or_default();
+            if left.is_zero() || Instant::now() >= until {
                 return Ok(());
             }
-            self.idle(seconds_of(left)).await?;
+            // To the tick, and looked at again on whatever comes before it:
+            // a new roundtime moves the end.
+            let tick = Instant::now() + left.max(hydra_session::ask::TICK_SLACK);
+            self.next(tick.min(until)).await?;
         }
     }
 

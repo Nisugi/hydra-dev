@@ -59,6 +59,7 @@ impl Scene {
             symbol: Some('.'),
             commands: &[],
             streams: &self.streams,
+            combat_kept: Some(true),
         };
         if let Some(asked) = self.play.show(ui, &view) {
             self.asked.push(asked);

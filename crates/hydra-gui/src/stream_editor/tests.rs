@@ -35,6 +35,9 @@ fn the_form_holds_every_part_of_a_rule() {
         regex: Some(r"^A .+ howls".to_owned()),
         from: None,
         fighting: true,
+        looting: false,
+        commands: None,
+        setup: None,
         marked: true,
         creature: vec!["ambient".to_owned(), "spell_prep".to_owned()],
         to: "noise".to_owned(),
@@ -99,7 +102,10 @@ fn what_is_asked_is_made_to_the_rules() {
         save(None, &howls).made(&mut rules),
         Ok("Howls saved.".to_owned())
     );
-    assert_eq!(rules.rules, [howls.clone(), Rule::fighting()]);
+    assert_eq!(
+        rules.rules,
+        [howls.clone(), Rule::fighting(), Rule::looting()]
+    );
     let louder = named(howls.clone(), "Louder");
     assert_eq!(
         save(Some((0, "Howls")), &louder).made(&mut rules),
@@ -205,6 +211,7 @@ fn shown(
 fn a_rule_chosen_from_the_list_is_saved_as_it_was() {
     let howls = named(howls(), "Howls");
     let rules = Rules {
+        loot_given: true,
         rules: vec![Rule::fighting(), howls.clone()],
     };
     let mut editor = Editor::default();

@@ -11,7 +11,7 @@
 
 use hydra_model::state::creature::MessageKind;
 use hydra_session::player_log::MAIN;
-use hydra_session::stream_rules::{Rule, Rules};
+use hydra_session::stream_rules::{FIGHT_COMMANDS, LOOT_COMMANDS, Rule, Rules, SETUP_COMMANDS};
 use hydra_ui::{RunLink, StyledRun};
 
 use crate::theme::T;
@@ -216,12 +216,43 @@ struct Draft {
     /// The stream its lines come from; empty for any.
     from: String,
     fighting: bool,
+    looting: bool,
     marked: bool,
     /// The kinds of a creature's messages, as the file spells them.
     creature: Vec<String>,
     to: String,
     copy: bool,
     off: bool,
+    /// The first words of the commands that go with their chunk, a space
+    /// between each: a script's attacks, or anyone's search or skin.
+    commands: String,
+    /// The first words of the commands that take their chunk while a
+    /// hostile creature is by, a space between each.
+    setup: String,
+}
+
+/// `list` a word at a time, `built_in` when it is `None`.
+fn words_of(list: Option<&Vec<String>>, built_in: &[&str]) -> String {
+    match list {
+        Some(list) => list.join(" "),
+        None => built_in.join(" "),
+    }
+}
+
+/// The words of `text`, `None` when they are `built_in`'s, in any order.
+fn list_of(text: &str, built_in: &[&str]) -> Option<Vec<String>> {
+    let mut words: Vec<String> = text
+        .split([' ', ','])
+        .map(str::trim)
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    words.dedup();
+    let mut sorted = words.clone();
+    sorted.sort();
+    let mut built: Vec<&str> = built_in.to_vec();
+    built.sort_unstable();
+    (sorted != built).then_some(words)
 }
 
 impl Default for Draft {
@@ -233,11 +264,14 @@ impl Default for Draft {
             regex: false,
             from: MAIN.to_owned(),
             fighting: false,
+            looting: false,
             marked: false,
             creature: Vec::new(),
             to: String::new(),
             copy: false,
             off: false,
+            commands: FIGHT_COMMANDS.join(" "),
+            setup: SETUP_COMMANDS.join(" "),
         }
     }
 }
@@ -256,11 +290,14 @@ impl Draft {
             regex,
             from: rule.from.clone().unwrap_or_default(),
             fighting: rule.fighting,
+            looting: rule.looting,
             marked: rule.marked,
             creature: rule.creature.clone(),
             to: rule.to.clone(),
             copy: rule.copy,
             off: rule.off,
+            commands: words_of(rule.commands.as_ref(), rule.commands_built_in()),
+            setup: words_of(rule.setup.as_ref(), SETUP_COMMANDS),
         }
     }
 
@@ -271,18 +308,32 @@ impl Draft {
         } else {
             Some(self.pattern.trim().to_owned()).filter(|words| !words.is_empty())
         };
-        Rule {
+        let mut rule = Rule {
             name: self.name.trim().to_owned(),
             text: pattern.clone().filter(|_| !self.regex),
             regex: pattern.filter(|_| self.regex),
             from: Some(self.from.trim().to_owned()).filter(|from| !from.is_empty()),
             fighting: self.fighting,
+            looting: self.looting,
             marked: self.marked,
             creature: self.creature.clone(),
             to: self.to.trim().to_owned(),
             copy: self.copy,
             off: self.off,
-        }
+            commands: None,
+            setup: list_of(&self.setup, SETUP_COMMANDS),
+        };
+        // Either list built in, as the form began with it, is no list of the
+        // rule's own: a rule ticked for loot keeps the loot words built in.
+        let untouched = [FIGHT_COMMANDS, LOOT_COMMANDS]
+            .iter()
+            .any(|built_in| list_of(&self.commands, built_in).is_none());
+        rule.commands = if untouched {
+            None
+        } else {
+            list_of(&self.commands, rule.commands_built_in())
+        };
+        rule
     }
 
     /// What the rule does, in a sentence.
@@ -307,6 +358,9 @@ impl Draft {
         }
         if rule.fighting {
             asks.push("while there is fighting".to_owned());
+        }
+        if rule.looting {
+            asks.push("while a creature is searched or skinned".to_owned());
         }
         if rule.marked {
             asks.push("that the combat reader marked".to_owned());
@@ -640,10 +694,51 @@ impl Editor {
                     "The combat reader found an attack, or what one did -- a status, a death, a \
                      stun -- in the lines up to the game's prompt",
                 );
+            ui.checkbox(&mut draft.looting, "a creature is searched or skinned")
+                .on_hover_text("The lines up to the game's prompt hold a search or a skin");
             ui.checkbox(&mut draft.marked, "the combat reader marked the line")
                 .on_hover_text("A flare, a status landing on you, a killing blow");
         });
         ui.end_row();
+        if draft.looting && !draft.fighting {
+            ui.label("Its commands");
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.commands).desired_width(f32::INFINITY),
+                );
+                crate::form::hint(
+                    ui,
+                    "Commands starting with these words, yours or a script's, go with their \
+                     search or skin, when the rule takes every line of one.",
+                );
+            });
+            ui.end_row();
+        }
+        if draft.fighting {
+            ui.label("Script attacks");
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.commands).desired_width(f32::INFINITY),
+                );
+                crate::form::hint(
+                    ui,
+                    "A script's commands starting with these words go with their fight, when \
+                     the rule takes every line of one. A spell number alone counts as incant. \
+                     Your own typing stays where you typed it.",
+                );
+            });
+            ui.end_row();
+            ui.label("Setting up");
+            ui.vertical(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut draft.setup).desired_width(f32::INFINITY));
+                crate::form::hint(
+                    ui,
+                    "Commands starting with these words, yours or a script's, take their \
+                     answer with them while a hostile creature is in the room.",
+                );
+            });
+            ui.end_row();
+        }
         ui.label("A creature's");
         ui.vertical(|ui| creature_kinds(ui, &mut draft.creature));
         ui.end_row();

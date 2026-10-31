@@ -82,6 +82,28 @@
 //! out, up to its prompt. Lich echoes its scripts' commands itself
 //! (`[go2]>north`), so the story does not.
 //!
+//! # A chunk shown whole
+//!
+//! A story that holds chunks ([`Story::hold_chunks`]) keeps what the game
+//! says out of [`Story::lines`] until its chunk is whole: in the game's
+//! text, until the session says every word on it is in
+//! ([`Event::ChunkDone`]); in Lich's, until Lich's prompt. So a window sees
+//! a chunk once, already sorted and marked, its combat lines already where
+//! they go. What is held is let go after [`HOLD_MOST`] with no word, and
+//! before anything Hydra or the player puts in the story, so the order
+//! holds.
+//!
+//! A chunk the stream rules put in combat, or in loot, takes its blank
+//! lines and its prompt there too; moved, not copied, those leave the story as combat's
+//! own ([`Shown::From`]), so a play window with a combat widget shows
+//! nothing of the fight in the story.
+//!
+//! A command the stream rules sort goes the same way: a script's attack,
+//! shown as Lich echoes it (`[bigshot]>fire #1160177756`), and a stance
+//! typed with a creature by. The story keeps each echo and each line typed
+//! for two chunks ([`ECHOES_KEPT`]), and the sort finds its own by who sent
+//! it and its words.
+//!
 //! # Prompts
 //!
 //! The game sends a prompt with every chunk, one of effects alone among them.
@@ -108,7 +130,7 @@ use hydra_protocol::Frame;
 use hydra_protocol::runs::Run;
 use hydra_session::lich::{Mark, View};
 use hydra_session::player_log::feed::Noticed;
-use hydra_session::stream_rules::{COMBAT, SortedLine};
+use hydra_session::stream_rules::{COMBAT, LOOT, SortedLine};
 use hydra_session::{Event, Origin, State};
 
 pub use scrollback::Scrollback;
@@ -152,6 +174,9 @@ fn timed(
         }
     }
 }
+/// How long a chunk is held for its word: a chunk no prompt closes, or
+/// whose word never comes, is shown after this.
+pub const HOLD_MOST: Duration = Duration::from_millis(250);
 /// How long a typed line waits to be matched to its writing: one Lich
 /// swallowed is let go.
 const TYPED_FOR: Duration = Duration::from_secs(10);
@@ -247,6 +272,14 @@ pub struct Story {
     /// The prompt that closed the last chunk, shown or not: what follows
     /// that chunk's lines in the combat stream.
     chunk_prompt: Option<String>,
+    /// The story's number of the prompt the last chunk ended on, when it
+    /// was shown.
+    chunk_prompt_at: Option<u64>,
+    /// The chunk under way's lines put in combat, or in loot, so far.
+    in_combat: Option<InCombat>,
+    /// While chunks are held until whole ([`Self::hold_chunks`]), what the
+    /// chunk under way has shown so far.
+    held: Option<Held>,
     /// The character's highlights.
     highlights: Option<Arc<crate::highlight::Matcher>>,
     /// The game's main lines shown since the last prompt, each with its
@@ -275,6 +308,10 @@ pub struct Story {
     /// shown yet, each with whether the story marks it, as
     /// [`Self::awaited`] are. Oldest first, at most [`AWAITED`].
     awaited_lookout: VecDeque<(Noticed, bool)>,
+    /// The commands shown lately, a script's echoed by Lich and the lines
+    /// typed, for a sort of a command to find ([`Self::sort_command`]).
+    /// Oldest first.
+    echoes: VecDeque<Echo>,
     /// Answering a question Hydra asked quietly (`Event::Quiet`): the
     /// main window's lines, the line written and the prompt are left out.
     hushed: bool,
@@ -338,6 +375,64 @@ pub struct Story {
     sent_at: Option<Instant>,
     /// When the game's answer arrived, until a line is shown after it.
     reply_at: Option<Instant>,
+}
+
+/// What the chunk under way has shown, held out of [`Story::lines`] until
+/// it is whole.
+#[derive(Debug, Default)]
+struct Held {
+    /// The lines, each with when it arrived.
+    lines: VecDeque<(Stamp, Shown)>,
+    /// When the oldest was held.
+    since: Option<Instant>,
+}
+
+/// The chunks a command shown is kept for a sort to find it.
+const ECHOES_KEPT: u8 = 2;
+
+/// The most commands kept for a sort to find.
+const ECHOES_MOST: usize = 16;
+
+/// A command shown in the story.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Echo {
+    /// The story's number of its line.
+    number: u64,
+    /// Who sent it, as the player log's tag says: `lich`, `player`.
+    sender: &'static str,
+    /// What was sent.
+    text: String,
+    /// The chunks done since it was shown.
+    age: u8,
+}
+
+/// The command a line of Lich's echoes, `[bigshot]>fire #1160177756`: what
+/// follows the script's name, which may name its folder
+/// (`[custom/volley]>weapon volley`).
+fn script_echo(text: &str) -> Option<&str> {
+    let (name, command) = text.strip_prefix('[')?.split_once("]>")?;
+    let named = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/'));
+    named.then(|| command.trim())
+}
+
+/// A chunk's lines put in combat so far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct InCombat {
+    /// The story's number of the last.
+    last: u64,
+    /// Moved out of the story, not copied.
+    moved: bool,
+    /// The stream: combat or loot.
+    stream: &'static str,
+}
+
+/// `stream` when it is one a chunk goes to whole, its blanks and prompt
+/// with it: combat, loot.
+fn chunk_stream(stream: &str) -> Option<&'static str> {
+    [COMBAT, LOOT].into_iter().find(|whole| *whole == stream)
 }
 
 /// The player's Lich, as the story keeps it.
@@ -723,6 +818,8 @@ impl Story {
                 }
             }
             Event::Quiet(on) => self.hushed = *on,
+            // In Lich's view the chunk is whole at Lich's prompt.
+            Event::ChunkDone => self.chunk_done(),
             Event::Marked(marks) => self.marked(marks),
             Event::Sorted(lines) => self.sorted(lines),
             Event::Lookout { lines, mark } => self.lookout(lines, *mark),
@@ -772,12 +869,12 @@ impl Story {
                     self.perf.sent.push(at.saturating_duration_since(typed));
                     self.sent_at = Some(at);
                 }
-                self.sent(line);
+                self.sent(line, origin.sender());
             }
             Event::Claimed(line) => {
                 // Typed, and never written: not timed.
                 self.typed.pop_front();
-                self.sent(line);
+                self.sent(line, Origin::Player.sender());
             }
             Event::Notice(notice) => self.said(notice),
             Event::Sent { .. } | Event::StateChanged(_) => {
@@ -786,6 +883,7 @@ impl Story {
                     // way.
                     self.hushed = false;
                     self.hushed_lines.clear();
+                    self.release();
                     self.changed(*state);
                 }
             }
@@ -804,6 +902,9 @@ impl Story {
     /// What is shown changed: a line under way of either text is dropped,
     /// never finished by the other's.
     fn switched(&mut self) {
+        self.release();
+        self.in_combat = None;
+        self.echoes.clear();
         self.unfinished.clear();
         self.beside.clear();
         self.awaited.clear();
@@ -829,6 +930,8 @@ impl Story {
                 self.take(frame, Role::Look);
                 if let Frame::Prompt { text, .. } = frame {
                     self.prompted(text);
+                    self.combat_done(text);
+                    self.release();
                 }
             }
             View::Game => {
@@ -864,6 +967,7 @@ impl Story {
     /// Events were lost: mark the place, once.
     pub fn missed(&mut self) {
         self.perf.gaps += 1;
+        self.release();
         if self.lines.back().map(|(_, shown)| shown) != Some(&Shown::Gap) {
             self.push(Shown::Gap);
         }
@@ -878,7 +982,11 @@ impl Story {
         if state.in_roundtime() != Some(false) {
             return;
         }
-        let Some((_, Shown::Prompt(text))) = self.lines.back_mut() else {
+        let last = match self.held.as_mut() {
+            Some(held) if !held.lines.is_empty() => held.lines.back_mut(),
+            _ => self.lines.back_mut(),
+        };
+        let Some((_, Shown::Prompt(text))) = last else {
             return;
         };
         if !text.contains('R') {
@@ -1017,9 +1125,13 @@ impl Story {
             crate::creature_line::mark(line);
             crate::channel_line::mark(line);
         }
+        // Each line with the words it came with, which the session's word
+        // on the chunk names it by, whatever a highlight makes of it.
+        let mut lines: Vec<(String, Vec<StyledRun>)> =
+            lines.into_iter().map(|line| (plain(&line), line)).collect();
         if let Some(highlights) = self.highlights.clone() {
             let mut kept = Vec::with_capacity(lines.len());
-            for line in lines {
+            for (text, line) in lines {
                 let had_words = visible(&line);
                 let response = self.respond(&highlights, &line);
                 if role == Role::Shown {
@@ -1031,24 +1143,27 @@ impl Story {
                 if response.squelched || (had_words && !visible(&response.runs)) {
                     continue;
                 }
-                kept.push(response.runs);
+                kept.push((text, response.runs));
             }
             lines = kept;
         }
         // A container look shown sorted, once the highlights have seen it
-        // as the game sent it.
+        // as the game sent it: its first line keeps the words it came with.
         if let Some(sorted) = self.sorting
             && is_main(stream)
         {
             lines = lines
                 .into_iter()
-                .flat_map(|line| {
-                    crate::sorter::sort(
+                .flat_map(|(text, line)| {
+                    let pieces = crate::sorter::sort(
                         &line,
                         sorted.layout.width(),
                         sorted.long_names.then_some(&self.listed),
                     )
-                    .unwrap_or_else(|| vec![line])
+                    .unwrap_or_else(|| vec![line]);
+                    pieces.into_iter().enumerate().map(move |(at, piece)| {
+                        (if at == 0 { text.clone() } else { String::new() }, piece)
+                    })
                 })
                 .collect();
         }
@@ -1094,7 +1209,7 @@ impl Story {
     fn place_pictures(&mut self) {
         for (name, src) in std::mem::take(&mut self.pictures_due) {
             self.since_prompt = true;
-            self.push(Shown::Picture(hydra_protocol::frame::InlineImage {
+            self.show(Shown::Picture(hydra_protocol::frame::InlineImage {
                 stream: String::new(),
                 src,
                 alt: Some(name),
@@ -1128,7 +1243,7 @@ impl Story {
             return;
         }
         self.since_prompt = true;
-        self.push(Shown::Picture(picture.clone()));
+        self.show(Shown::Picture(picture.clone()));
         self.heard += 1;
     }
 
@@ -1138,10 +1253,16 @@ impl Story {
         std::mem::take(&mut self.merging)
     }
 
-    /// Lines of `stream`, as the highlights left them, put where the stream
-    /// goes: on its stream, and into the story as its window declared; and
-    /// where the stream rules put each, when their word waits for it.
-    fn place(&mut self, stream: &str, lines: Vec<Vec<StyledRun>>, arrived: Option<Instant>) {
+    /// Lines of `stream`, as the highlights left them, each with the words
+    /// it came with, put where the stream goes: on its stream, and into the
+    /// story as its window declared; and where the stream rules put each,
+    /// when their word waits for it.
+    fn place(
+        &mut self,
+        stream: &str,
+        lines: Vec<(String, Vec<StyledRun>)>,
+        arrived: Option<Instant>,
+    ) {
         let main = is_main(stream);
         let route = self.windows.route(stream, &|_| false);
         let style = match &route {
@@ -1149,8 +1270,7 @@ impl Story {
             _ => None,
         };
         let mut shown = false;
-        for mut runs in lines {
-            let text = plain(&runs);
+        for (text, mut runs) in lines {
             let sort = self.awaited_sort_for(stream, &text);
             // A line a mark has taken is not looked for again: a flare's
             // line comes word for word chunk after chunk.
@@ -1171,6 +1291,10 @@ impl Story {
                 self.put_in_stream(stream, runs.clone());
             }
             if let Some(sort) = &sort {
+                if main && let Some(whole) = chunk_stream(&sort.to) {
+                    let number = self.next_number();
+                    self.put_in_combat(whole, number, !sort.copy);
+                }
                 self.put_in_stream(&sort.to, runs.clone());
             }
             if matches!(route, Destination::Dropped) {
@@ -1186,14 +1310,30 @@ impl Story {
                     run.preset = Some(style.clone());
                 }
             }
-            let number = self.dropped + self.lines.len() as u64;
-            if main && !marked {
+            let number = self.next_number();
+            if main && let Some(command) = script_echo(&text) {
+                let command = command.to_owned();
+                self.echoes.push_back(Echo {
+                    number,
+                    sender: Origin::Lich.sender(),
+                    text: command,
+                    age: 0,
+                });
+                if self.echoes.len() > ECHOES_MOST {
+                    self.echoes.pop_front();
+                }
+            }
+            // A line a sort has taken is not looked for again either: a
+            // shot's lines come word for word shot after shot, and the next
+            // shot's sort would find this one's.
+            let sorted = sort.is_some();
+            if main && !marked && !sorted {
                 self.chunk_lines.push((text, number));
-            } else if !main {
+            } else if !main && !sorted {
                 self.chunk_streamed
                     .push((stream.to_owned(), text, Some(number)));
             }
-            self.push(match sort {
+            self.show(match sort {
                 Some(sort) if !sort.copy => Shown::From(sort.to, runs),
                 _ if main => Shown::Game(runs),
                 _ => Shown::From(stream.to_owned(), runs),
@@ -1209,6 +1349,7 @@ impl Story {
     /// own once Lich has ended: unless the highlights hide it. Its calls
     /// were made as it arrived.
     fn show_unseen(&mut self, stream: &str, line: Vec<StyledRun>) {
+        let text = plain(&line);
         let line = match self.highlights.clone() {
             Some(highlights) => {
                 let response = self.respond(&highlights, &line);
@@ -1223,12 +1364,13 @@ impl Story {
             return;
         }
         // Routed as the game's line would have been as it came.
-        self.place(stream, vec![line], None);
+        self.place(stream, vec![(text, line)], None);
     }
 
-    /// `line` was written to the game: on the prompt line it follows, as a
-    /// terminal shows it, or after the last prompt shown.
-    fn sent(&mut self, line: &str) {
+    /// `line` was written to the game by `sender`: on the prompt line it
+    /// follows, as a terminal shows it, or after the last prompt shown.
+    fn sent(&mut self, line: &str, sender: &'static str) {
+        self.release();
         let prompt = match self.lines.back() {
             Some((_, Shown::Prompt(prompt))) => {
                 let prompt = prompt.clone();
@@ -1237,6 +1379,8 @@ impl Story {
             }
             _ => self.prompt.clone().unwrap_or_else(|| ">".to_owned()),
         };
+        // Numbered once the prompt it takes is off the story.
+        self.echoed(sender, line);
         self.push(Shown::Typed {
             prompt,
             line: line.to_owned(),
@@ -1270,13 +1414,7 @@ impl Story {
             };
             let number = self.closed_lines[from + at].1;
             from += at + 1;
-            let Some(place) = number
-                .checked_sub(self.dropped)
-                .and_then(|place| usize::try_from(place).ok())
-            else {
-                continue;
-            };
-            if let Some((_, Shown::Game(runs))) = self.lines.get_mut(place) {
+            if let Some(Shown::Game(runs)) = self.line_mut(number) {
                 crate::combat_line::mark(runs, &mark.kind);
             }
         }
@@ -1292,16 +1430,13 @@ impl Story {
     fn sorted(&mut self, lines: &[SortedLine]) {
         let lichs = self.lichs_view();
         let (mut main_from, mut other_from) = (0, 0);
-        // The story's number of the last line this chunk put in combat.
-        let mut in_combat: Option<u64> = None;
         for sorted in lines {
+            if let Some(sender) = hydra_session::player_log::sender(&sorted.stream) {
+                self.sort_command(sorted, sender);
+                continue;
+            }
             let found = if is_main(&sorted.stream) {
-                let after = in_combat.filter(|_| sorted.to == COMBAT);
-                let placed = self.sort_main(sorted, &mut main_from, after);
-                if sorted.to == COMBAT && placed.is_some() {
-                    in_combat = placed;
-                }
-                placed.is_some()
+                self.sort_main(sorted, &mut main_from)
             } else {
                 self.sort_streamed(sorted, &mut other_from)
             };
@@ -1312,70 +1447,164 @@ impl Story {
                 self.awaited_sorts.push_back(sorted.clone());
             }
         }
-        // The chunk's prompt after its lines, as the story has it.
-        if in_combat.is_some()
-            && let Some(prompt) = self.chunk_prompt.clone()
-            && !prompt.trim().is_empty()
-        {
-            self.streams
-                .hear(COMBAT, std::iter::once(vec![StyledRun::prompt(&prompt)]));
+        // In the game's text the chunk's prompt came before its word; in
+        // Lich's, Lich's prompt ends the chunk ([`Self::lich_shown`]).
+        if !lichs && let Some(prompt) = self.chunk_prompt.clone() {
+            self.combat_done(&prompt);
         }
     }
 
-    /// The story's blank lines between its lines `before` and `after`, by
-    /// number, put in combat between them: the game's own spacing, which
-    /// the stream rules never see, since only lines with words are sorted.
-    fn combat_blanks(&mut self, before: u64, after: u64) {
-        let blanks: Vec<Vec<StyledRun>> = (before + 1..after)
-            .filter_map(|number| {
-                let place = usize::try_from(number.checked_sub(self.dropped)?).ok()?;
-                match self.lines.get(place) {
-                    Some((_, Shown::Game(runs))) if !visible(runs) => Some(runs.clone()),
-                    _ => None,
+    /// The story's line `number`, a main line put in `stream`, combat or
+    /// loot: the story's blank lines since the chunk's last one put there
+    /// before it, the game's own spacing, which the stream rules never see,
+    /// since only lines with words are sorted. `moved`, those blanks leave
+    /// the story as the stream's own. A chunk is one stream's: the first
+    /// it put lines in.
+    fn put_in_combat(&mut self, stream: &'static str, number: u64, moved: bool) {
+        if self.in_combat.is_some_and(|combat| combat.stream != stream) {
+            return;
+        }
+        if let Some(before) = self.in_combat.map(|combat| combat.last) {
+            let mut blanks = Vec::new();
+            for between in before + 1..number {
+                let Some(shown) = self.line_mut(between) else {
+                    continue;
+                };
+                let Shown::Game(runs) = shown else {
+                    continue;
+                };
+                if visible(runs) {
+                    continue;
                 }
-            })
-            .collect();
-        if !blanks.is_empty() {
-            self.streams.hear(COMBAT, blanks);
+                blanks.push(runs.clone());
+                if moved {
+                    *shown = Shown::From(stream.to_owned(), runs.clone());
+                }
+            }
+            if !blanks.is_empty() {
+                self.streams.hear(stream, blanks);
+            }
+        }
+        self.in_combat = Some(InCombat {
+            last: number,
+            moved: moved || self.in_combat.is_some_and(|combat| combat.moved),
+            stream,
+        });
+    }
+
+    /// The chunk under way ends on `prompt`: when it put lines in combat,
+    /// the prompt follows them there, and leaves the story with them when
+    /// they were moved.
+    fn combat_done(&mut self, prompt: &str) {
+        let Some(combat) = self.in_combat.take() else {
+            return;
+        };
+        if prompt.trim().is_empty() {
+            return;
+        }
+        self.streams.hear(
+            combat.stream,
+            std::iter::once(vec![StyledRun::prompt(prompt)]),
+        );
+        if combat.moved
+            && let Some(number) = self.chunk_prompt_at
+            && let Some(shown) = self.line_mut(number)
+            && let Shown::Prompt(text) = shown
+        {
+            let runs = vec![StyledRun::prompt(text)];
+            *shown = Shown::From(combat.stream.to_owned(), runs);
         }
     }
 
     /// `sorted`, a main line, found among the closed chunk's from `from` on
     /// and put in its stream: shown in the story as the stream's own unless
-    /// the rule copies it, after the story's blank lines since `after`, the
-    /// number of the chunk's last line put in combat, when it goes there
-    /// too. Its number in the story when it was found; `None` when it was
-    /// not.
-    fn sort_main(
-        &mut self,
-        sorted: &SortedLine,
-        from: &mut usize,
-        after: Option<u64>,
-    ) -> Option<u64> {
+    /// the rule copies it, after the chunk's blank lines when it goes to
+    /// combat ([`Self::put_in_combat`]). Whether it was found.
+    fn sort_main(&mut self, sorted: &SortedLine, from: &mut usize) -> bool {
         let text = sorted.text.trim();
-        let at = self.closed_lines[*from..]
+        let Some(at) = self.closed_lines[*from..]
             .iter()
-            .position(|(seen, _)| seen.trim() == text)?;
+            .position(|(seen, _)| seen.trim() == text)
+        else {
+            return false;
+        };
         let number = self.closed_lines[*from + at].1;
         *from += at + 1;
-        let place = number
-            .checked_sub(self.dropped)
-            .and_then(|place| usize::try_from(place).ok());
-        let Some((_, shown)) = place.and_then(|place| self.lines.get_mut(place)) else {
-            return Some(number);
-        };
-        let Shown::Game(runs) = shown else {
-            return Some(number);
+        let Some(Shown::Game(runs)) = self.line_mut(number) else {
+            return true;
         };
         let runs = runs.clone();
-        if !sorted.copy {
+        if !sorted.copy
+            && let Some(shown) = self.line_mut(number)
+        {
             *shown = Shown::From(sorted.to.clone(), runs.clone());
         }
-        if let Some(before) = after {
-            self.combat_blanks(before, number);
+        if let Some(whole) = chunk_stream(&sorted.to) {
+            self.put_in_combat(whole, number, !sorted.copy);
         }
         self.put_in_stream(&sorted.to, runs);
-        Some(number)
+        true
+    }
+
+    /// The session's chunk is done: shown, in the game's view; in Lich's,
+    /// whole at Lich's prompt. The commands shown are a chunk older.
+    fn chunk_done(&mut self) {
+        if !self.lichs_view() {
+            self.release();
+        }
+        for echo in &mut self.echoes {
+            echo.age += 1;
+        }
+        self.echoes.retain(|echo| echo.age < ECHOES_KEPT);
+    }
+
+    /// The line about to be shown, `text` written by `sender`, kept for a
+    /// sort of it to find ([`Self::sort_command`]).
+    fn echoed(&mut self, sender: &'static str, text: &str) {
+        let number = self.next_number();
+        self.echoes.push_back(Echo {
+            number,
+            sender,
+            text: text.trim().to_owned(),
+            age: 0,
+        });
+        if self.echoes.len() > ECHOES_MOST {
+            self.echoes.pop_front();
+        }
+    }
+
+    /// `sorted`, a command `sender` sent, put in its stream: the oldest
+    /// line shown of it lately, a script's echo or a line typed, shown in
+    /// the story as the stream's own unless the rule copies it. A command
+    /// not shown, or shown long ago, stays where it is.
+    fn sort_command(&mut self, sorted: &SortedLine, sender: &str) {
+        let text = sorted.text.trim();
+        let Some(at) = self
+            .echoes
+            .iter()
+            .position(|echo| echo.sender == sender && echo.text == text)
+        else {
+            return;
+        };
+        let Some(echo) = self.echoes.remove(at) else {
+            return;
+        };
+        let runs = match self.line_mut(echo.number) {
+            Some(Shown::Game(runs)) => runs.clone(),
+            Some(Shown::Typed { prompt, line }) => {
+                vec![StyledRun::prompt(prompt), StyledRun::plain(line)]
+            }
+            _ => return,
+        };
+        if !sorted.copy
+            && let Some(shown) = self.line_mut(echo.number)
+        {
+            *shown = Shown::From(sorted.to.clone(), runs.clone());
+        }
+        if let Some(whole) = chunk_stream(&sorted.to) {
+            self.put_in_combat(whole, echo.number, !sorted.copy);
+        }
+        self.put_in_stream(&sorted.to, runs);
     }
 
     /// `sorted`, a line of another stream, found among the closed chunk's
@@ -1401,10 +1630,8 @@ impl Story {
             return true;
         };
         if !sorted.copy
-            && let Some(place) = number
-                .and_then(|number| number.checked_sub(self.dropped))
-                .and_then(|place| usize::try_from(place).ok())
-            && let Some((_, Shown::From(stream, _))) = self.lines.get_mut(place)
+            && let Some(number) = number
+            && let Some(Shown::From(stream, _)) = self.line_mut(number)
         {
             stream.clone_from(&sorted.to);
         }
@@ -1472,13 +1699,7 @@ impl Story {
         };
         let number = self.closed_lines[*from + at].1;
         *from += at + 1;
-        let place = number
-            .checked_sub(self.dropped)
-            .and_then(|place| usize::try_from(place).ok());
-        let Some((_, shown)) = place.and_then(|place| self.lines.get_mut(place)) else {
-            return true;
-        };
-        let (Shown::Game(runs) | Shown::From(_, runs)) = shown else {
+        let Some(Shown::Game(runs) | Shown::From(_, runs)) = self.line_mut(number) else {
             return true;
         };
         let copy = lookout_copy(runs, noticed.stat);
@@ -1563,17 +1784,100 @@ impl Story {
     /// or when it changed; an empty one never.
     fn prompted(&mut self, text: &str) {
         let changed = self.prompt.as_deref().unwrap_or(">").trim() != text.trim();
+        self.chunk_prompt_at = None;
         if (self.since_prompt || changed) && !text.trim().is_empty() {
             self.prompt = Some(text.to_owned());
-            self.push(Shown::Prompt(text.to_owned()));
+            self.chunk_prompt_at = Some(self.next_number());
+            self.show(Shown::Prompt(text.to_owned()));
         }
         self.since_prompt = false;
     }
 
-    /// Add `shown` to the story, now; a test stamps lines as it likes.
+    /// Add `shown` to the story, now, after anything held: Hydra's own
+    /// word, or the player's. A test stamps lines as it likes.
     pub fn push(&mut self, shown: Shown) {
+        self.release();
         self.lines.push_back((Stamp::now(), shown));
         self.trim();
+    }
+
+    /// Hold each chunk until it is whole from now (`true`), or show each
+    /// line as it comes: what is held is shown at once when holding ends.
+    pub fn hold_chunks(&mut self, holds: bool) {
+        if holds {
+            self.held.get_or_insert_with(Held::default);
+        } else {
+            self.release();
+            self.held = None;
+        }
+    }
+
+    /// Whether lines are held, waiting for their chunk to be whole.
+    #[must_use]
+    pub fn holding(&self) -> bool {
+        self.held
+            .as_ref()
+            .is_some_and(|held| !held.lines.is_empty())
+    }
+
+    /// What is held let go once it has waited [`HOLD_MOST`] at `now`:
+    /// whether any was.
+    pub fn release_due(&mut self, now: Instant) -> bool {
+        let due = self
+            .held
+            .as_ref()
+            .and_then(|held| held.since)
+            .is_some_and(|since| now.saturating_duration_since(since) >= HOLD_MOST);
+        if due {
+            self.release();
+        }
+        due
+    }
+
+    /// A line of the chunk under way: held while chunks are, shown at once
+    /// while not.
+    fn show(&mut self, shown: Shown) {
+        if let Some(held) = self.held.as_mut() {
+            held.since.get_or_insert_with(Instant::now);
+            held.lines.push_back((Stamp::now(), shown));
+        } else {
+            self.lines.push_back((Stamp::now(), shown));
+            self.trim();
+        }
+    }
+
+    /// Everything held, shown.
+    fn release(&mut self) {
+        let Some(held) = self.held.as_mut() else {
+            return;
+        };
+        held.since = None;
+        if held.lines.is_empty() {
+            return;
+        }
+        self.lines.append(&mut held.lines);
+        self.trim();
+    }
+
+    /// The number the next line shown will have: after those held.
+    fn next_number(&self) -> u64 {
+        let held = self.held.as_ref().map_or(0, |held| held.lines.len());
+        self.dropped + (self.lines.len() + held) as u64
+    }
+
+    /// The story's line `number`, shown or held.
+    fn line_mut(&mut self, number: u64) -> Option<&mut Shown> {
+        let place = usize::try_from(number.checked_sub(self.dropped)?).ok()?;
+        let shown = self.lines.len();
+        if place < shown {
+            self.lines.get_mut(place).map(|(_, line)| line)
+        } else {
+            self.held
+                .as_mut()?
+                .lines
+                .get_mut(place - shown)
+                .map(|(_, line)| line)
+        }
     }
 
     /// Keep as many lines as `scrollback` says, in the story and in each
@@ -1842,6 +2146,153 @@ mod tests {
             "the game's blank line between, its spacing, and the prompt after; \
              a line of the chunk not sorted there stays out"
         );
+    }
+
+    /// The lines of the combat stream, as text.
+    fn combat_lines(story: &Story) -> Vec<String> {
+        story
+            .streams
+            .get(COMBAT)
+            .map(|kept| {
+                kept.lines
+                    .iter()
+                    .map(|(_, runs)| runs.iter().map(|run| run.text.as_str()).collect())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// A story that holds chunks shows none of one until the session says
+    /// it is done, then all of it, its prompt last.
+    #[test]
+    fn a_chunk_is_held_until_it_is_done() {
+        let mut story = Story::default();
+        story.hold_chunks(true);
+        heard(
+            &mut story,
+            "A warg howls.
+You swing at a kobold.
+<prompt time=\"1\">&gt;</prompt>
+",
+        );
+        assert!(story.lines.is_empty(), "held");
+        assert!(story.holding());
+        story.hear(&Event::ChunkDone);
+        assert_eq!(
+            shown(&story),
+            ["A warg howls.", "You swing at a kobold.", ">"]
+        );
+        assert!(!story.holding());
+    }
+
+    /// A chunk whose word never comes is shown once it has waited long
+    /// enough; a line typed shows what is held before it.
+    #[test]
+    fn what_is_held_is_let_go_in_time_and_before_a_line_typed() {
+        let mut story = Story::default();
+        story.hold_chunks(true);
+        heard(
+            &mut story,
+            "A warg howls.
+",
+        );
+        assert!(!story.release_due(Instant::now()), "not yet");
+        assert!(story.release_due(Instant::now() + HOLD_MOST));
+        assert_eq!(shown(&story), ["A warg howls."]);
+        heard(
+            &mut story,
+            "You swing at a kobold.
+",
+        );
+        story.hear(&Event::Sent {
+            line: "look".to_owned(),
+            origin: Origin::Player,
+        });
+        assert_eq!(
+            shown(&story),
+            ["A warg howls.", "You swing at a kobold.", ">look"]
+        );
+    }
+
+    /// A chunk the stream rules move to combat takes its blank lines and
+    /// its prompt with it: the story keeps them only as combat's own, and
+    /// combat has the chunk as the story would have shown it.
+    #[test]
+    fn a_chunk_moved_to_combat_takes_its_prompt() {
+        use hydra_session::stream_rules::SortedLine;
+        let mut story = Story::default();
+        story.hold_chunks(true);
+        heard(
+            &mut story,
+            concat!(
+                "You swing at a kobold.
+",
+                "
+",
+                "A kobold dies.
+",
+                "<prompt time=\"1\">R&gt;</prompt>
+",
+            ),
+        );
+        let moved = |text: &str| SortedLine {
+            stream: "main".to_owned(),
+            text: text.to_owned(),
+            to: COMBAT.to_owned(),
+            copy: false,
+        };
+        story.hear(&Event::Sorted(vec![
+            moved("You swing at a kobold."),
+            moved("A kobold dies."),
+        ]));
+        story.hear(&Event::ChunkDone);
+        assert!(
+            story
+                .lines
+                .iter()
+                .all(|(_, shown)| matches!(shown, Shown::From(stream, _) if stream == COMBAT)),
+            "{:?}",
+            story.lines
+        );
+        assert_eq!(story.lines.len(), 4);
+        assert_eq!(
+            combat_lines(&story),
+            ["You swing at a kobold.", "", "A kobold dies.", "R>"]
+        );
+    }
+
+    /// A line a highlight rewrote is still found by the words the game
+    /// sent, and goes to combat as the highlight left it.
+    #[test]
+    fn a_line_a_highlight_rewrote_is_still_sorted() {
+        use crate::highlight::{HighlightFile, Matcher};
+        use hydra_session::stream_rules::SortedLine;
+        let file = HighlightFile::parse(concat!(
+            "[highlight.short]
+",
+            "text = \"kobold\"
+",
+            "substitute = \"KOB\"
+",
+        ))
+        .unwrap();
+        let (matcher, problems) = Matcher::new(&file, "GS3:Ashryn");
+        assert!(problems.is_empty(), "{problems:?}");
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(matcher)));
+        heard(
+            &mut story,
+            "You swing at a kobold.
+<prompt time=\"1\">&gt;</prompt>
+",
+        );
+        story.hear(&Event::Sorted(vec![SortedLine {
+            stream: "main".to_owned(),
+            text: "You swing at a kobold.".to_owned(),
+            to: COMBAT.to_owned(),
+            copy: true,
+        }]));
+        assert_eq!(combat_lines(&story), ["You swing at a KOB.", ">"]);
     }
 
     #[test]

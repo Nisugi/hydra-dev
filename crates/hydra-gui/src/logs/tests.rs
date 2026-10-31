@@ -1132,6 +1132,7 @@ fn a_past_line_is_read_back_in_the_stream_the_rules_give_it_now() {
         ..Rule::like(Some("main"), "", &[], "ambients")
     };
     let (rules, _) = Compiled::new(&Rules {
+        loot_given: true,
         rules: vec![Rule::fighting(), howls],
     });
     let Reply::Day(_, Ok((lines, _))) =

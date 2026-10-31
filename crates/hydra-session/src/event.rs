@@ -58,6 +58,10 @@ pub enum Event {
         /// The story marks them where they came, as well.
         mark: bool,
     },
+    /// The chunk the last prompt closed is done: every word on it, its
+    /// marks, its sorts and the lookout's, has been sent. A window that
+    /// holds a chunk's lines until it is whole shows them now.
+    ChunkDone,
     /// What the combat reader made of the chunk the last prompt closed:
     /// its attacks and the facts beside them, for a recorder.
     Combat(Facts),

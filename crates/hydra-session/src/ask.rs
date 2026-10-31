@@ -54,6 +54,11 @@ pub const QUIET_WAIT: Duration = Duration::from_secs(2);
 /// anyway: a stuck clock does not hold a caller for ever.
 pub const LONGEST_ROUNDTIME: Duration = Duration::from_secs(30);
 
+/// The least a roundtime wait sleeps toward its tick: a wake a hair before
+/// it, the clock still a second short, sleeps this and looks again rather
+/// than spinning.
+pub const TICK_SLACK: Duration = Duration::from_millis(5);
+
 /// One command's answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reply {
@@ -100,6 +105,9 @@ pub struct Listener {
     /// How many lines the player has sent since the join: a walker reads
     /// it to see the player taking the character over.
     player_sent: u64,
+    /// When the game last said something: a line or a prompt, as this
+    /// listener folded it. The quiet spell runs from here.
+    last_said: Instant,
     stop: CancellationToken,
 }
 
@@ -117,6 +125,7 @@ impl Listener {
             state: snapshot.state,
             heard: 0,
             player_sent: 0,
+            last_said: Instant::now(),
             stop,
         };
         listener.heard = listener.heard_so_far();
@@ -142,42 +151,41 @@ impl Listener {
     ///
     /// The connection or the session went, or the stop was cancelled.
     pub async fn ask(&mut self, line: &str, origin: Origin, wait: Duration) -> Result<Reply, Lost> {
+        self.ready().await?;
+        self.answer(line, origin, wait).await
+    }
+
+    /// What [`Self::ask`] waits for before it writes: any roundtime over,
+    /// then a quiet spell.
+    ///
+    /// # Errors
+    ///
+    /// The connection or the session went, or the stop was cancelled.
+    pub async fn ready(&mut self) -> Result<(), Lost> {
         self.out_of_roundtime().await?;
         self.quiet().await?;
         if self.stop.is_cancelled() {
             return Err(Lost::Stopped);
         }
-        if !self.handle.write(line, origin).await {
-            return Err(Lost::Connection);
-        }
-        let until = Instant::now() + wait;
-        // Nothing said before the echo is the answer.
-        loop {
-            let (_, sent) = self.hold_until(until).await?;
-            if sent.as_deref() == Some(line) {
-                break;
-            }
-            if Instant::now() >= until {
-                return Ok(Reply::default());
-            }
-        }
-        self.heard = self.heard_so_far();
+        Ok(())
+    }
+
+    /// Send `line` as `origin` now, waiting for nothing first, and collect
+    /// its answer as [`Self::ask`] does.
+    ///
+    /// # Errors
+    ///
+    /// The connection or the session went, or the stop was cancelled.
+    pub async fn answer(
+        &mut self,
+        line: &str,
+        origin: Origin,
+        wait: Duration,
+    ) -> Result<Reply, Lost> {
         let arrivals = self.state.arrivals;
-        let mut reply = Reply::default();
-        loop {
-            let (fresh, _) = self.hold_until(until).await?;
-            reply.lines.extend(fresh.lines);
-            if fresh.prompt && !reply.lines.is_empty() {
-                reply.prompt_closed = true;
-                break;
-            }
-            if Instant::now() >= until {
-                break;
-            }
-        }
-        // The roundtime and cast time the answer stated, read as each
-        // burst of it comes: the most seen is the command's own.
-        self.stated(&mut reply);
+        let Some(mut reply) = self.first_answer(line, origin, wait).await? else {
+            return Ok(Reply::default());
+        };
         // The rest of the answer: what comes while the roundtime it
         // stated lasts, then until a quiet spell.
         let most = Instant::now() + LONGEST_ROUNDTIME;
@@ -200,6 +208,81 @@ impl Listener {
         }
         reply.arrived = self.state.arrivals != arrivals;
         Ok(reply)
+    }
+
+    /// Write `line` as `origin` now, waiting for nothing: neither the echo
+    /// nor an answer.
+    ///
+    /// # Errors
+    ///
+    /// The connection or the session went.
+    pub async fn send(&mut self, line: &str, origin: Origin) -> Result<(), Lost> {
+        if self.handle.write(line, origin).await {
+            Ok(())
+        } else {
+            Err(Lost::Connection)
+        }
+    }
+
+    /// The main-window lines the game finishes until `until`, in order,
+    /// the state kept current as they come.
+    ///
+    /// # Errors
+    ///
+    /// The connection or the session went, or the stop was cancelled.
+    pub async fn lines_until(&mut self, until: Instant) -> Result<Vec<ChunkLine>, Lost> {
+        let mut lines = Vec::new();
+        while Instant::now() < until {
+            let (fresh, _) = self.hold_until(until).await?;
+            lines.extend(fresh.lines);
+        }
+        Ok(lines)
+    }
+
+    /// Send `line` as `origin` now and take its answer to the first prompt
+    /// after a line, with the roundtime stated by then: nothing held open
+    /// after it. `None` when the line was not seen to go out within `wait`.
+    ///
+    /// # Errors
+    ///
+    /// The connection or the session went, or the stop was cancelled.
+    pub async fn first_answer(
+        &mut self,
+        line: &str,
+        origin: Origin,
+        wait: Duration,
+    ) -> Result<Option<Reply>, Lost> {
+        if !self.handle.write(line, origin).await {
+            return Err(Lost::Connection);
+        }
+        let until = Instant::now() + wait;
+        // Nothing said before the echo is the answer.
+        loop {
+            let (_, sent) = self.hold_until(until).await?;
+            if sent.as_deref() == Some(line) {
+                break;
+            }
+            if Instant::now() >= until {
+                return Ok(None);
+            }
+        }
+        self.heard = self.heard_so_far();
+        let mut reply = Reply::default();
+        loop {
+            let (fresh, _) = self.hold_until(until).await?;
+            reply.lines.extend(fresh.lines);
+            if fresh.prompt && !reply.lines.is_empty() {
+                reply.prompt_closed = true;
+                break;
+            }
+            if Instant::now() >= until {
+                break;
+            }
+        }
+        // The roundtime and cast time the answer stated, read as each
+        // burst of it comes: the most seen is the command's own.
+        self.stated(&mut reply);
+        Ok(Some(reply))
     }
 
     /// The roundtime and cast time the game states now, kept on `reply`
@@ -225,15 +308,28 @@ impl Listener {
     ///
     /// The connection or the session went, or the stop was cancelled.
     pub async fn quiet(&mut self) -> Result<(), Lost> {
+        // What is already waiting is folded first, so the spell runs from
+        // the game's last word and not from one not yet read.
+        self.drain().await?;
         let most = Instant::now() + QUIET_WAIT;
-        let mut quiet = Instant::now() + SETTLE;
-        while Instant::now() < quiet.min(most) {
-            let (fresh, _) = self.hold_until(quiet.min(most)).await?;
-            if !fresh.lines.is_empty() || fresh.prompt {
-                quiet = Instant::now() + SETTLE;
-            }
+        while Instant::now() < (self.last_said + SETTLE).min(most) {
+            self.hold_until((self.last_said + SETTLE).min(most)).await?;
         }
         Ok(())
+    }
+
+    /// Fold every event already waiting, waiting for none.
+    async fn drain(&mut self) -> Result<(), Lost> {
+        loop {
+            match self.events.try_recv() {
+                Ok(event) => {
+                    self.take(Ok(event)).await?;
+                }
+                Err(broadcast::error::TryRecvError::Empty) => return Ok(()),
+                Err(broadcast::error::TryRecvError::Closed) => return Err(Lost::Connection),
+                Err(broadcast::error::TryRecvError::Lagged(_)) => self.rejoin().await?,
+            }
+        }
     }
 
     /// Fold what the game says for `most`, so the state is current.
@@ -258,16 +354,14 @@ impl Listener {
     pub async fn out_of_roundtime(&mut self) -> Result<(), Lost> {
         let until = Instant::now() + LONGEST_ROUNDTIME;
         loop {
-            let left = self
-                .state
-                .casttime_remaining()
-                .unwrap_or(0)
-                .max(self.state.roundtime_remaining().unwrap_or(0));
-            if left == 0 || Instant::now() >= until {
+            let left = self.state.until_out_of_roundtime().unwrap_or_default();
+            if left.is_zero() || Instant::now() >= until {
                 return Ok(());
             }
-            let beat = Duration::from_millis(250).max(Duration::from_secs(u64::from(left)) / 2);
-            self.hold(beat.min(until - Instant::now())).await?;
+            // To the tick, and looked at again on whatever comes before it:
+            // a new roundtime moves the end.
+            let tick = Instant::now() + left.max(TICK_SLACK);
+            self.hold_until(tick.min(until)).await?;
         }
     }
 
@@ -280,8 +374,23 @@ impl Listener {
             () = tokio::time::sleep_until(until.into()) => return Ok((Fresh::default(), None)),
             event = self.events.recv() => event,
         };
+        self.take(event).await
+    }
+
+    /// Take one event received: the lines it finished and whether it was
+    /// a prompt, or the line it echoed when it was a send.
+    async fn take(
+        &mut self,
+        event: Result<Event, RecvError>,
+    ) -> Result<(Fresh, Option<String>), Lost> {
         match event {
-            Ok(Event::Frame(frame)) => Ok((self.fold(&frame), None)),
+            Ok(Event::Frame(frame)) => {
+                let fresh = self.fold(&frame);
+                if !fresh.lines.is_empty() || fresh.prompt {
+                    self.last_said = Instant::now();
+                }
+                Ok((fresh, None))
+            }
             Ok(Event::Sent { line, origin }) => {
                 if origin == Origin::Player {
                     self.player_sent += 1;
@@ -308,6 +417,8 @@ impl Listener {
         self.state = snapshot.state;
         self.events = events;
         self.heard = self.heard_so_far();
+        // What was lost may have been the game talking.
+        self.last_said = Instant::now();
         Ok(())
     }
 

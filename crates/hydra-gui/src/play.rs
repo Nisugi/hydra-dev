@@ -108,6 +108,9 @@ pub(crate) enum Asked {
     /// Bring this rule, made from a line, to the Streams page to be looked
     /// over and saved: *Send lines like this to*.
     StreamRule(Box<crate::stream_editor::Brought>),
+    /// Fights kept in the story as well as combat (`true`), or moved out
+    /// of it: the stream rule that takes them changed.
+    KeepCombat(bool),
 }
 
 /// What a play window shows this frame.
@@ -147,6 +150,9 @@ pub(crate) struct PlayView<'a> {
     /// The streams the stream rules make, offered for a window beside the
     /// game's and those it has heard.
     pub(crate) streams: &'a [String],
+    /// Whether fights stay in the story as well as combat; `None` while no
+    /// stream rule takes them.
+    pub(crate) combat_kept: Option<bool>,
 }
 
 /// How banners are shown now, as the *Banners* page says: set each frame
@@ -573,7 +579,11 @@ impl Play {
             view.presets,
             &received,
         );
-        changed |= self.right_click(ui.ctx(), area, (view.others, &received, view.streams));
+        changed |= self.right_click(
+            ui.ctx(),
+            area,
+            (view.others, &received, view.streams, view.combat_kept),
+        );
         self.object_menu(ui.ctx(), view);
         self.calibrator(ui.ctx());
         crate::carry::show(ui.ctx(), session);

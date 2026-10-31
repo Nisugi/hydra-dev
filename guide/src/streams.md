@@ -20,7 +20,28 @@ The log follows the rules too: a line a rule moved is written as
 One rule is built in: **Combat** copies every line of the story that comes
 while you fight to a stream named `combat`. Add its window from the play
 window's **Menu › Layout › Add a widget**, under *Streams*; the story keeps
-the lines too. Edit the rule, or switch it off, on the Streams page.
+the lines too. Edit the rule, or switch it off, on the Streams page. To
+take fights out of the story, untick **Keep fights in the story** on the
+combat window's right-click menu.
+
+A script's attacks go with their fight: bigshot's `fire`, `cman` or
+`incant`, as Lich echoes them, when the answer was a fight. A `gemstone
+list` or a `cman` that answers with no fight stays in the story. A stance
+or a target, yours or a script's, goes to combat with its answer while a
+hostile creature is in the room. Your own typed attacks stay where you
+typed them. The rule lists the words it goes by: **Script attacks** and
+**Setting up**, shown while *there is fighting* is ticked.
+
+## Searches and skins in a window of their own
+
+A second rule is built in: **Loot** copies every line of a search or a
+skin to a stream named `loot`, the creature fading away and the prompt with
+it, and the `loot`, `search` or `skin` that asked for it, yours or a
+script's. Nothing leaves the story. The weapon swaps around a skin are no
+search or skin, and stay where they are. A rules file made before the Loot
+rule was built in is given it once; delete it on the Streams page and it
+stays gone. Its condition, *a creature is searched or skinned*, is one any
+rule can ask for.
 
 ## Send a line somewhere else
 

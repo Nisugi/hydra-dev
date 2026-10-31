@@ -339,12 +339,16 @@ fn a_rule_brought_from_a_line_is_saved_on_the_streams_page() {
         Some(&brought.rule),
         "tried first"
     );
-    assert_eq!(rules.streams(), ["ambients", "combat"]);
+    assert_eq!(rules.streams(), ["ambients", "combat", "loot"]);
     crate::store::flush();
     let written = hydra_session::stream_rules::Rules::load(&data).expect("written");
     assert_eq!(
         written.rules,
-        [brought.rule, hydra_session::stream_rules::Rule::fighting()]
+        [
+            brought.rule,
+            hydra_session::stream_rules::Rule::fighting(),
+            hydra_session::stream_rules::Rule::looting()
+        ]
     );
     drop(harness);
     let _ = std::fs::remove_dir_all(&data);

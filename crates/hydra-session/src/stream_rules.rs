@@ -17,13 +17,26 @@
 //! to its stream's windows, and leaves the stream the game sent it to unless
 //! the rule copies it.
 //!
-//! With no file, the rules are [`Rules::default`]: the one built in, every
-//! main line of a chunk with fighting in it to `combat`, kept in main too.
-//! A file is the whole list: the built-in rule is in it to edit, or not.
+//! With no file, the rules are [`Rules::default`]: the two built in, every
+//! main line of a chunk with fighting in it to `combat`, and every main line
+//! of a chunk with a search or a skin in it to `loot`, each kept in main
+//! too. A file is the whole list: the built-in rules are in it to edit, or
+//! not. A file read before the loot rule was built in is given it once
+//! ([`Rules::parse`]).
 //!
 //! A rule can be made from a line the player points at ([`Rule::like`]):
 //! its words as they are, with the names in it and its numbers loosened, so
 //! it takes the lines like it.
+//!
+//! A command goes with its chunk to the stream of the rule that takes
+//! fights ([`Rules::command`]): a script's attack, by its first word
+//! ([`FIGHT_COMMANDS`]), when the chunk it went out in had fighting in it;
+//! a stance or a target, whoever sent it ([`SETUP_COMMANDS`]), while a
+//! hostile creature is in the room, and the chunk it went out in with it.
+//! The player's own attacks stay where they were typed. A search or a skin,
+//! whoever sent it ([`LOOT_COMMANDS`]), goes with its chunk to the rule
+//! that takes loot. A command is logged as it was sent, whatever its
+//! stream.
 //!
 //! The log's past lines are sorted again as they are read back
 //! ([`Compiled::sort_past`]): a line written before a rule that takes it was
@@ -44,6 +57,9 @@ pub const FILE: &str = "stream_rules.toml";
 
 /// The stream the built-in rule sorts fighting into.
 pub const COMBAT: &str = "combat";
+
+/// The stream the built-in rule sorts searches and skins into.
+pub const LOOT: &str = "loot";
 
 /// One rule: what lines it matches, and the stream it puts them in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +85,10 @@ pub struct Rule {
     /// Only the lines of a chunk the combat reader found fighting in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fighting: bool,
+    /// Only the lines of a chunk the loot reader found a creature searched
+    /// or skinned in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub looting: bool,
     /// Only the lines the combat reader marked: a flare, a status landing
     /// on the character, a killing blow.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -86,6 +106,79 @@ pub struct Rule {
     /// Not used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
+    /// For a rule that takes fights: the first words of a script's
+    /// commands that go with their fight. For a rule that takes loot: of
+    /// the commands, anyone's, that go with their search or skin. `None` is
+    /// [`FIGHT_COMMANDS`] or [`LOOT_COMMANDS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Vec<String>>,
+    /// For a rule that takes fights: the first words of the commands, the
+    /// player's or a script's, that take their chunk with them while a
+    /// hostile creature is in the room. `None` is [`SETUP_COMMANDS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Vec<String>>,
+}
+
+/// The first words of a script's commands that go with their fight, as the
+/// rule that takes fights has them when it names none: the attacks, the
+/// combat skills, the spells cast. A spell number alone is `incant`'s.
+pub const FIGHT_COMMANDS: &[&str] = &[
+    "aim",
+    "ambush",
+    "attack",
+    "bearhug",
+    "cast",
+    "channel",
+    "cman",
+    "curse",
+    "evoke",
+    "feat",
+    "fire",
+    "gemstone",
+    "hurl",
+    "incant",
+    "kill",
+    "mstrike",
+    "prep",
+    "prepare",
+    "quickstrike",
+    "sacrifice",
+    "shield",
+    "smite",
+    "stomp",
+    "throw",
+    "warcry",
+    "wave",
+    "weapon",
+];
+
+/// The first words of the commands that go with their search or skin, as
+/// the rule that takes loot has them when it names none.
+pub const LOOT_COMMANDS: &[&str] = &["loot", "search", "skin"];
+
+/// The first words of the commands that take their chunk with them while a
+/// hostile creature is in the room, as the rule that takes fights has them
+/// when it names none.
+pub const SETUP_COMMANDS: &[&str] = &["stance", "target"];
+
+/// Whether `text`, a command, begins with a word of `list`, or of
+/// `built_in` when the rule names none; a spell number alone is
+/// `incant`'s.
+fn begins_with(text: &str, list: Option<&Vec<String>>, built_in: &[&str]) -> bool {
+    let Some(word) = text.split_whitespace().next() else {
+        return false;
+    };
+    let word = if word.bytes().all(|byte| byte.is_ascii_digit()) {
+        "incant".to_owned()
+    } else {
+        word.to_ascii_lowercase()
+    };
+    match list {
+        Some(list) => list
+            .iter()
+            .any(|listed| listed.trim().eq_ignore_ascii_case(&word)),
+        None => built_in.contains(&word.as_str()),
+    }
 }
 
 impl Rule {
@@ -99,11 +192,39 @@ impl Rule {
             regex: None,
             from: Some(crate::player_log::MAIN.to_owned()),
             fighting: true,
+            looting: false,
             marked: false,
             creature: Vec::new(),
             to: COMBAT.to_owned(),
             copy: true,
             off: false,
+            commands: None,
+            setup: None,
+        }
+    }
+
+    /// The built-in rule: every main line of a chunk with a search or a
+    /// skin in it to [`LOOT`], kept in main too.
+    #[must_use]
+    pub fn looting() -> Self {
+        Self {
+            name: "Loot".to_owned(),
+            fighting: false,
+            looting: true,
+            to: LOOT.to_owned(),
+            ..Self::fighting()
+        }
+    }
+
+    /// The first words its commands go by when it names none:
+    /// [`LOOT_COMMANDS`] for a rule that takes loot, [`FIGHT_COMMANDS`]
+    /// else.
+    #[must_use]
+    pub fn commands_built_in(&self) -> &'static [&'static str] {
+        if self.looting && !self.fighting {
+            LOOT_COMMANDS
+        } else {
+            FIGHT_COMMANDS
         }
     }
 
@@ -124,12 +245,41 @@ impl Rule {
             regex: Some(like(text, names)),
             from: from.map(str::to_owned),
             fighting: false,
+            looting: false,
             marked: false,
             creature: Vec::new(),
             to: to.to_owned(),
             copy: false,
             off: false,
+            commands: None,
+            setup: None,
         }
+    }
+
+    /// Whether it puts every main line of a fight's chunk in [`COMBAT`]:
+    /// in use, asking for fighting and nothing of the line.
+    fn takes_fights(&self) -> bool {
+        !self.off
+            && self.fighting
+            && !self.looting
+            && self.to == COMBAT
+            && self.text.is_none()
+            && self.regex.is_none()
+            && !self.marked
+            && self.creature.is_empty()
+    }
+
+    /// Whether it puts every main line of a search's or a skin's chunk
+    /// somewhere: in use, asking for that and nothing of the line.
+    fn takes_loot(&self) -> bool {
+        !self.off
+            && self.looting
+            && !self.fighting
+            && !self.to.trim().is_empty()
+            && self.text.is_none()
+            && self.regex.is_none()
+            && !self.marked
+            && self.creature.is_empty()
     }
 
     /// Whether it can be used.
@@ -246,28 +396,42 @@ fn numbers_loosened(words: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
+    /// The loot rule built in ([`Rule::looting`]) was given to the list
+    /// once: taken out, it stays out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loot_given: bool,
     /// Each `[[rule]]`, first tried first.
     #[serde(default, rename = "rule")]
     pub rules: Vec<Rule>,
 }
 
 impl Default for Rules {
-    /// The one built in ([`Rule::fighting`]).
+    /// The two built in ([`Rule::fighting`], [`Rule::looting`]).
     fn default() -> Self {
         Self {
-            rules: vec![Rule::fighting()],
+            loot_given: true,
+            rules: vec![Rule::fighting(), Rule::looting()],
         }
     }
 }
 
 impl Rules {
-    /// The rules `text`, a file's, holds.
+    /// The rules `text`, a file's, holds: with the loot rule built in after
+    /// the rules there when the file was written before it was
+    /// ([`Self::loot_given`]).
     ///
     /// # Errors
     ///
     /// Why it is not a rules file, in TOML's words.
     pub fn parse(text: &str) -> Result<Self, String> {
-        toml::from_str(text).map_err(|why| why.to_string())
+        let mut rules: Self = toml::from_str(text).map_err(|why| why.to_string())?;
+        if !rules.loot_given {
+            rules.loot_given = true;
+            if !rules.rules.iter().any(|rule| rule.looting) {
+                rules.rules.push(Rule::looting());
+            }
+        }
+        Ok(rules)
     }
 
     /// The rules as a file holds them.
@@ -293,6 +457,77 @@ impl Rules {
             Err(why) => Err(format!("{}: {why}", path.display())),
         }
     }
+
+    /// Whether the rules that put a fight's chunk in [`COMBAT`] keep it
+    /// in main too: `None` while none in use does. Those rules ask for
+    /// fighting and nothing of the line.
+    #[must_use]
+    pub fn combat_kept(&self) -> Option<bool> {
+        self.rules
+            .iter()
+            .find(|rule| rule.takes_fights())
+            .map(|rule| rule.copy)
+    }
+
+    /// Whether `text`, a command sent in a chunk while a hostile creature
+    /// is in the room, takes that chunk to the rule that takes fights: a
+    /// stance, a target ([`SETUP_COMMANDS`]).
+    #[must_use]
+    pub fn sets_up(&self, text: &str) -> bool {
+        self.rules
+            .iter()
+            .filter(|rule| rule.takes_fights())
+            .any(|rule| begins_with(text, rule.setup.as_ref(), SETUP_COMMANDS))
+    }
+
+    /// Where `command` goes with its chunk: to the stream of the first rule
+    /// that takes fights and lists it. A script's attack goes with a chunk
+    /// that had fighting in it ([`FIGHT_COMMANDS`]); a command that sets
+    /// up ([`Self::sets_up`]) with a chunk it took.
+    #[must_use]
+    pub fn command(&self, command: &Command<'_>) -> Option<Sorted<'_>> {
+        self.rules
+            .iter()
+            .find(|rule| {
+                if rule.takes_fights() {
+                    (command.by_script
+                        && command.fighting
+                        && begins_with(command.text, rule.commands.as_ref(), FIGHT_COMMANDS))
+                        || (command.set_up
+                            && begins_with(command.text, rule.setup.as_ref(), SETUP_COMMANDS))
+                } else {
+                    rule.takes_loot()
+                        && command.looted
+                        && begins_with(command.text, rule.commands.as_ref(), LOOT_COMMANDS)
+                }
+            })
+            .map(|rule| Sorted {
+                to: &rule.to,
+                copy: rule.copy,
+            })
+    }
+
+    /// The rules that put a fight's chunk in [`COMBAT`] made to keep it in
+    /// main too (`keep`), or to move it: what was done.
+    ///
+    /// # Errors
+    ///
+    /// No rule in use puts fights in combat.
+    pub fn keep_combat(&mut self, keep: bool) -> Result<String, String> {
+        let mut found = false;
+        for rule in self.rules.iter_mut().filter(|rule| rule.takes_fights()) {
+            rule.copy = keep;
+            found = true;
+        }
+        if !found {
+            return Err("No stream rule puts fights in combat.".to_owned());
+        }
+        Ok(if keep {
+            "Fights are kept in the story as well as combat.".to_owned()
+        } else {
+            "Fights are moved to combat, out of the story while a combat window is open.".to_owned()
+        })
+    }
 }
 
 /// A line to sort, and what is known of it.
@@ -306,8 +541,30 @@ pub struct Line<'a> {
     pub links: &'a [LogLink],
     /// It came in a chunk the combat reader found fighting in.
     pub fighting: bool,
+    /// It came in a chunk the loot reader found a creature searched or
+    /// skinned in.
+    pub looted: bool,
     /// The combat reader marked it.
     pub marked: bool,
+}
+
+/// A command sent in a chunk, and what is known of the chunk.
+#[derive(Clone, Copy, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each a thing known of the command or its chunk"
+)]
+pub struct Command<'a> {
+    /// What was sent.
+    pub text: &'a str,
+    /// A script sent it, not the player.
+    pub by_script: bool,
+    /// The combat reader found fighting in its chunk.
+    pub fighting: bool,
+    /// A command that sets up took its chunk ([`Rules::sets_up`]).
+    pub set_up: bool,
+    /// The loot reader found a creature searched or skinned in its chunk.
+    pub looted: bool,
 }
 
 /// A line a rule sorted, as the windows are told it.
@@ -334,10 +591,15 @@ pub struct Sorted<'a> {
 
 /// One rule, ready to match.
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each a condition or a choice of the rule's own"
+)]
 struct Built {
     find: Option<regex::Regex>,
     from: Option<String>,
     fighting: bool,
+    looting: bool,
     marked: bool,
     kinds: Vec<MessageKind>,
     to: String,
@@ -369,13 +631,20 @@ impl Built {
             .map(str::trim)
             .filter(|from| !from.is_empty())
             .map(str::to_owned);
-        if find.is_none() && from.is_none() && !rule.fighting && !rule.marked && kinds.is_empty() {
+        if find.is_none()
+            && from.is_none()
+            && !rule.fighting
+            && !rule.looting
+            && !rule.marked
+            && kinds.is_empty()
+        {
             return Err("it would take every line: it gives nothing to match".to_owned());
         }
         Ok(Self {
             find,
             from,
             fighting: rule.fighting,
+            looting: rule.looting,
             marked: rule.marked,
             kinds,
             to: to.to_owned(),
@@ -388,6 +657,7 @@ impl Built {
     fn matches(&self, line: &Line<'_>) -> bool {
         self.from.as_deref().is_none_or(|from| from == line.stream)
             && (!self.fighting || line.fighting)
+            && (!self.looting || line.looted)
             && (!self.marked || line.marked)
             && self
                 .find
@@ -496,13 +766,14 @@ impl Compiled {
     }
 
     /// Where the first rule that can be tried on a line read back from the
-    /// log matches `line` puts it: one asking whether there was fighting or a
-    /// mark is passed over, as a past line cannot say. `None` when none does.
+    /// log matches `line` puts it: one asking whether there was fighting,
+    /// looting or a mark is passed over, as a past line cannot say. `None`
+    /// when none does.
     #[must_use]
     pub fn sort_past(&self, line: &Line<'_>) -> Option<Sorted<'_>> {
         self.rules
             .iter()
-            .filter(|rule| !rule.fighting && !rule.marked)
+            .filter(|rule| !rule.fighting && !rule.looting && !rule.marked)
             .find(|rule| rule.matches(line))
             .map(|rule| Sorted {
                 to: &rule.to,
@@ -582,6 +853,7 @@ mod tests {
             text,
             links: &[],
             fighting: false,
+            looted: false,
             marked: false,
         }
     }
@@ -593,12 +865,132 @@ mod tests {
             regex: None,
             from: None,
             fighting: false,
+            looting: false,
             marked: false,
             creature: Vec::new(),
             to: to.to_owned(),
             copy: false,
             off: false,
+            commands: None,
+            setup: None,
         }
+    }
+
+    /// A script's attack goes with its fight, a stance with a hostile
+    /// creature by; the player's own attack, a command not listed, and a
+    /// chunk with no fighting keep theirs where they are.
+    #[test]
+    fn a_command_goes_with_its_fight() {
+        let mut rules = Rules::default();
+        rules.keep_combat(false).expect("the rule built in");
+        let fire = |by_script, fighting| Command {
+            text: "fire #1160177756",
+            by_script,
+            fighting,
+            set_up: false,
+            looted: false,
+        };
+        let sorted = rules.command(&fire(true, true)).expect("a script's shot");
+        assert_eq!((sorted.to, sorted.copy), (COMBAT, false));
+        assert!(rules.command(&fire(false, true)).is_none(), "the player's");
+        assert!(rules.command(&fire(true, false)).is_none(), "no fighting");
+        let spell = Command {
+            text: "1030",
+            ..fire(true, true)
+        };
+        assert!(
+            rules.command(&spell).is_some(),
+            "a spell number is incant's"
+        );
+        let looked = Command {
+            text: "look",
+            ..fire(true, true)
+        };
+        assert!(rules.command(&looked).is_none());
+        assert!(rules.sets_up("stance offensive"));
+        assert!(!rules.sets_up("gemstone list"));
+        let stance = Command {
+            text: "stance offensive",
+            by_script: false,
+            fighting: false,
+            set_up: true,
+            looted: false,
+        };
+        assert!(
+            rules.command(&stance).is_some(),
+            "typed, with a creature by"
+        );
+        rules.rules[0].commands = Some(vec!["Volley".to_owned()]);
+        assert!(
+            rules.command(&fire(true, true)).is_none(),
+            "the rule's own list"
+        );
+        let volley = Command {
+            text: "volley #1",
+            ..fire(true, true)
+        };
+        assert!(rules.command(&volley).is_some());
+    }
+
+    /// The loot rule built in copies a search's or a skin's chunk, and its
+    /// command whoever sent it; a file written before it is given it once,
+    /// and one that took it out keeps it out.
+    #[test]
+    fn a_search_and_a_skin_are_copied_to_loot() {
+        let (compiled, problems) = Compiled::new(&Rules::default());
+        assert!(problems.is_empty(), "{problems:?}");
+        let search = Line {
+            looted: true,
+            ..line("main", "You search the triton psionicist.")
+        };
+        assert_eq!(
+            compiled.sort(&search),
+            Some(Sorted {
+                to: LOOT,
+                copy: true
+            })
+        );
+        assert_eq!(compiled.sort(&line("main", "You search the triton.")), None);
+        let skin = Command {
+            text: "skin #1160646007",
+            by_script: false,
+            fighting: false,
+            set_up: false,
+            looted: true,
+        };
+        let sorted = compiled.rules().command(&skin).expect("the player's skin");
+        assert_eq!((sorted.to, sorted.copy), (LOOT, true));
+        let old = Rules::parse("[[rule]]\nname = \"Combat\"\nfighting = true\nto = \"combat\"\n")
+            .expect("parsed");
+        assert!(old.loot_given);
+        assert_eq!(old.rules.last(), Some(&Rule::looting()));
+        let without = Rules::parse(
+            "loot_given = true\n[[rule]]\nname = \"Combat\"\nfighting = true\nto = \"combat\"\n",
+        )
+        .expect("parsed");
+        assert_eq!(without.rules.len(), 1, "taken out stays out");
+        let written = Rules::default().to_toml().expect("written");
+        assert_eq!(Rules::parse(&written), Ok(Rules::default()));
+    }
+
+    /// The rule that takes fights keeps them in main or moves them as
+    /// asked; a rule not in use, or one asking of the line, is not it.
+    #[test]
+    fn fights_are_kept_or_moved_by_the_rule_that_takes_them() {
+        let mut rules = Rules::default();
+        assert_eq!(rules.combat_kept(), Some(true));
+        assert!(rules.keep_combat(false).is_ok());
+        assert_eq!(rules.combat_kept(), Some(false));
+        rules.rules[0].off = true;
+        assert_eq!(rules.combat_kept(), None, "a rule not in use");
+        assert!(rules.keep_combat(true).is_err());
+        let mut howls = Rule::fighting();
+        howls.text = Some("howls".to_owned());
+        let rules = Rules {
+            loot_given: true,
+            rules: vec![howls],
+        };
+        assert_eq!(rules.combat_kept(), None, "a rule asking of the line");
     }
 
     /// With no file, the one rule built in: main lines of a chunk with
@@ -675,6 +1067,7 @@ mod tests {
     #[test]
     fn marks_and_the_bestiary_sort_lines() {
         let rules = Rules {
+            loot_given: true,
             rules: vec![
                 Rule {
                     marked: true,
@@ -727,6 +1120,7 @@ mod tests {
     #[test]
     fn a_rule_that_cannot_be_used_is_left_out_and_said() {
         let rules = Rules {
+            loot_given: true,
             rules: vec![
                 Rule {
                     regex: Some("(".to_owned()),
@@ -768,9 +1162,9 @@ mod tests {
         );
     }
 
-    /// The file: the rules in order, as written and read back; an unknown
-    /// key refused; an empty file no rules at all, and no file the one
-    /// built in.
+    /// The file: the rules in order, as written and read back, the loot
+    /// rule given to one written before it; an unknown key refused; an
+    /// empty file the loot rule alone, and no file the two built in.
     #[test]
     fn the_rules_file_reads_back_as_written() {
         let text = r#"
@@ -788,13 +1182,14 @@ to = "combat"
 copy = true
 "#;
         let rules = Rules::parse(text).expect("rules");
-        assert_eq!(rules.rules.len(), 2);
+        assert_eq!(rules.rules.len(), 3);
         assert_eq!(rules.rules[0].name, "Howls");
         assert_eq!(rules.rules[1], Rule::fighting());
+        assert_eq!(rules.rules[2], Rule::looting());
         let again = Rules::parse(&rules.to_toml().expect("written")).expect("read back");
         assert_eq!(again, rules);
         assert!(Rules::parse("[[rule]]\nname = \"x\"\nto = \"y\"\ncolour = 1\n").is_err());
-        assert!(Rules::parse("").expect("empty").rules.is_empty());
+        assert_eq!(Rules::parse("").expect("empty").rules, [Rule::looting()]);
         let dir = std::env::temp_dir().join(format!("hydra-stream-rules-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Rules::load(&dir), Ok(Rules::default()));
@@ -831,6 +1226,7 @@ copy = true
             (Some("main"), "ambients", false)
         );
         let (compiled, problems) = Compiled::new(&Rules {
+            loot_given: true,
             rules: vec![rule.clone()],
         });
         assert!(problems.is_empty(), "{problems:?}");
@@ -892,6 +1288,7 @@ copy = true
             ..howl.clone()
         };
         let (compiled, _) = Compiled::new(&Rules {
+            loot_given: true,
             rules: vec![Rule::fighting(), marked_howl, howl],
         });
         let past = line("main", "A warg howls.");
@@ -917,6 +1314,7 @@ copy = true
         };
         assert!(to_main.check().is_err());
         let (compiled, _) = Compiled::new(&Rules {
+            loot_given: true,
             rules: vec![to_main.clone()],
         });
         assert_eq!(compiled.rules().rules, [to_main], "kept as written");

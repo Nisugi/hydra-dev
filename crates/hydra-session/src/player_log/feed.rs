@@ -54,6 +54,18 @@ const ROOM_DESC: &str = "roomDesc";
 /// memory.
 pub const MAX_HELD: usize = 512;
 
+/// What a closed chunk was, as the stream rules ask.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Chunk {
+    /// The combat reader found fighting in it
+    /// ([`crate::stream_rules::fought`]).
+    pub fighting: bool,
+    /// A hostile creature is in the room.
+    pub hostile: bool,
+    /// The loot reader found a creature searched or skinned in it.
+    pub looted: bool,
+}
+
 /// Which feeds are written to disk.
 ///
 /// A set of what is switched OFF, so that a stream nobody has heard of is
@@ -315,40 +327,65 @@ impl Feed {
             room,
         });
         if self.held.len() >= MAX_HELD {
-            self.close(false, &[]);
+            self.close(Chunk::default(), &[]);
         }
     }
 
     /// The prompt closed the chunk: write what was held, each line sorted by
-    /// the stream rules. `fighting` is whether the chunk had fighting in it
-    /// ([`crate::stream_rules::fought`]), and `marks` the lines the combat
-    /// reader marked, by their text.
-    pub fn close(&mut self, fighting: bool, marks: &[LineMark]) {
+    /// the stream rules, as `chunk` says what it was; `marks` the lines the
+    /// combat reader marked, by their text.
+    ///
+    /// A command goes with its chunk ([`crate::stream_rules::Rules::command`]);
+    /// a stance or a target sent while a hostile creature is by takes the
+    /// chunk as one with fighting in it. A command is logged as it was sent.
+    pub fn close(&mut self, chunk: Chunk, marks: &[LineMark]) {
+        let Chunk {
+            fighting,
+            hostile,
+            looted,
+        } = chunk;
         let held = std::mem::take(&mut self.held);
         self.notice(&held);
         let rules = self.rules.current();
+        let set_up = hostile
+            && held
+                .iter()
+                .any(|line| line.feed.starts_with(COMMANDS) && rules.rules().sets_up(&line.text));
+        let fought = fighting;
+        let fighting = fighting || set_up;
         // Each line sorted, written or not: the windows are told.
         let mut kept = Vec::with_capacity(held.len());
         for line in held {
             // A command is sorted by who sent it, a readout is no line.
-            let sortable =
-                !line.feed.starts_with(COMMANDS) && !READOUTS.contains(&line.feed.as_str());
+            let command = line.feed.starts_with(COMMANDS);
+            let sortable = !command && !READOUTS.contains(&line.feed.as_str());
             let marked = || {
                 let text = line.text.trim();
                 marks.iter().any(|mark| mark.text.trim() == text)
             };
-            let sorted = sortable
-                .then(|| {
-                    rules.sort(&Line {
-                        stream: &line.feed,
-                        text: &line.text,
-                        links: &line.links,
-                        fighting,
-                        marked: marked(),
-                    })
+            let sorted = if command {
+                rules.rules().command(&crate::stream_rules::Command {
+                    text: &line.text,
+                    by_script: super::sender(&line.feed) == Some(crate::Origin::Lich.sender()),
+                    fighting: fought,
+                    set_up,
+                    looted,
                 })
-                .flatten()
-                .filter(|sorted| sorted.to != line.feed);
+            } else {
+                sortable
+                    .then(|| {
+                        rules.sort(&Line {
+                            stream: &line.feed,
+                            text: &line.text,
+                            links: &line.links,
+                            fighting,
+                            looted,
+                            marked: marked(),
+                        })
+                    })
+                    .flatten()
+            }
+            .filter(|sorted| sorted.to != line.feed);
             if let Some(sorted) = sorted {
                 self.sorted.push(SortedLine {
                     stream: line.feed.clone(),
@@ -358,7 +395,10 @@ impl Feed {
                 });
             }
             if self.log.is_some() && self.capture.wants(&line.feed) {
-                kept.push((line, sorted.map(|sorted| sorted.to.to_owned())));
+                let to = sorted
+                    .filter(|_| !command)
+                    .map(|sorted| sorted.to.to_owned());
+                kept.push((line, to));
             }
         }
         let Some(log) = self.log.clone() else {
@@ -460,6 +500,6 @@ impl Drop for Feed {
     /// A connection that ends mid-chunk still logs what it saw: the last lines
     /// before a drop are the ones a reader goes looking for.
     fn drop(&mut self) {
-        self.close(false, &[]);
+        self.close(Chunk::default(), &[]);
     }
 }

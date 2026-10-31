@@ -248,6 +248,7 @@ async fn the_windows_are_told_what_the_rules_sorted() {
     use hydra_session::Event;
     use hydra_session::stream_rules::{Rule, Rules, SortedLine, StreamRules};
     let rules = Rules {
+        loot_given: true,
         rules: vec![Rule {
             name: "Flavour".to_owned(),
             text: Some("howls".to_owned()),

@@ -82,10 +82,13 @@ impl AliasEditor {
                 |ui| self.list(ui, &file, whose),
             );
             ui.separator();
-            egui::ScrollArea::vertical()
-                .id_salt("alias-pane")
-                .auto_shrink([false, false])
-                .show(ui, |ui| self.pane(ui, data, &file, whose));
+            // The pane laid top-down: inside the row it would flow sideways.
+            ui.vertical(|ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("alias-pane")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.pane(ui, data, &file, whose));
+            });
         });
     }
 

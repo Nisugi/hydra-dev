@@ -11,7 +11,8 @@
 //!
 //! **A right-click** on a window or a widget in one opens its menu: remove
 //! it, or add a tab beside it of a kind of its own group (a stream beside a
-//! stream); rename, save as a preset or remove a custom window; and one
+//! stream); on the combat stream, whether fights stay in the story too;
+//! rename, save as a preset or remove a custom window; and one
 //! **Advanced** entry, closed,
 //! for the character the widget follows. On a line of the game's, it first
 //! offers to send the lines like it to another stream: a stream rule made
@@ -82,6 +83,8 @@ enum Act {
     /// The lookout's line it was opened on forgotten (`forget`) or shown
     /// always (`always`): `.lookout`'s word.
     Lookout(&'static str),
+    /// Fights kept in the story as well as combat (`true`), or moved.
+    KeepCombat(bool),
 }
 
 impl Play {
@@ -195,13 +198,14 @@ impl Play {
 
     /// A right-click on a window or a widget in one, at the play `area`,
     /// opens its menu; the menu, while open, over everything. `own` are the
-    /// streams of the player's own a line could be sent to. Whether it
-    /// changed the layout.
+    /// streams of the player's own a line could be sent to; `combat_kept`
+    /// whether fights stay in the story too, `None` with no rule taking
+    /// them. Whether it changed the layout.
     pub(super) fn right_click(
         &mut self,
         context: &egui::Context,
         area: Rect,
-        (others, received, own): (&[Character], &[Widget], &[String]),
+        (others, received, own, combat_kept): (&[Character], &[Widget], &[String], Option<bool>),
     ) -> bool {
         let (secondary, pressed, pointer, escape) = context.input(|input| {
             (
@@ -239,7 +243,7 @@ impl Play {
             .show(context, |ui| {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
                     ui.set_min_width(170.0);
-                    act = items(ui, menu, layout, (others, received, own));
+                    act = items(ui, menu, layout, (others, received, own), combat_kept);
                 });
             });
         let outside = pressed && pointer.is_some_and(|at| !shown.response.rect.contains(at));
@@ -289,7 +293,8 @@ impl Play {
             | Act::WindowSettings
             | Act::Calibrate(..)
             | Act::SendLike(_)
-            | Act::Lookout(_) => {}
+            | Act::Lookout(_)
+            | Act::KeepCombat(_) => {}
         }
         true
     }
@@ -457,6 +462,7 @@ fn items(
     menu: &mut Menu,
     layout: &Layout,
     (others, received, own): (&[Character], &[Widget], &[String]),
+    combat_kept: Option<bool>,
 ) -> Option<Act> {
     let holder = layout.holder(menu.holder)?;
     let mut act = line_items(ui, menu, own);
@@ -465,6 +471,20 @@ fn items(
         .and_then(|placed| widget_in(layout, menu.holder, placed));
     if let (Some(placed), Some(widget)) = (menu.placed, widget) {
         act = act.or(widget_items(ui, menu, layout, (placed, widget), received));
+        if *widget == Widget::Stream(hydra_session::stream_rules::COMBAT.to_owned())
+            && let Some(kept) = combat_kept
+        {
+            let mut keep = kept;
+            if ui
+                .checkbox(&mut keep, "Keep fights in the story")
+                .on_hover_text(
+                    "Each fight's lines and prompt shown in the story as well as here;                      off, they leave the story while this window is open",
+                )
+                .changed()
+            {
+                act = Some(Act::KeepCombat(keep));
+            }
+        }
     }
     ui.separator();
     if ui
@@ -558,6 +578,7 @@ fn asked_of(act: &Act, line: Option<&crate::widget::lines::Pointed>, holder: u32
             holder,
         )))),
         (Act::SendLike(to), Some(line)) => Some(Asked::StreamRule(Box::new(line.brought(to)))),
+        (Act::KeepCombat(keep), _) => Some(Asked::KeepCombat(*keep)),
         (Act::Lookout(word), Some(line)) => {
             let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
             Some(Asked::Command(format!("lookout {word} {}", text.trim())))

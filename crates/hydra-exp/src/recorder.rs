@@ -36,7 +36,7 @@ pub fn start(handle: &SessionHandle, ledger: &Ledger, writer: Writer, who: &Who)
     }
     let handle = handle.clone();
     tokio::spawn(hydra_mem::task(hydra_mem::Part::Commands, async move {
-        run(&handle, &writer, &mut tracker).await;
+        Box::pin(run(&handle, &writer, &mut tracker)).await;
     }));
 }
 
