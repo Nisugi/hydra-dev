@@ -2,8 +2,8 @@
 //! handed to a thread of their own that writes them, so no game thread
 //! waits on the disk.
 //!
-//! The whole inventory is asked of the game quietly once the login burst is
-//! over, and every whole answer heard, whoever asked, goes to the recorder
+//! The whole inventory is asked of the game once the login burst is over,
+//! and every whole answer heard, whoever asked, goes to the recorder
 //! as what the character carries now. [`ask_inventory`] asks and waits for
 //! the answer, for whoever must have it before going on: a quit.
 
@@ -52,7 +52,7 @@ fn whole_answer(frame: &Frame) -> Option<Vec<Carried>> {
     Some(carried(&answer.items))
 }
 
-/// Ask the game quietly for the whole inventory and wait, up to
+/// Ask the game for the whole inventory and wait, up to
 /// [`ANSWER_WITHIN`], for its answer: whether it came. The answer reaches
 /// the recorder as every other does.
 pub async fn ask_inventory(handle: &SessionHandle) -> bool {
@@ -60,7 +60,7 @@ pub async fn ask_inventory(handle: &SessionHandle) -> bool {
         return false;
     };
     if !handle
-        .write_quietly(&format!("_inventory manager {}", token()), Origin::Player)
+        .write(&format!("_inventory manager {}", token()), Origin::Player)
         .await
     {
         return false;
@@ -119,10 +119,14 @@ async fn listen(handle: &SessionHandle, tx: mpsc::Sender<Sent>) {
             Ok(Event::StateChanged(State::Ready)) => {
                 // The login burst is over: what the character carries now,
                 // for the walk against what it carried at the last quit.
+                // Not asked quietly: the answer is a frame of its own that
+                // the story never shows, the client's `_` command is never
+                // echoed, and a quiet ask would leave out the login's news
+                // still coming.
                 let asker = handle.clone();
                 tokio::spawn(async move {
                     let _ = asker
-                        .write_quietly(&format!("_inventory manager {}", token()), Origin::Player)
+                        .write(&format!("_inventory manager {}", token()), Origin::Player)
                         .await;
                 });
                 continue;

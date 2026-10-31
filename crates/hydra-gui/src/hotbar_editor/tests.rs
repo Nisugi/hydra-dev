@@ -186,3 +186,25 @@ fn the_editor_as_drawn() {
     harness.run();
     crate::fixture::picture(&mut harness, "hotbar_editor");
 }
+
+/// A new bar's name cleared to type another keeps the form, and a bar
+/// with no name is never saved.
+#[test]
+fn a_new_bar_keeps_its_form_with_its_name_cleared() {
+    let mut editor = Editor::default();
+    shown(&mut editor, &["+ New bar"]);
+    editor.draft.buttons.push(Button {
+        id: "look".to_owned(),
+        label: "Look".to_owned(),
+        command: "look".to_owned(),
+        ..Button::default()
+    });
+    editor.draft.name.clear();
+    let asked = shown(&mut editor, &["Save bar"]);
+    let [Asked::Save { bar, .. }] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(bar.name, "");
+    let mut hotbars = crate::hotbars::Hotbars::default();
+    assert!(hotbars.save_bar(bar, false, None).is_err());
+}

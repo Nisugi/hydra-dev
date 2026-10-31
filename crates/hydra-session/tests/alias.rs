@@ -125,3 +125,33 @@ async fn a_broken_file_and_a_dropped_rest_are_said() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An `rt` straight after a command waits for the game to answer it: the
+/// roundtime the answer states is waited out, and the rest goes when it
+/// ends, never before the answer has come.
+#[tokio::test(start_paused = true)]
+async fn rt_after_a_command_waits_for_its_answer() {
+    let dir = data("rt", &[("v", "weapon volley\rrt\rraise longbow")]);
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    assert!(handle.set_aliases(Aliases::new(dir.clone(), ME.to_owned())));
+    tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    game.hold_replies();
+    game.answer(
+        "weapon volley",
+        b"Roundtime: 3 sec.\n<roundTime value='103'/><prompt time=\"100\">R&gt;</prompt>\n",
+    );
+    handle.send_typed("v").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(game.lines(), ["weapon volley"], "not before the answer");
+    game.release_one();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(game.lines(), ["weapon volley"], "not in its roundtime");
+    game.release_replies();
+    game.say(b"<prompt time=\"104\">&gt;</prompt>\n");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(game.lines(), ["weapon volley", "raise longbow"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

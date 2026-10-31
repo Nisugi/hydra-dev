@@ -74,6 +74,9 @@ pub(crate) struct Editor {
     kept: Bar,
     /// Where the form's bar is kept: the character's own file.
     own: bool,
+    /// A new bar is in the form: it stays there with its name cleared,
+    /// until it is saved or another is chosen.
+    begun: bool,
     /// The button chosen, and the state open, in the form.
     button: button::Form,
     /// The effects' names the character has had while the editor was open.
@@ -185,6 +188,7 @@ impl Editor {
                     name,
                     ..Bar::default()
                 },
+                begun: true,
                 names: std::mem::take(&mut self.names),
                 ..Self::default()
             };
@@ -195,7 +199,7 @@ impl Editor {
     /// The bar's form, its preview, its buttons, and saving.
     fn form(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) -> Vec<Asked> {
         let mut asked = Vec::new();
-        if self.chosen.is_none() && self.draft.name.is_empty() {
+        if self.chosen.is_none() && !self.begun {
             ui.weak("Choose a bar on the left, or begin a new one.");
             return asked;
         }

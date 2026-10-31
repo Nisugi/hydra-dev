@@ -472,6 +472,9 @@ impl Hotbars {
         own: bool,
         was: Option<(&str, bool)>,
     ) -> Result<(), String> {
+        if bar.name.trim().is_empty() {
+            return Err("a bar needs a name.".to_owned());
+        }
         let file = |own: bool| if own { Text::Own } else { Text::Every };
         let replacing = was
             .filter(|(_, was_own)| *was_own == own)

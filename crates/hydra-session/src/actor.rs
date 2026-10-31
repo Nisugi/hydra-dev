@@ -22,8 +22,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::character_store::Persistence;
 use crate::command::{
-    COMMAND_CHANNEL_BOUND, Envelope, Farewell, Inbox, Origin, Outcome, SessionHandle, Snapshot,
-    Written,
+    COMMAND_CHANNEL_BOUND, Envelope, Farewell, Hush, Inbox, Origin, Outcome, SessionHandle,
+    Snapshot, Written,
 };
 use crate::event::{EVENT_CHANNEL_BOUND, Event};
 use crate::lifecycle::{Generation, GenerationCell, State};
@@ -146,6 +146,13 @@ struct Hushed {
     since: std::time::Instant,
     /// The main window has had a line of its answer.
     heard: bool,
+    /// Text its answer's first line holds, while that line has not come:
+    /// nothing is left out of the story until it does.
+    start: Option<String>,
+    /// While `start` waits, the main window's line under way: its text so
+    /// far, and its runs, held until it ends.
+    line: String,
+    held: Vec<Frame>,
 }
 
 /// How long a quiet question's answer may take before any prompt ends it.
@@ -350,6 +357,71 @@ impl<S: ByteSource> SessionActor<S> {
         }
     }
 
+    /// A frame published, unless a quiet answer waiting for its first line
+    /// holds the main window's line it is part of: a line's runs split at
+    /// every link, so the line is weighed whole when it ends, and published
+    /// then, quiet from it when it is the answer's first. A prompt lets a
+    /// line still held go as it is.
+    fn publish(&mut self, frame: Frame) {
+        if let Some(hushed) = self.quiet.as_mut()
+            && hushed.start.is_some()
+            && let Frame::Text(text) = &frame
+            && text.stream.is_empty()
+        {
+            hushed.line.push_str(&text.content);
+            let ends = text.ends_line;
+            hushed.held.push(frame);
+            if ends {
+                let first = hushed
+                    .start
+                    .as_deref()
+                    .is_some_and(|start| hushed.line.contains(start));
+                self.release_held(first);
+            }
+            return;
+        }
+        if matches!(frame, Frame::Prompt { .. }) {
+            self.release_held(false);
+        }
+        let _ = self.events.send(Event::Frame(Box::new(frame)));
+    }
+
+    /// The line a quiet answer held, published: quiet from it when `first`,
+    /// the answer's first line.
+    fn release_held(&mut self, first: bool) {
+        let Some(hushed) = self.quiet.as_mut() else {
+            return;
+        };
+        let held = std::mem::take(&mut hushed.held);
+        hushed.line.clear();
+        if first {
+            hushed.start = None;
+            let _ = self.events.send(Event::Quiet(true));
+        }
+        for frame in held {
+            let _ = self.events.send(Event::Frame(Box::new(frame)));
+        }
+    }
+
+    /// A prompt, for a quiet question's answer under way: the prompt after
+    /// its answer ends it; one already on its way when the question went,
+    /// before any answer, does not, unless the answer is long overdue. An
+    /// answer whose first line never came hid nothing.
+    fn quiet_prompted(&mut self) {
+        let Some(hushed) = &self.quiet else {
+            return;
+        };
+        let overdue = hushed.since.elapsed() >= QUIET_MOST;
+        if hushed.start.is_some() {
+            if overdue {
+                self.quiet = None;
+            }
+        } else if hushed.heard || overdue {
+            self.quiet = None;
+            let _ = self.events.send(Event::Quiet(false));
+        }
+    }
+
     /// One frame of the game's: offered to the queue's window, logged,
     /// folded into the state, and published.
     fn take_frame(&mut self, frame: Frame) {
@@ -380,25 +452,16 @@ impl<S: ByteSource> SessionActor<S> {
             };
             let main_text = matches!(&frame, Frame::Text(text)
                 if text.stream.is_empty() && !text.content.trim().is_empty());
-            let _ = self.events.send(Event::Frame(Box::new(frame)));
+            self.publish(frame);
             if let Some(hushed) = self.quiet.as_mut()
+                && hushed.start.is_none()
                 && main_text
             {
                 hushed.heard = true;
             }
             if let Some(prompt) = prompt {
                 let _ = self.events.send(Event::Prompt(prompt));
-                // The prompt after the quiet question's answer ends it; one
-                // already on its way when the question went, before any
-                // answer, does not, unless the answer is long overdue.
-                if self
-                    .quiet
-                    .as_ref()
-                    .is_some_and(|hushed| hushed.heard || hushed.since.elapsed() >= QUIET_MOST)
-                {
-                    self.quiet = None;
-                    let _ = self.events.send(Event::Quiet(false));
-                }
+                self.quiet_prompted();
             }
             if terminator {
                 self.queue.close_window();
@@ -411,7 +474,17 @@ impl<S: ByteSource> SessionActor<S> {
                     .collect();
                 // The chunk is classified, so its lines can be sorted and
                 // written (`player_log/feed.rs`).
-                self.feed.close(crate::stream_rules::fought(&facts), &marks);
+                let chunk = crate::player_log::feed::Chunk {
+                    fighting: crate::stream_rules::fought(&facts),
+                    hostile: self.state.creatures().targets().next().is_some(),
+                    looted: self
+                        .state
+                        .loot
+                        .events()
+                        .iter()
+                        .any(hydra_model::state::loot::LootEvent::is_search_or_skin),
+                };
+                self.feed.close(chunk, &marks);
                 // The facts whole, for a recorder.
                 for facts in facts {
                     if !facts.is_empty() {
@@ -439,6 +512,7 @@ impl<S: ByteSource> SessionActor<S> {
                 if !lines.is_empty() {
                     let _ = self.events.send(Event::Lookout { lines, mark });
                 }
+                let _ = self.events.send(Event::ChunkDone);
             }
             // The burst is over at `<endSetup/>`, or at the first prompt if
             // the game never says so.
@@ -543,10 +617,11 @@ impl<S: ByteSource> SessionActor<S> {
         &mut self,
         line: String,
         origin: Origin,
-        quiet: bool,
+        quiet: Option<Hush>,
         generation: Generation,
         reply: oneshot::Sender<Written>,
     ) -> Option<EndReason> {
+        let quiet_asked = quiet.is_some();
         // Meant for a connection that has since dropped, or after a quit.
         if generation != self.generation || self.quitting.is_some() {
             let _ = reply.send(Written::No);
@@ -569,14 +644,27 @@ impl<S: ByteSource> SessionActor<S> {
             self.attended = true;
         }
         let _ = self.events.send(Event::Clock(std::time::Instant::now()));
-        if quiet {
+        // The line written is left out either way; an answer that waits for
+        // its first line shows what comes before it.
+        let start = match quiet {
+            Some(Hush::From(start)) => Some(start),
+            Some(Hush::Written) | None => None,
+        };
+        let waits = start.is_some();
+        if quiet_asked {
             self.quiet = Some(Hushed {
                 since: std::time::Instant::now(),
                 heard: false,
+                start,
+                line: String::new(),
+                held: Vec::new(),
             });
             let _ = self.events.send(Event::Quiet(true));
         }
         let _ = self.events.send(Event::Sent { line, origin });
+        if waits {
+            let _ = self.events.send(Event::Quiet(false));
+        }
         let _ = reply.send(Written::Yes);
         None
     }

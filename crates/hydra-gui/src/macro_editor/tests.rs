@@ -189,3 +189,18 @@ fn the_builders_list_is_unwrapped() {
     };
     assert_eq!(unwrapped(wrapped(two.clone())), Some(two));
 }
+
+/// A new macro's name cleared to type another keeps the form and what it
+/// holds: the form is not the "choose one" page while the name is empty.
+#[test]
+fn a_new_macro_keeps_its_form_with_its_name_cleared() {
+    let mut editor = Editor::default();
+    shown(&mut editor, &["+ New macro"]);
+    editor.draft.chain = "attack".to_owned();
+    editor.draft.name.clear();
+    let asked = shown(&mut editor, &["Save macro"]);
+    let [Asked::Save { made, .. }] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!((made.name.as_str(), made.chain.as_str()), ("", "attack"));
+}

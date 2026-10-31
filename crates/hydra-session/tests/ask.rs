@@ -240,3 +240,155 @@ async fn a_quiet_line_is_quiet_to_the_prompt_after_its_answer() {
     );
     running.abort();
 }
+
+/// A line written quietly from its answer's first line: the line is left
+/// out, what the game says before that first line -- a login's news -- is
+/// shown, and the answer is quiet from its first line to its prompt. An
+/// answer that never begins hides nothing.
+#[tokio::test(start_paused = true)]
+async fn a_quiet_answer_waits_for_its_first_line() {
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let mut events = handle.subscribe();
+    game.answer(
+        "ship info",
+        b"Welcome to Elanthia!\n<prompt time=\"100\">&gt;</prompt>\nYou own a sloop.\n<prompt time=\"100\">&gt;</prompt>\nA gull cries.\n",
+    );
+    assert!(
+        handle
+            .write_quietly_from("ship info", Origin::Travel, "You own")
+            .await
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let seen = told(&mut events);
+    assert_eq!(
+        seen,
+        [
+            "quiet true",
+            "sent ship info",
+            "quiet false",
+            "Welcome to Elanthia!",
+            "prompt",
+            "quiet true",
+            "You own a sloop.",
+            "prompt",
+            "quiet false",
+            "A gull cries."
+        ]
+    );
+    // An answer whose first line never comes: nothing more is quiet.
+    game.answer(
+        "ship info",
+        b"You have no ship.\n<prompt time=\"101\">&gt;</prompt>\n",
+    );
+    assert!(
+        handle
+            .write_quietly_from("ship info", Origin::Travel, "You own")
+            .await
+    );
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    game.say(b"<prompt time=\"105\">&gt;</prompt>\nA gull cries.\n");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        told(&mut events),
+        [
+            "quiet true",
+            "sent ship info",
+            "quiet false",
+            "You have no ship.",
+            "prompt",
+            "prompt",
+            "A gull cries."
+        ]
+    );
+    // A first line in runs, the character's name a link before the words
+    // looked for: weighed whole, and quiet from its first run.
+    game.answer(
+        "feat list all all",
+        b"<a exist=\"-1\" noun=\"Nisugi\">Nisugi</a>, the following Feats are available:\n<prompt time=\"106\">&gt;</prompt>\n",
+    );
+    assert!(
+        handle
+            .write_quietly_from(
+                "feat list all all",
+                Origin::Player,
+                "the following Feats are available"
+            )
+            .await
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        told(&mut events),
+        [
+            "quiet true",
+            "sent feat list all all",
+            "quiet false",
+            "quiet true",
+            "Nisugi",
+            ", the following Feats are available:",
+            "prompt",
+            "quiet false"
+        ]
+    );
+    running.abort();
+}
+
+/// What a session told, as words: quiet on and off, the lines sent, the
+/// prompts and the main window's text.
+fn told(events: &mut tokio::sync::broadcast::Receiver<hydra_session::Event>) -> Vec<String> {
+    use hydra_session::Event;
+    let mut seen = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        match event {
+            Event::Quiet(on) => seen.push(format!("quiet {on}")),
+            Event::Sent { line, .. } => seen.push(format!("sent {line}")),
+            Event::Prompt(_) => seen.push("prompt".to_owned()),
+            Event::Frame(frame) => {
+                if let hydra_protocol::Frame::Text(text) = *frame
+                    && !text.content.trim().is_empty()
+                {
+                    seen.push(text.content.trim().to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    seen
+}
+
+/// The quiet spell runs from the game's last word: a game already quiet
+/// for longer than the spell has a line written at once, and one that has
+/// just spoken has it written a spell after.
+#[tokio::test(start_paused = true)]
+async fn the_quiet_spell_runs_from_the_games_last_word() {
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let mut listener = Listener::join(&handle, CancellationToken::new())
+        .await
+        .expect("a running session");
+    // The spell runs on the wall clock: let it pass in real time.
+    std::thread::sleep(hydra_session::ask::SETTLE + Duration::from_millis(100));
+    let at = std::time::Instant::now();
+    listener.quiet().await.expect("quiet");
+    assert!(
+        at.elapsed() < Duration::from_millis(100),
+        "already quiet: {:?}",
+        at.elapsed()
+    );
+    game.say(b"A kobold arrives.\n<prompt time=\"100\">&gt;</prompt>\n");
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let at = std::time::Instant::now();
+    listener.quiet().await.expect("quiet");
+    assert!(
+        at.elapsed() + Duration::from_millis(20) >= hydra_session::ask::SETTLE,
+        "just spoken: {:?}",
+        at.elapsed()
+    );
+    running.abort();
+}

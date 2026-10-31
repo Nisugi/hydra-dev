@@ -43,6 +43,16 @@ pub(crate) struct View<'a, 'w> {
     pub(crate) world: Option<&'a World<'w>>,
 }
 
+/// Whether the form holds a new macro, not yet saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Begun {
+    /// No new macro: the form shows one chosen, or asks for one.
+    #[default]
+    Nothing,
+    /// A new macro, kept in the form whatever its name holds.
+    New,
+}
+
 /// The macro editor.
 #[derive(Debug, Default)]
 pub(crate) struct Editor {
@@ -58,6 +68,9 @@ pub(crate) struct Editor {
     kept: MacroDef,
     /// Where the form's macro is kept: the character's own file.
     own: bool,
+    /// Whether a new macro is in the form: it stays there with its name
+    /// cleared, until it is saved or another is chosen.
+    begun: Begun,
     /// Waiting for a key to be pressed, for the macro's key.
     capturing: bool,
     /// The effects' names the character has had while the editor was open.
@@ -200,6 +213,7 @@ impl Editor {
                     ..MacroDef::default()
                 },
                 own: view.character.is_some(),
+                begun: Begun::New,
                 names: std::mem::take(&mut self.names),
                 ..Self::default()
             };
@@ -210,7 +224,7 @@ impl Editor {
     /// The macro's form, and saving.
     fn form(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) -> Vec<Asked> {
         let mut asked = Vec::new();
-        if self.chosen.is_none() && self.draft.name.is_empty() {
+        if self.chosen.is_none() && self.begun == Begun::Nothing {
             ui.weak("Choose a macro on the left, or begin a new one.");
             return asked;
         }

@@ -7,6 +7,20 @@ use hydra_protocol::Frame;
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::event::Event;
+
+/// How long an `rt` or `ct` after a command waits for the game's answer
+/// before it looks at the clock regardless: a command Hydra claims, or one
+/// Lich keeps, never brings a prompt.
+const ANSWERED_WITHIN: Duration = Duration::from_secs(3);
+
+/// What a chain has heard and not yet weighed, let go: a prompt that came
+/// while it waited on the clock, or while a behaviour ran, answers nothing
+/// it will send.
+fn heard_out(events: Option<&mut broadcast::Receiver<Event>>) {
+    if let Some(events) = events {
+        while events.try_recv().is_ok() {}
+    }
+}
 use crate::lifecycle::{Generation, GenerationCell, State};
 
 /// Who sent a command. A companion character comes with the step that
@@ -111,6 +125,16 @@ pub(crate) struct Envelope {
     pub(crate) reply: oneshot::Sender<Outcome>,
 }
 
+/// Where a quiet question's answer begins to be kept out of the story.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Hush {
+    /// From the line written: every main-window line until the prompt
+    /// that ends the answer.
+    Written,
+    /// From the first main-window line holding this text.
+    From(String),
+}
+
 /// What a handle asks of the session.
 #[derive(Debug)]
 pub(crate) enum Inbox {
@@ -121,9 +145,9 @@ pub(crate) enum Inbox {
     Now {
         line: String,
         origin: Origin,
-        /// Its answer is kept out of the story: a question Hydra asks for
-        /// itself.
-        quiet: bool,
+        /// Its answer is kept out of the story, from where `Hush` says: a
+        /// question Hydra asks for itself.
+        quiet: Option<Hush>,
         generation: Generation,
         reply: oneshot::Sender<Written>,
     },
@@ -577,11 +601,26 @@ impl SessionHandle {
 
     async fn run_steps_now(&self, steps: Vec<crate::steps::Step>, typed: bool) -> Outcome {
         use crate::steps::Step;
+        // A chain that waits on the clock hears the game from its start, so
+        // an `rt` after a command can wait for that command's answer.
+        let mut events = if steps
+            .iter()
+            .any(|step| matches!(step, Step::Roundtime | Step::Casttime))
+        {
+            self.join().await.map(|(_, events)| events)
+        } else {
+            None
+        };
+        // Commands written since the chain last waited on the clock.
+        let mut sent = 0;
         let mut outcome = Outcome::Claimed;
         let mut steps = steps.into_iter();
         while let Some(step) = steps.next() {
             match step {
-                Step::Line(line) => outcome = self.send_line(&line, typed).await,
+                Step::Line(line) => {
+                    outcome = self.send_line(&line, typed).await;
+                    sent += 1;
+                }
                 Step::Behaviour { word, rest } => {
                     let stopped = self.stopping();
                     match self.behave(&word, &rest, typed, &stopped).await {
@@ -591,6 +630,8 @@ impl SessionHandle {
                             return outcome;
                         }
                     }
+                    sent = 0;
+                    heard_out(events.as_mut());
                 }
                 waits @ (Step::Wait(_) | Step::Roundtime | Step::Casttime) => {
                     let rest: Vec<Step> = std::iter::once(waits).chain(steps).collect();
@@ -612,10 +653,18 @@ impl SessionHandle {
                                         () = tokio::time::sleep(wait) => {}
                                     }
                                 }
-                                Step::Roundtime => handle.clock_clear(&stopped, false).await,
-                                Step::Casttime => handle.clock_clear(&stopped, true).await,
+                                Step::Roundtime | Step::Casttime => {
+                                    if let Some(events) = events.as_mut() {
+                                        handle.answered(events, sent, &stopped).await;
+                                    }
+                                    let cast = matches!(step, Step::Casttime);
+                                    handle.clock_clear(&stopped, cast).await;
+                                    sent = 0;
+                                    heard_out(events.as_mut());
+                                }
                                 Step::Line(line) => {
                                     let _ = handle.send_line(&line, typed).await;
+                                    sent += 1;
                                 }
                                 Step::Behaviour { word, rest } => {
                                     if let Err(why) =
@@ -624,6 +673,8 @@ impl SessionHandle {
                                         handle.chain_stopped(&why);
                                         return;
                                     }
+                                    sent = 0;
+                                    heard_out(events.as_mut());
                                 }
                             }
                         }
@@ -633,6 +684,43 @@ impl SessionHandle {
             }
         }
         outcome
+    }
+
+    /// Wait for the game to answer the `sent` commands a chain wrote since
+    /// it last waited on the clock: a prompt for each, or a roundtime or a
+    /// cast roundtime stated at one, whichever comes first; no longer than
+    /// `ANSWERED_WITHIN`, or until `stopped`. An `rt` straight after a
+    /// command would otherwise look at the clock before the game has said
+    /// the command's roundtime, and let the rest of the chain go at once.
+    async fn answered(
+        &self,
+        events: &mut broadcast::Receiver<Event>,
+        sent: usize,
+        stopped: &tokio_util::sync::CancellationToken,
+    ) {
+        let by = tokio::time::Instant::now() + ANSWERED_WITHIN;
+        let mut prompts = 0;
+        while prompts < sent {
+            let event = tokio::select! {
+                () = stopped.cancelled() => return,
+                () = tokio::time::sleep_until(by) => return,
+                event = events.recv() => event,
+            };
+            match event {
+                Ok(Event::Prompt(_)) => {
+                    prompts += 1;
+                    let Some(snapshot) = self.snapshot().await else {
+                        return;
+                    };
+                    let state = &snapshot.state;
+                    if state.in_roundtime() == Some(true) || state.in_casttime() == Some(true) {
+                        return;
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => return,
+            }
+        }
     }
 
     /// One command of a chain: through the aliases when `typed`, else as
@@ -750,11 +838,12 @@ impl SessionHandle {
     /// Write `line` to the game at once, past the queue, as `origin` sent
     /// it: whether it was.
     pub(crate) async fn write_now(&self, line: &str, origin: Origin) -> Written {
-        self.write_now_as(line, origin, false).await
+        self.write_now_as(line, origin, None).await
     }
 
-    /// [`Self::write_now`], its answer kept out of the story when `quiet`.
-    async fn write_now_as(&self, line: &str, origin: Origin, quiet: bool) -> Written {
+    /// [`Self::write_now`], its answer kept out of the story from where
+    /// `quiet` says.
+    async fn write_now_as(&self, line: &str, origin: Origin, quiet: Option<Hush>) -> Written {
         let (reply, written) = oneshot::channel();
         let now = Inbox::Now {
             line: line.to_owned(),
@@ -782,7 +871,17 @@ impl SessionHandle {
     /// ([`Event::Quiet`]), though the game state reads them and the player
     /// log keeps them. For a question Hydra asks the game for itself.
     pub async fn write_quietly(&self, line: &str, origin: Origin) -> bool {
-        self.write_now_as(line, origin, true).await == Written::Yes
+        self.write_now_as(line, origin, Some(Hush::Written)).await == Written::Yes
+    }
+
+    /// [`Self::write`], quietly from the answer's first line: the line is
+    /// kept out of the story, and the game's answer from the first
+    /// main-window line holding `start` up to the prompt that ends it. What the game says before that line -- a login's news, someone
+    /// arriving -- is shown; an answer whose start never comes hides
+    /// nothing.
+    pub async fn write_quietly_from(&self, line: &str, origin: Origin, start: &str) -> bool {
+        let hush = Hush::From(start.to_owned());
+        self.write_now_as(line, origin, Some(hush)).await == Written::Yes
     }
 
     /// What the session holds, and every event from just after it: a late

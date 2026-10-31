@@ -60,6 +60,32 @@ pub(crate) fn commands(groups: &[Group]) -> Vec<&'static str> {
     lines
 }
 
+/// How long a report quiet from its first line is waited for before a
+/// prompt with that line never come ends it: the session's own wait.
+const UNBEGUN: Duration = Duration::from_secs(3);
+
+/// What the first line of a sync report's answer holds, for those whose
+/// first line recorded play has shown: the story shows what the game says
+/// before it, a login's news among it. The rest are quiet from the line
+/// written.
+fn answer_start(line: &str) -> Option<&'static str> {
+    Some(match line {
+        "info full" => "Name: ",
+        "skills full" => "Skill Name",
+        "armor list all all" => "the following Armor Specializations are available",
+        "cman list all all" => "the following Combat Maneuvers are available",
+        "feat list all all" => "the following Feats are available",
+        "shield list all all" => "the following Shield Specializations are available",
+        "weapon list all all" => "the following Weapon Techniques are available",
+        "ascension list all all" => "your Ascension Abilities are as follows",
+        "inventory enhancive totals" => "Stats:",
+        "gem list all" => "Gemstone 1:",
+        "society" => "Current society status:",
+        "resource" => "Health: ",
+        _ => return None,
+    })
+}
+
 /// Ask the game each of `lines` quietly, one after another, each answer
 /// waited for before the next goes: the reports are read into the
 /// character's facts and kept out of the story, which is told each stage
@@ -75,19 +101,37 @@ async fn send_all(handle: &SessionHandle, lines: &[&str]) {
             NoticeKind::Info,
             format!("Sync {}/{count}: {line}", at + 1),
         ));
-        if !handle.write_quietly(line, Origin::Player).await {
+        let start = answer_start(line);
+        let written = match start {
+            Some(start) => handle.write_quietly_from(line, Origin::Player, start).await,
+            None => handle.write_quietly(line, Origin::Player).await,
+        };
+        if !written {
             handle.say(Notice::line(
                 NoticeKind::Error,
                 "Sync stopped: the connection went away.",
             ));
             return;
         }
-        // The prompt after the answer ends the quiet; a report never
-        // answered lets the next go after a while.
+        // The prompt after the answer ends the quiet. An answer quiet from
+        // its first line is quiet only once that line has come; one whose
+        // first line never comes is over at a prompt a while on. A report
+        // never answered lets the next go after a while.
+        let asked = tokio::time::Instant::now();
         let answered = async {
+            let mut sent = false;
+            let mut begun = false;
             loop {
                 match events.recv().await {
-                    Ok(Event::Quiet(false)) | Err(RecvError::Closed) => break,
+                    Ok(Event::Sent { line: echoed, .. }) if echoed == *line => sent = true,
+                    Ok(Event::Quiet(true)) if sent => begun = true,
+                    Ok(Event::Quiet(false)) if sent && (begun || start.is_none()) => break,
+                    Ok(Event::Prompt(_))
+                        if sent && !begun && start.is_some() && asked.elapsed() >= UNBEGUN =>
+                    {
+                        break;
+                    }
+                    Err(RecvError::Closed) => break,
                     Ok(_) | Err(RecvError::Lagged(_)) => {}
                 }
             }
@@ -204,6 +248,27 @@ pub(crate) fn family(handle: SessionHandle, dir: PathBuf) -> Handler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each PSM list's answer begins where the game names its category, as
+    /// the model reads that heading; the other reports sent have the start
+    /// recorded play showed, or none.
+    #[test]
+    fn a_reports_answer_starts_at_its_first_line() {
+        use hydra_model::state::character::vocabulary::PsmCategory;
+        for category in PsmCategory::ALL {
+            let line = format!("{} list all all", category.as_str());
+            assert_eq!(
+                answer_start(&line).map(str::to_owned),
+                Some(format!(
+                    "the following {} are available",
+                    category.heading()
+                )),
+                "{line}"
+            );
+        }
+        assert_eq!(answer_start("society"), Some("Current society status:"));
+        assert_eq!(answer_start("warcry"), None, "never recorded");
+    }
     use hydra_model::state::character::snapshot::CharacterSnapshot;
 
     fn scratch(name: &str) -> PathBuf {
