@@ -340,6 +340,13 @@ impl SessionHandle {
         self.aliases.set(aliases).is_ok()
     }
 
+    /// Whether one of the character's aliases fits `line`: typed, it runs
+    /// in place of anything else the line would be.
+    #[must_use]
+    pub fn alias_fits(&self, line: &str) -> bool {
+        self.aliases.get().is_some_and(|aliases| aliases.fits(line))
+    }
+
     /// Offer each typed line that is neither Hydra's nor marked as Lich's to
     /// `taker` before a running Lich or the game has it, until the session
     /// ends. Once per session: `false` if one is already set, or the

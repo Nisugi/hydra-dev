@@ -16,6 +16,7 @@ use hydra_ui::macros::{MacroDef, MacroState};
 
 use crate::highlight_editor::when::{Live, when_live};
 use crate::hotbar_editor::{Caught, caught, countdown_ui, optional};
+use crate::picks::Picks;
 
 /// What the editor asks of the app.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +79,8 @@ pub(crate) struct Editor {
     names: BTreeSet<String>,
     /// What the editor has to say: why a save did nothing, or that it did.
     notice: Option<String>,
+    /// The macros picked in the list, as name and whether own, to take away.
+    picks: Picks<(String, bool)>,
 }
 
 /// What goes under the commands: a sentence, each key in the code face.
@@ -134,6 +137,7 @@ impl Editor {
     /// `own`.
     fn choose(&mut self, made: &MacroDef, own: bool) {
         self.chosen = Some((made.name.clone(), own));
+        self.picks.only(&(made.name.clone(), own));
         self.draft = made.clone();
         self.kept = made.clone();
         self.own = own;
@@ -166,7 +170,7 @@ impl Editor {
         egui::Panel::left(egui::Id::new("macros-list"))
             .resizable(true)
             .default_size(200.0)
-            .show(ui, |ui| self.list(ui, view));
+            .show(ui, |ui| asked.extend(self.list(ui, view)));
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("macro-form")
@@ -175,23 +179,40 @@ impl Editor {
         asked
     }
 
-    /// The macros, each chosen by a click; a new one begun.
-    fn list(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) {
+    /// The macros, each chosen by a click, several picked to take away; a
+    /// new one begun.
+    fn list(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) -> Vec<Asked> {
         ui.heading("Macros");
+        let order: Vec<(String, bool)> = view
+            .macros
+            .iter()
+            .map(|(made, own)| (made.name.clone(), *own))
+            .collect();
+        self.picks.keep(&order);
+        let asked: Vec<Asked> = self
+            .picks
+            .remove_bar(ui, "macros")
+            .into_iter()
+            .map(|(name, own)| Asked::Remove { name, own })
+            .collect();
         if view.macros.is_empty() {
             ui.weak("None yet.");
         }
         for (made, own) in &view.macros {
-            let chosen = self.chosen.as_ref() == Some(&(made.name.clone(), *own));
+            let key = (made.name.clone(), *own);
+            let chosen = self.chosen.as_ref() == Some(&key);
             let badge = if *own { "own" } else { "every" };
             let response = ui
-                .selectable_label(chosen, format!("{}  [{badge}]", made.name))
+                .selectable_label(
+                    chosen || self.picks.has(&key),
+                    format!("{}  [{badge}]", made.name),
+                )
                 .on_hover_text(if *own {
                     "This character's own: it replaces every character's macro of its name"
                 } else {
                     "Every character's"
                 });
-            if response.clicked() {
+            if response.clicked() && self.picks.click(ui, &key, &order) {
                 self.choose(made, *own);
             }
         }
@@ -220,6 +241,7 @@ impl Editor {
             };
             self.kept = MacroDef::default();
         }
+        asked
     }
 
     /// The macro's form, and saving.

@@ -185,6 +185,30 @@ impl AliasFile {
     }
 }
 
+impl AliasFile {
+    /// The triggers the character keyed `character` has, its own and
+    /// everyone's, that are `symbol` and then one of `words`, capitals
+    /// aside: aliases that run where Hydra's command of that word would.
+    #[must_use]
+    pub fn clashes(&self, character: &str, symbol: char, words: &[String]) -> Vec<String> {
+        let own = self
+            .characters
+            .get(character)
+            .into_iter()
+            .flat_map(BTreeMap::keys);
+        own.chain(self.global.keys())
+            .filter(|trigger| {
+                trigger.strip_prefix(symbol).is_some_and(|word| {
+                    words
+                        .iter()
+                        .any(|command| command.eq_ignore_ascii_case(word))
+                })
+            })
+            .cloned()
+            .collect()
+    }
+}
+
 /// The trigger of `aliases` that is `trigger`, capitals aside.
 fn named<'a>(aliases: &'a BTreeMap<String, String>, trigger: &str) -> Option<&'a str> {
     aliases
@@ -357,6 +381,18 @@ impl Aliases {
         self.fresh().expand(Some(&self.character), line)
     }
 
+    /// Whether an alias fits `line`, whether or not it can be sent.
+    #[must_use]
+    pub fn fits(&self, line: &str) -> bool {
+        self.expand(line).is_some()
+    }
+
+    /// The file as it now reads.
+    #[must_use]
+    pub fn file(&self) -> Arc<AliasFile> {
+        self.fresh()
+    }
+
     /// Why the file did not read, once.
     pub fn problem(&self) -> Option<String> {
         self.read
@@ -447,6 +483,27 @@ mod tests {
 
     fn lines(file: &AliasFile, line: &str) -> Vec<String> {
         sent(file, line).map(|(steps, _)| steps).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_dotted_trigger_fits_only_with_its_dot() {
+        let aliases = file(&[(".s", "stance offensive")], &[]);
+        assert_eq!(lines(&aliases, ".s"), ["stance offensive"]);
+        assert_eq!(sent(&aliases, "s"), None, "south is the game's");
+    }
+
+    #[test]
+    fn a_dotted_trigger_named_like_a_command_clashes() {
+        let aliases = file(
+            &[(".Go2", "say hi"), ("go2", "say bare")],
+            &[(".loot", "look")],
+        );
+        let words = ["go2".to_owned(), "loot".to_owned(), "help".to_owned()];
+        let mut clashes = aliases.clashes(ME, '.', &words);
+        clashes.sort();
+        assert_eq!(clashes, [".Go2", ".loot"]);
+        assert!(aliases.clashes("Prime_Other", '.', &words) == [".Go2"]);
+        assert!(aliases.clashes(ME, ';', &words).is_empty());
     }
 
     #[test]

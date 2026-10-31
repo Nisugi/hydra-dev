@@ -1021,6 +1021,7 @@ fn remember(dir: &std::path::Path, saved: &Saved) -> String {
 pub fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name: &str) {
     let dir = crate::account::data_dir();
     crate::sync::start(handle, dir.clone());
+    crate::alias_clash::start(handle, dir.clone());
     if let Some(aliases) =
         hydra_session::alias::Aliases::for_character(dir.clone(), game_code, name)
     {

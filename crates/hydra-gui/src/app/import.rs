@@ -61,6 +61,10 @@ impl App {
         let Some(rest) = line.strip_prefix(self.symbol_of(seat)) else {
             return false;
         };
+        // An alias named like one of these runs in its place.
+        if seat.handle().is_some_and(|handle| handle.alias_fits(line)) {
+            return false;
+        }
         let (word, rest) = rest
             .trim_start()
             .split_once(char::is_whitespace)
@@ -456,10 +460,23 @@ impl App {
         };
         let count = scripts.len();
         let skipped: usize = scripts.iter().map(|s| s.skipped.len()).sum();
+        // Each typed with the symbol, as the Wizard ran them: `s` stays south.
+        let symbol = self.symbol_of(seat);
+        let mut cleared = 0;
         let put = hydra_session::alias::change(&self.data, |file| {
             for script in &scripts {
-                file.put(whose, &script.trigger, &script.target)
-                    .map_err(|why| format!("{}: {why}", script.trigger))?;
+                let trigger = format!("{symbol}{}", script.trigger);
+                file.put(whose, &trigger, &script.target)
+                    .map_err(|why| format!("{trigger}: {why}"))?;
+                // The same script brought in before without the symbol.
+                let before = file
+                    .of(whose)
+                    .and_then(|aliases| aliases.get(&script.trigger))
+                    .is_some_and(|target| *target == script.target);
+                if before {
+                    file.remove(whose, &script.trigger);
+                    cleared += 1;
+                }
             }
             Ok(())
         });
@@ -474,27 +491,32 @@ impl App {
             ),
             Err(why) => format!("Aliases: {why}. None was brought in."),
         }];
-        // A script named like one of Hydra's commands: typed with the dot,
-        // Hydra's runs; without it, the alias does.
+        if cleared > 0 {
+            lines.push(format!(
+                "{cleared} of them brought in before without the {symbol}: those taken away."
+            ));
+        }
+        // A script named like one of Hydra's commands: the alias runs in its
+        // place.
         let commands = seat
             .handle()
             .map(hydra_session::SessionHandle::command_words)
             .unwrap_or_default();
-        let symbol = self.symbol_of(seat);
         for script in &scripts {
             if commands
                 .iter()
                 .any(|word| word.eq_ignore_ascii_case(&script.trigger))
             {
                 lines.push(format!(
-                    "{} is one of Hydra's commands: {symbol}{} runs Hydra's, so type `{}` \
-                     without the {symbol}, or rename the alias.",
-                    script.trigger, script.trigger, script.trigger
+                    "{symbol}{} is also one of Hydra's commands: your alias wins, so \
+                     {symbol}{} runs the script.",
+                    script.trigger, script.trigger
                 ));
             }
             if let Some(seconds) = script.every {
                 lines.push(format!(
-                    "{} looped every {seconds} seconds: run it as `.every {seconds} {}`.",
+                    "{symbol}{} looped every {seconds} seconds: run it as \
+                     `{symbol}every {seconds} {symbol}{}`.",
                     script.trigger, script.trigger
                 ));
             }

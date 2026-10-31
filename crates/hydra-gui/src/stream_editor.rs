@@ -427,6 +427,8 @@ pub(crate) struct Editor {
     trying: String,
     /// What the editor has to say: what a change did, or why it did not.
     notice: Option<String>,
+    /// The rules picked in the list, by place and name, to take away.
+    picks: crate::picks::Picks<(usize, String)>,
 }
 
 impl Editor {
@@ -525,6 +527,7 @@ impl Editor {
                 .clicked()
             {
                 self.chosen = None;
+                self.picks.clear();
                 self.draft = Draft::default();
                 self.notice = None;
             }
@@ -534,6 +537,18 @@ impl Editor {
             ui,
             "Tried in this order: the first that matches a line sorts it.",
         );
+        let order: Vec<(usize, String)> = rules
+            .rules
+            .iter()
+            .enumerate()
+            .map(|(at, rule)| (at, rule.name.clone()))
+            .collect();
+        self.picks.keep(&order);
+        let mut gone = self.picks.remove_bar(ui, "rules");
+        // The latest first, so each place taken away leaves the others' as
+        // they were.
+        gone.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        asked.extend(gone.into_iter().map(|(at, name)| Asked::Remove(at, name)));
         ui.separator();
         let wrong = crate::theme::color(ui.ctx(), T::Wrong);
         egui::ScrollArea::vertical()
@@ -551,8 +566,14 @@ impl Editor {
                             asked.push(Asked::Switch(at, rule.name.clone(), on));
                         }
                         let chosen = self.chosen.as_ref().is_some_and(|(place, _)| *place == at);
-                        if ui.selectable_label(chosen, &rule.name).clicked() && !chosen {
-                            self.chosen = Some((at, rule.name.clone()));
+                        let key = (at, rule.name.clone());
+                        if ui
+                            .selectable_label(chosen || self.picks.has(&key), &rule.name)
+                            .clicked()
+                            && self.picks.click(ui, &key, &order)
+                            && !chosen
+                        {
+                            self.chosen = Some(key);
                             self.draft = Draft::of(rule);
                             self.notice = None;
                         }

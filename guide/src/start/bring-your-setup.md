@@ -83,18 +83,22 @@ folder deep as an unpacked archive is laid out; `.wizard import global
 a player whose characters all share them:
 
 - **Scripts** (`.Cmd`, `.Wiz`) become this character's aliases, each named
-  for its file: `put` lines are the commands, `pause 2` a two-second wait,
+  for its file with the dot in front, typed as the Wizard ran it: `s.Cmd`
+  becomes `.s`, and `s` alone still goes south. `put` lines are the commands, `pause 2` a two-second wait,
   `waitrt` the roundtime, `%1` and `%2` the first and second word typed
   after the alias (`.s sword back`). A script that runs another
   (`put .nexus`) gets that script's lines in its place. A script that is
   one loop, a label at the top and a jump back to it after a pause, becomes
   the alias of its lines, and the import says to run it on the clock:
-  `.every 60 acorn`. A `.Wiz` whose name a `.Cmd` also has is named
+  `.every 60 .acorn`. A `.Wiz` whose name a `.Cmd` also has is named
   `<name>-wiz`. A script that matches text, jumps elsewhere or keeps a
   counter needs Lich, which runs Wizard scripts as they are, and is named,
-  not imported. An alias runs typed with the dot too, `.s sword back`, as
-  the script did, unless its name is one of Hydra's commands, which the
-  import points out.
+  not imported. A script named like one of Hydra's commands still comes
+  in, and its alias wins: `.go2` runs the script, not Hydra's travel, and
+  the import says so. When a later Hydra brings a command named like one
+  of your aliases, the alias keeps winning, and Hydra says so once, the
+  first time the character logs in. Importing again takes away the aliases
+  an earlier import brought in without the dot, those you have not changed.
 - **Macros** (`.Mac`) become this character's keys: Alt and Ctrl letters,
   and the keypad with or without a modifier. A macro that places the cursor
   (`@`), prompts (`\?`) or uses one of the Wizard's own `{tokens}` is

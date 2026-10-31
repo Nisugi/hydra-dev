@@ -8,6 +8,7 @@
 //! A build without it runs no Lich, and `.lich` says so.
 
 pub mod account;
+mod alias_clash;
 mod alias_command;
 mod bestiary_command;
 mod caster_command;

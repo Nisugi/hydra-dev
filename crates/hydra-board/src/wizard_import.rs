@@ -19,8 +19,9 @@
 //! That is what an alias's target is ([`hydra_session::alias`]): the
 //! commands with `\r` between, a wait as `s2`, roundtime as `rt`, `%1` and
 //! `%2` as the words typed after the alias, `\1` and `\2`. So each script
-//! becomes an alias named after its file, `pool-return` typed with the
-//! box's name after it. A `.Wiz` whose name a `.Cmd` also has is named
+//! becomes an alias named after its file, typed with the command symbol
+//! first as the Wizard ran it: `.pool-return` with the box's name after
+//! it, the file's name alone left to the game. A `.Wiz` whose name a `.Cmd` also has is named
 //! `<name>-wiz`.
 //!
 //! Two more shapes are read. A script that runs another (`put .nexus`)
@@ -28,7 +29,7 @@
 //! first and the `.Wiz` when there is no `.Cmd`. A script that is one loop,
 //! a label on its first line and `goto` it on its last with a pause before
 //! the jump, becomes the alias of its lines, to be run on the clock as
-//! `.every <pause> <name>`, which the import says.
+//! `.every <pause> .<name>`, which the import says.
 //!
 //! The Wizard's scripting language also has matching, other labels,
 //! counters and variables, which an alias has not; a script using them
@@ -48,7 +49,7 @@ const DEEPEST: usize = 4;
 /// A script read: its alias target, and what else it needs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Script {
-    /// The alias's trigger: the file's name.
+    /// The file's name: the alias's trigger after the command symbol.
     pub trigger: String,
     /// Its target: the commands and waits.
     pub target: String,

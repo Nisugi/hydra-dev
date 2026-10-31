@@ -85,6 +85,8 @@ pub(crate) struct Editor {
     notice: Option<String>,
     /// A sheet or an image to copy into the icons folder.
     adding: Adding,
+    /// The bars picked in the list, as name and whether own, to take away.
+    picks: crate::picks::Picks<(String, bool)>,
 }
 
 impl Editor {
@@ -113,6 +115,7 @@ impl Editor {
     /// `own`.
     fn choose(&mut self, bar: &Bar, own: bool) {
         self.chosen = Some((bar.name.clone(), own));
+        self.picks.only(&(bar.name.clone(), own));
         self.draft = bar.clone();
         self.kept = bar.clone();
         self.own = own;
@@ -145,7 +148,7 @@ impl Editor {
         egui::Panel::left(egui::Id::new("hotbars-list"))
             .resizable(true)
             .default_size(200.0)
-            .show(ui, |ui| self.list(ui, view));
+            .show(ui, |ui| asked.extend(self.list(ui, view)));
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("hotbar-form")
@@ -154,23 +157,40 @@ impl Editor {
         asked
     }
 
-    /// The bars, each chosen by a click; a new one begun.
-    fn list(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) {
+    /// The bars, each chosen by a click, several picked to take away; a
+    /// new one begun.
+    fn list(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) -> Vec<Asked> {
         ui.heading("Hotbars");
+        let order: Vec<(String, bool)> = view
+            .bars
+            .iter()
+            .map(|(bar, own)| (bar.name.clone(), *own))
+            .collect();
+        self.picks.keep(&order);
+        let asked: Vec<Asked> = self
+            .picks
+            .remove_bar(ui, "bars")
+            .into_iter()
+            .map(|(name, own)| Asked::Remove { name, own })
+            .collect();
         if view.bars.is_empty() {
             ui.weak("None yet.");
         }
         for (bar, own) in &view.bars {
-            let chosen = self.chosen.as_ref() == Some(&(bar.name.clone(), *own));
+            let key = (bar.name.clone(), *own);
+            let chosen = self.chosen.as_ref() == Some(&key);
             let badge = if *own { "own" } else { "every" };
             let response = ui
-                .selectable_label(chosen, format!("{}  [{badge}]", bar.name))
+                .selectable_label(
+                    chosen || self.picks.has(&key),
+                    format!("{}  [{badge}]", bar.name),
+                )
                 .on_hover_text(if *own {
                     "This character's own: it replaces every character's bar of its name"
                 } else {
                     "Every character's"
                 });
-            if response.clicked() {
+            if response.clicked() && self.picks.click(ui, &key, &order) {
                 self.choose(bar, *own);
             }
         }
@@ -194,6 +214,7 @@ impl Editor {
             };
             self.kept = Bar::default();
         }
+        asked
     }
 
     /// The bar's form, its preview, its buttons, and saving.

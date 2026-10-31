@@ -63,6 +63,8 @@ pub(crate) struct Editor {
     draft: Draft,
     /// What the editor has to say: why a save did nothing, or that it did.
     notice: Option<String>,
+    /// The highlights picked in the list, by name, to take away.
+    picks: crate::picks::Picks<String>,
 }
 
 impl Editor {
@@ -129,6 +131,7 @@ impl Editor {
                         .inner;
                     if chose {
                         self.chosen = None;
+                        self.picks.clear();
                         self.draft = Draft::new(kind);
                         self.notice = None;
                         ui.close();
@@ -142,8 +145,26 @@ impl Editor {
             );
         });
         ui.label(format!("{} trigger(s)", file.rules.len()));
-        ui.separator();
         let filter = self.filter.trim().to_lowercase();
+        // Every row the filter shows, category by category, as listed.
+        let order: Vec<String> = file
+            .category_names()
+            .iter()
+            .flat_map(|category| {
+                file.rules
+                    .iter()
+                    .filter(|(name, rule)| rule.category == *category && shows(name, rule, &filter))
+                    .map(|(name, _)| name.clone())
+            })
+            .collect();
+        self.picks.keep(&order);
+        asked.extend(
+            self.picks
+                .remove_bar(ui, "triggers")
+                .into_iter()
+                .map(Asked::Remove),
+        );
+        ui.separator();
         egui::ScrollArea::vertical()
             .id_salt("highlights-scroll")
             .auto_shrink(false)
@@ -174,7 +195,7 @@ impl Editor {
                         ui.vertical(|ui| {
                             header.show(ui, |ui| {
                                 for (name, rule) in rules {
-                                    asked.extend(self.row(ui, name, rule));
+                                    asked.extend(self.row(ui, name, rule, &order));
                                 }
                             });
                         });
@@ -196,7 +217,13 @@ impl Editor {
 
     /// One highlight in the list: its switch, a swatch of its colours, and
     /// its name, which a click puts in the form.
-    fn row(&mut self, ui: &mut egui::Ui, name: &str, rule: &Rule) -> Option<Asked> {
+    fn row(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        rule: &Rule,
+        order: &[String],
+    ) -> Option<Asked> {
         let mut asked = None;
         ui.horizontal(|ui| {
             let mut on = !rule.off;
@@ -220,8 +247,14 @@ impl Editor {
             }
             ui.label(sample);
             let chosen = self.chosen.as_deref() == Some(name);
-            if ui.selectable_label(chosen, name).clicked() && !chosen {
-                self.chosen = Some(name.to_owned());
+            let key = name.to_owned();
+            if ui
+                .selectable_label(chosen || self.picks.has(&key), name)
+                .clicked()
+                && self.picks.click(ui, &key, order)
+                && !chosen
+            {
+                self.chosen = Some(key);
                 self.draft = Draft::of(name, rule);
                 self.notice = None;
             }

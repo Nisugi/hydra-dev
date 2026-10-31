@@ -11,6 +11,8 @@ use std::path::Path;
 use hydra_session::alias::{AliasFile, Whose, change};
 use hydra_session::steps;
 
+use crate::picks::Picks;
+
 /// The words between two commands in an alias's target.
 const BREAK: &str = "\\r";
 
@@ -28,6 +30,8 @@ pub(crate) struct AliasEditor {
     /// A trigger asked for from outside (`.alias edit <trigger>`), opened
     /// when the page next shows.
     wanted: Option<String>,
+    /// The rows picked, as whether everyone's and trigger, to take away.
+    picks: Picks<(bool, String)>,
 }
 
 /// One alias as it is being edited.
@@ -79,7 +83,7 @@ impl AliasEditor {
             ui.allocate_ui_with_layout(
                 egui::vec2(260.0, height),
                 egui::Layout::top_down(egui::Align::Min),
-                |ui| self.list(ui, &file, whose),
+                |ui| self.list(ui, data, &file, whose),
             );
             ui.separator();
             // The pane laid top-down: inside the row it would flow sideways.
@@ -94,7 +98,7 @@ impl AliasEditor {
 
     /// The list: a search, New, then the character's aliases and
     /// everyone's.
-    fn list(&mut self, ui: &mut egui::Ui, file: &AliasFile, whose: Option<&For>) {
+    fn list(&mut self, ui: &mut egui::Ui, data: &Path, file: &AliasFile, whose: Option<&For>) {
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
@@ -108,6 +112,7 @@ impl AliasEditor {
                     everyone: whose.is_none(),
                     opened: None,
                 });
+                self.picks.clear();
                 self.said = None;
             }
         });
@@ -124,6 +129,23 @@ impl AliasEditor {
             ("Everyone's".to_owned())
                 .pipe(|name| (true, name, listed(file, Whose::Everyone, &search))),
         );
+        let order: Vec<(bool, String)> = sets
+            .iter()
+            .flat_map(|(everyone, _, aliases)| {
+                aliases
+                    .iter()
+                    .map(|(trigger, _)| (*everyone, trigger.clone()))
+            })
+            .collect();
+        self.picks.keep(&order);
+        let gone = self.picks.remove_bar(ui, "aliases");
+        if !gone.is_empty() {
+            self.said = Some(remove_picked(data, whose, &gone));
+            let open = self.draft.as_ref().and_then(|draft| draft.opened.clone());
+            if open.is_some_and(|open| gone.contains(&open)) {
+                self.draft = None;
+            }
+        }
         egui::ScrollArea::vertical()
             .id_salt("aliases-list")
             .show(ui, |ui| {
@@ -139,10 +161,12 @@ impl AliasEditor {
                             .as_ref()
                             .and_then(|draft| draft.opened.as_ref())
                             .is_some_and(|(set, was)| *set == *everyone && was == trigger);
+                        let key = (*everyone, trigger.clone());
                         if ui
-                            .selectable_label(open, trigger)
+                            .selectable_label(open || self.picks.has(&key), trigger)
                             .on_hover_text(lines_of(target))
                             .clicked()
+                            && self.picks.click(ui, &key, &order)
                         {
                             self.draft = Some(Draft {
                                 trigger: trigger.clone(),
@@ -271,6 +295,10 @@ impl AliasEditor {
                 opened: None,
             },
         });
+        match self.draft.as_ref().and_then(|draft| draft.opened.clone()) {
+            Some(opened) => self.picks.only(&opened),
+            None => self.picks.clear(),
+        }
     }
 }
 
@@ -410,6 +438,30 @@ fn save_draft(
             said
         }
         Err(why) => format!("Not saved: {why}"),
+    }
+}
+
+/// The aliases `picked`, as whether everyone's and trigger, taken away:
+/// what that did.
+fn remove_picked(data: &Path, whose: Option<&For>, picked: &[(bool, String)]) -> String {
+    let key = whose.map_or("", |whose| whose.key.as_str());
+    let done = change(data, |file| {
+        Ok(picked
+            .iter()
+            .filter(|(everyone, trigger)| {
+                let set = if *everyone {
+                    Whose::Everyone
+                } else {
+                    Whose::Own(key)
+                };
+                file.remove(set, trigger).is_some()
+            })
+            .count())
+    });
+    match done {
+        Ok(1) => format!("Taken away: {}.", picked[0].1),
+        Ok(count) => format!("{count} aliases taken away."),
+        Err(why) => format!("Not taken away: {why}"),
     }
 }
 
