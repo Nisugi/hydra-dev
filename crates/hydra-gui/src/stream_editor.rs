@@ -708,58 +708,7 @@ impl Editor {
             );
         });
         ui.end_row();
-        ui.label("Only when");
-        ui.vertical(|ui| {
-            ui.checkbox(&mut draft.fighting, "there is fighting")
-                .on_hover_text(
-                    "The combat reader found an attack, or what one did -- a status, a death, a \
-                     stun -- in the lines up to the game's prompt",
-                );
-            ui.checkbox(&mut draft.looting, "a creature is searched or skinned")
-                .on_hover_text("The lines up to the game's prompt hold a search or a skin");
-            ui.checkbox(&mut draft.marked, "the combat reader marked the line")
-                .on_hover_text("A flare, a status landing on you, a killing blow");
-        });
-        ui.end_row();
-        if draft.looting && !draft.fighting {
-            ui.label("Its commands");
-            ui.vertical(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut draft.commands).desired_width(f32::INFINITY),
-                );
-                crate::form::hint(
-                    ui,
-                    "Commands starting with these words, yours or a script's, go with their \
-                     search or skin, when the rule takes every line of one.",
-                );
-            });
-            ui.end_row();
-        }
-        if draft.fighting {
-            ui.label("Script attacks");
-            ui.vertical(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut draft.commands).desired_width(f32::INFINITY),
-                );
-                crate::form::hint(
-                    ui,
-                    "A script's commands starting with these words go with their fight, when \
-                     the rule takes every line of one. A spell number alone counts as incant. \
-                     Your own typing stays where you typed it.",
-                );
-            });
-            ui.end_row();
-            ui.label("Setting up");
-            ui.vertical(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut draft.setup).desired_width(f32::INFINITY));
-                crate::form::hint(
-                    ui,
-                    "Commands starting with these words, yours or a script's, take their \
-                     answer with them while a hostile creature is in the room.",
-                );
-            });
-            ui.end_row();
-        }
+        when_rows(ui, draft);
         ui.label("A creature's");
         ui.vertical(|ui| creature_kinds(ui, &mut draft.creature));
         ui.end_row();
@@ -800,6 +749,59 @@ impl Editor {
             Ok(false) => "Its words do not find this line.".to_owned(),
             Err(why) => format!("Not tried: {why}."),
         }
+    }
+}
+
+/// The form's rows for what else a rule asks: fighting, looting, a marked
+/// line, and the commands that go with a fight or a search.
+fn when_rows(ui: &mut egui::Ui, draft: &mut Draft) {
+    ui.label("Only when");
+    ui.vertical(|ui| {
+        ui.checkbox(&mut draft.fighting, "there is fighting")
+            .on_hover_text(
+                "The combat reader found an attack, or what one did -- a status, a death, a \
+                     stun -- in the lines up to the game's prompt",
+            );
+        ui.checkbox(&mut draft.looting, "a creature is searched or skinned")
+            .on_hover_text("The lines up to the game's prompt hold a search or a skin");
+        ui.checkbox(&mut draft.marked, "the combat reader marked the line")
+            .on_hover_text("A flare, a status landing on you, a killing blow");
+    });
+    ui.end_row();
+    if draft.looting && !draft.fighting {
+        ui.label("Its commands");
+        ui.vertical(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut draft.commands).desired_width(f32::INFINITY));
+            crate::form::hint(
+                ui,
+                "Commands starting with these words, yours or a script's, go with their \
+                     search or skin, when the rule takes every line of one.",
+            );
+        });
+        ui.end_row();
+    }
+    if draft.fighting {
+        ui.label("Script attacks");
+        ui.vertical(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut draft.commands).desired_width(f32::INFINITY));
+            crate::form::hint(
+                ui,
+                "A script's commands starting with these words go with their fight, when \
+                     the rule takes every line of one. A spell number alone counts as incant. \
+                     Your own typing stays where you typed it.",
+            );
+        });
+        ui.end_row();
+        ui.label("Setting up");
+        ui.vertical(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut draft.setup).desired_width(f32::INFINITY));
+            crate::form::hint(
+                ui,
+                "Commands starting with these words, yours or a script's, take their \
+                     answer with them while a hostile creature is in the room.",
+            );
+        });
+        ui.end_row();
     }
 }
 

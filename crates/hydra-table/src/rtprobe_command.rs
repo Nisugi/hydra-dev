@@ -757,7 +757,8 @@ mod tests {
         ];
         assert_eq!(
             gate_said(&rounds),
-            "The gate, from 6 sends: latest refused -0.150 s, earliest taken -0.120 s              against the tick; 0 on the wrong side of the other."
+            "The gate, from 5 sends: latest refused -0.150 s, earliest taken -0.120 s \
+             against the tick; 0 on the wrong side of the other."
         );
     }
 

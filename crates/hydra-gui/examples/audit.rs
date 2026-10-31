@@ -1,5 +1,11 @@
 //! Audit: every report timed against a ledger, its lines written out.
-#![allow(clippy::all, clippy::unwrap_used, clippy::expect_used, missing_docs)]
+#![allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    missing_docs
+)]
 use std::io::Write;
 fn main() {
     let path = std::env::args().nth(1).unwrap();

@@ -135,8 +135,12 @@ fn what_is_asked_is_made_to_the_rules() {
         Ok("Louder is tried 2nd now.".to_owned())
     );
     assert_eq!(rules.rules[1].name, "Louder");
+    assert_eq!(
+        Asked::Move(1, "Louder".to_owned(), false).made(&mut rules),
+        Ok("Louder is tried 3rd now.".to_owned())
+    );
     assert!(
-        Asked::Move(1, "Louder".to_owned(), false)
+        Asked::Move(2, "Louder".to_owned(), false)
             .made(&mut rules)
             .is_err(),
         "last already"
@@ -147,10 +151,10 @@ fn what_is_asked_is_made_to_the_rules() {
     );
     assert!(rules.rules[0].off);
     assert_eq!(
-        Asked::Remove(1, "Louder".to_owned()).made(&mut rules),
+        Asked::Remove(2, "Louder".to_owned()).made(&mut rules),
         Ok("Louder taken away.".to_owned())
     );
-    assert_eq!(rules.rules.len(), 1);
+    assert_eq!(rules.rules.len(), 2);
 }
 
 /// The form follows the rule it was on: saved new, it is the first;
