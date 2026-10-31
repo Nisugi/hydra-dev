@@ -1,0 +1,70 @@
+# The creatures whose searches can turn up ascension gemstones and dust,
+# one a line, as the game names them in a search line: the kind without
+# its adjective. A search's creature is on the list when these words
+# appear whole in its name, so `sanguine ooze` is not `sanguine oozeling`.
+#
+# Under [grounds]: the four ascension hunting grounds' own creatures.
+# Under [onslaught]: the Empyrean Onslaught's invaders, met on those
+# grounds while an Onslaught runs. Whether a search of one counts toward
+# a gemstone is not settled, so the reports show them apart.
+
+[grounds]
+# The Hinterwilds
+armored battle mastodon
+black valravn
+boreal undansormr
+chthonian sybil
+cold wyrm
+crimson angargeist
+fork-tongued wendigo
+giant warg
+gigas berserker
+gigas disciple
+gigas shield-maiden
+gigas skald
+gold-bristled hinterboar
+gorefrost golem
+halfling bloodspeaker
+halfling cannibal
+reptilian mutant
+sanguine ooze
+shadow-cloaked draugr
+winged disir
+# Moonsedge
+basalt grotesque
+death knight
+mist-wreathed banshee
+patrician vampire
+phantasmic conjurer
+skeletal dreadsteed
+tatterdemalion ghast
+# The Hive
+hive thrall
+kiramon broodtender
+kiramon myrmidon
+kiramon shardmind
+kiramon stalker
+kiramon strandweaver
+kresh ravager
+# Sailor's Grief
+bilge mass
+coral golem
+corsair
+drowned mariner
+fog-cloaked kelpie
+humpbacked merrow
+kraken tentacle
+lightning whelk
+merrow oracle
+needle-toothed trenchling
+revenant buccaneer
+steelwing harpy
+stormborn primordial
+wraith shark
+
+[onslaught]
+armor-clad pegasus
+goliath auramancer
+goliath diviner
+goliath engineer
+goliath plunderer

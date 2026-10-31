@@ -6,6 +6,10 @@
 //! thing throughout, so the ledger keeps an item as one row and the ids it
 //! has worn as its `item_ids`, each with when it was first and last seen.
 //!
+//! - [`ascension`]: the creatures whose searches count toward ascension
+//!   gemstones and dust, from the list the crate carries.
+//! - [`finds`]: the rare finds reported: gemstones, dust, keys and locks,
+//!   legendary treasures, each against the searches it took.
 //! - [`identity`]: the keeper, one a character: an id in, the item row out,
 //!   made on first sight.
 //! - [`relog`]: the inventory before a logout and after the login walked
@@ -19,7 +23,9 @@
 //! - [`catalog`]: the reports named, for a window that lists them.
 //! - [`report`]: lines from rows, and `.loot`.
 
+pub mod ascension;
 pub mod catalog;
+pub mod finds;
 pub mod identity;
 pub mod pool;
 pub mod recorder;
@@ -27,6 +33,7 @@ pub mod relog;
 pub mod report;
 pub mod task;
 
+pub use ascension::{Listing, listed};
 pub use catalog::{CATALOG, Entry};
 pub use identity::{Identity, ItemId};
 pub use pool::{Pool, Returned};

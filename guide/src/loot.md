@@ -27,9 +27,26 @@ Ask for it on the command line:
   searches, silver, items, and what the items sold for.
 - `.loot cap` shows this month's items as appraised against what they sold
   for.
+- `.loot gems` shows your ascension gemstones against the searches it took:
+  this week's and this month's searches and finds, the searches since the
+  last gemstone, the average a gemstone, whether you may still find one
+  (the game allows one a week and three a month; the week turns Sunday
+  midnight Eastern, the month on the first), everyone's standing, and the
+  last ten found, each with the creature it came off and the searches
+  before it.
+- `.loot dust` shows gemstone dust the same way.
+- `.loot keys` shows keys and locks found, and `.loot legendary` legendary
+  treasures, each against every creature searched.
 
-The game's day and month are Eastern. All four are in **Menu → Reports**,
-under **Loot**.
+For gemstones and dust only a creature of the ascension hunting grounds
+counts as a search, by the list Hydra carries; the Empyrean Onslaught's
+invaders are counted beside it, `(+12 onslaught)`, since whether they count
+is not settled. A creature sent fleeing by an evil eye counts as searched.
+A gemstone at a companion's feet is recorded as seen, not found; it is
+theirs, and their own Hydra records it as found.
+
+The game's day and month are Eastern. All of these are in **Menu →
+Reports**, under **Loot**.
 
 An item that comes back from the locksmith pool, or that you carry through
 a logout, is a new id to the game and the same item to Hydra. A box handed

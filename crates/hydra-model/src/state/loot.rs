@@ -62,6 +62,25 @@
 //! The box dropped is named by its noun alone, so it is the thing a hand
 //! held last with that noun: the hand frames come before the line. The box
 //! handed back is the line's link, a new object.
+//!
+//! # The rare finds
+//!
+//! ```text
+//! You notice a scintillating mote of Gemstone Dust on the ground and gather it quickly.
+//!  ** A glint of light catches your eye, and you notice a rough crystalline geode at your feet! **
+//!  ** A glint of light catches your eye, and you notice a rough crystalline geode at Zoleta's feet! **
+//! A prismatic display of color tints the air around you and arcs away, heralding your discovery of a legendary treasure!
+//! *** A prismatic display of color arcs across the sky over the Hinterwilds, heralding the discovery of a legendary treasure! ***
+//! *** A refracted display of prismatic color tints the air around you, heralding the distant discovery of a legendary treasure! ***
+//! The gigas berserker turns and runs screaming into the distance, never to be seen again.
+//! In a breathtaking display of destruction, you smash the a vibrant golden bauble to pieces.  Confetti flies everywhere!  You think you hear the sound of a trumpet fanfare.  In the confetti-strewn remnants, you discover a tiny pink vial!
+//! ```
+//!
+//! Dust, a gemstone at your own feet and a legendary treasure of your own
+//! are finds off the creature searched or mugged last, which the find
+//! lines never name. A gemstone at another's feet and a legendary treasure
+//! heralded elsewhere are witnessed, not found. A creature sent fleeing is
+//! as good as searched. A bauble smashed is what came out of it.
 
 use hydra_protocol::frame::LinkKind;
 
@@ -147,6 +166,58 @@ pub enum LootEvent {
         /// The box, as the attendant named it.
         container: ItemRef,
     },
+    /// A mote of gemstone dust gathered.
+    DustFound {
+        /// The creature searched or mugged last, when one was.
+        creature: Option<ItemRef>,
+    },
+    /// A gemstone at someone's feet.
+    GemstoneFound {
+        /// The gemstone.
+        item: ItemRef,
+        /// Whose feet, when not this character's own.
+        finder: Option<String>,
+        /// The creature searched or mugged last, when one was.
+        creature: Option<ItemRef>,
+    },
+    /// A legendary treasure heralded.
+    LegendaryFound {
+        /// Where, when it was another's: the place named, or nothing for
+        /// a distant discovery. `None` when the discovery was this
+        /// character's own.
+        elsewhere: Option<Option<String>>,
+        /// The creature searched or mugged last, when one was.
+        creature: Option<ItemRef>,
+    },
+    /// A creature sent fleeing, never to be seen again: as good as
+    /// searched.
+    Fled {
+        /// The creature.
+        creature: ItemRef,
+    },
+    /// A bauble smashed: what was in it.
+    BaubleSmashed {
+        /// The bauble.
+        bauble: ItemRef,
+        /// What it held.
+        items: Vec<ItemRef>,
+    },
+    /// A creature skinned: what it yielded.
+    Skinned {
+        /// The creature.
+        creature: ItemRef,
+        /// The skin, hide or part it yielded.
+        yielded: ItemRef,
+    },
+}
+
+impl LootEvent {
+    /// Whether it is a creature searched or skinned: the chunks a loot
+    /// stream copies whole.
+    #[must_use]
+    pub const fn is_search_or_skin(&self) -> bool {
+        matches!(self, Self::Searched { .. } | Self::Skinned { .. })
+    }
 }
 
 /// The loot reader: events found and not yet taken, and what a chunk is in
@@ -163,6 +234,9 @@ pub struct Loot {
     /// line naming a thing by its noun alone, once it has left the hand,
     /// means.
     held: Vec<ItemRef>,
+    /// The creature searched, mugged or sent fleeing last: what a find the
+    /// game does not name a creature for came off.
+    last_creature: Option<ItemRef>,
 }
 
 /// How many things last held are remembered.
@@ -289,6 +363,7 @@ impl Loot {
                 break;
             }
         }
+        self.last_creature = Some(creature.clone());
         self.events.push(LootEvent::Searched {
             creature,
             silver,
@@ -327,15 +402,27 @@ impl Loot {
             }
         }
         if patted {
+            self.last_creature = Some(creature.clone());
             self.events.push(LootEvent::Mugged { creature, silver });
         }
         next
     }
 
     /// One line on its own: a box's coins, an appraisal asked and answered,
-    /// a sale.
+    /// a sale, a rare find.
     fn read_line(&mut self, line: &ChunkLine, text: &str) {
-        if let Some(n) = number_after(text, "You gather the remaining ")
+        if self.read_find(line, text) {
+            return;
+        }
+        if text.starts_with("You skinned the ")
+            && text.contains(", yielding ")
+            && let [creature, yielded, ..] = objects(line).take(2).collect::<Vec<_>>().as_slice()
+        {
+            self.events.push(LootEvent::Skinned {
+                creature: creature.clone(),
+                yielded: yielded.clone(),
+            });
+        } else if let Some(n) = number_after(text, "You gather the remaining ")
             && text.contains(" coins from inside ")
             && let Some(container) = objects(line).find(|object| object.noun != "coins")
         {
@@ -396,6 +483,67 @@ impl Loot {
                 shop: shop.to_owned(),
             });
         }
+    }
+}
+
+impl Loot {
+    /// A rare find's line: dust, a gemstone, a legendary treasure, a
+    /// creature fled, a bauble smashed. Whether `text` was one.
+    fn read_find(&mut self, line: &ChunkLine, text: &str) -> bool {
+        let creature = self.last_creature.clone();
+        if text
+            .to_ascii_lowercase()
+            .starts_with("you notice a scintillating mote of gemstone dust")
+        {
+            self.events.push(LootEvent::DustFound { creature });
+        } else if text.contains("A glint of light catches your eye, and you notice ")
+            && let Some((_, feet)) = text.rsplit_once(" at ")
+            && let Some(item) = first_item(line)
+        {
+            let finder = feet
+                .strip_suffix(" **")
+                .unwrap_or(feet)
+                .trim_end_matches('!')
+                .strip_suffix("'s feet")
+                .map(str::to_owned);
+            self.events.push(LootEvent::GemstoneFound {
+                item,
+                finder,
+                creature,
+            });
+        } else if text.contains("heralding your discovery of a legendary treasure") {
+            self.events.push(LootEvent::LegendaryFound {
+                elsewhere: None,
+                creature,
+            });
+        } else if text.contains("heralding the discovery of a legendary treasure")
+            || text.contains("heralding the distant discovery of a legendary treasure")
+        {
+            let place = text
+                .split_once(" across the sky over ")
+                .and_then(|(_, rest)| rest.split_once(", heralding"))
+                .map(|(place, _)| place.to_owned());
+            self.events.push(LootEvent::LegendaryFound {
+                elsewhere: Some(place),
+                creature,
+            });
+        } else if text
+            .contains("turns and runs screaming into the distance, never to be seen again")
+            && let Some(creature) = first_object(line)
+        {
+            self.last_creature = Some(creature.clone());
+            self.events.push(LootEvent::Fled { creature });
+        } else if text.starts_with("In a breathtaking display of destruction, you smash ")
+            && let Some(bauble) = first_item(line)
+        {
+            let items = objects(line)
+                .filter(|item| item.id != bauble.id && !item.id.starts_with('-'))
+                .collect();
+            self.events.push(LootEvent::BaubleSmashed { bauble, items });
+        } else {
+            return false;
+        }
+        true
     }
 }
 
@@ -839,5 +987,132 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn dust_and_a_gemstone_come_off_the_creature_searched_last() {
+        let events = read(vec![
+            line(&["You search the ", "[9 warg]giant warg", "."]),
+            line(&["[9 warg]It", " had nothing of interest."]),
+            line(&[
+                "You notice a scintillating mote of Gemstone Dust on the ground and gather it quickly.",
+            ]),
+            line(&[
+                " ** A glint of light catches your eye, and you notice a ",
+                "[12 geode]rough crystalline geode",
+                " at your feet! **",
+            ]),
+            line(&[
+                " ** A glint of light catches your eye, and you notice a ",
+                "[13 jewel]pear-cut golden jewel striped in laje inclusions",
+                " at Nisugi's feet! **",
+            ]),
+        ]);
+        let warg = Some(item("9", "giant warg", "warg"));
+        assert_eq!(
+            events,
+            vec![
+                LootEvent::Searched {
+                    creature: item("9", "giant warg", "warg"),
+                    silver: None,
+                    items: vec![],
+                },
+                LootEvent::DustFound {
+                    creature: warg.clone(),
+                },
+                LootEvent::GemstoneFound {
+                    item: item("12", "rough crystalline geode", "geode"),
+                    finder: None,
+                    creature: warg.clone(),
+                },
+                LootEvent::GemstoneFound {
+                    item: item(
+                        "13",
+                        "pear-cut golden jewel striped in laje inclusions",
+                        "jewel"
+                    ),
+                    finder: Some("Nisugi".to_owned()),
+                    creature: warg,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_legendary_treasure_is_your_own_or_heralded_elsewhere() {
+        let events = read(vec![
+            line(&[
+                "The ",
+                "[9 berserker]gigas berserker",
+                " turns and runs screaming into the distance, never to be seen again.",
+            ]),
+            line(&[
+                "A prismatic display of color tints the air around you and arcs away, heralding your discovery of a legendary treasure!",
+            ]),
+            line(&[
+                "*** A prismatic display of color arcs across the sky over the Hinterwilds, heralding the discovery of a legendary treasure! ***",
+            ]),
+            line(&[
+                "*** A refracted display of prismatic color tints the air around you, heralding the distant discovery of a legendary treasure! ***",
+            ]),
+        ]);
+        let berserker = item("9", "gigas berserker", "berserker");
+        assert_eq!(
+            events,
+            vec![
+                LootEvent::Fled {
+                    creature: berserker.clone(),
+                },
+                LootEvent::LegendaryFound {
+                    elsewhere: None,
+                    creature: Some(berserker.clone()),
+                },
+                LootEvent::LegendaryFound {
+                    elsewhere: Some(Some("the Hinterwilds".to_owned())),
+                    creature: Some(berserker.clone()),
+                },
+                LootEvent::LegendaryFound {
+                    elsewhere: Some(None),
+                    creature: Some(berserker),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bauble_smashed_is_what_came_out_of_it() {
+        let events = read(vec![line(&[
+            "In a breathtaking display of destruction, you smash the ",
+            "[5 bauble]a vibrant golden bauble",
+            " to pieces.  Confetti flies everywhere!  You think you hear the sound of a trumpet fanfare.  In the confetti-strewn remnants, you discover ",
+            "[6 vial]a tiny pink vial",
+            "!",
+        ])]);
+        assert_eq!(
+            events,
+            vec![LootEvent::BaubleSmashed {
+                bauble: item("5", "a vibrant golden bauble", "bauble"),
+                items: vec![item("6", "a tiny pink vial", "vial")],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_skin_names_the_creature_and_what_it_yielded() {
+        let events = read(vec![line(&[
+            "You skinned the ",
+            "[875048652 undansormr]boreal undansormr",
+            ", yielding a ",
+            "[875058517 scales]handful of undansormr scales",
+            ".",
+        ])]);
+        assert_eq!(
+            events,
+            vec![LootEvent::Skinned {
+                creature: item("875048652", "boreal undansormr", "undansormr"),
+                yielded: item("875058517", "handful of undansormr scales", "scales"),
+            }]
+        );
+        assert!(events[0].is_search_or_skin());
     }
 }

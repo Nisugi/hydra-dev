@@ -389,7 +389,14 @@ const MIGRATIONS: &[&str] = &[
     // `loot_events` kinds: `pool_dropped` (`item_id` the box, `subject`
     // its name, `amount` the fee, `worth` the tip) and `pool_returned`
     // (`item_id` the box, `exist` its new id), `pool_returned_ambiguous`
-    // when another box of the same short name was waiting too.
+    // when another box of the same short name was waiting too. Later
+    // kinds, no table change: `dust_found` (`subject` the creature
+    // searched last), `gemstone_found` (`item_id` the gemstone, `subject`
+    // the creature), `gemstone_seen` (another's, `subject` the finder),
+    // `legendary_found` (`subject` the creature), `legendary_seen`
+    // (`subject` the place heralded, none for a distant one), `fled`
+    // (a creature sent running, as good as searched), `bauble_smashed`
+    // (`item_id` the bauble, its contents `found` in it).
     "CREATE TABLE carried (
         instance TEXT NOT NULL,
         character TEXT NOT NULL,

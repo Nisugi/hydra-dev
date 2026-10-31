@@ -34,7 +34,9 @@ pub struct Recorder {
 struct Row<'a> {
     /// `searched`, `mugged`, `found`, `box_opened`, `box_coins`,
     /// `appraised`, `sold`, `pool_dropped`, `pool_returned`,
-    /// `pool_returned_ambiguous`.
+    /// `pool_returned_ambiguous`, `dust_found`, `gemstone_found`,
+    /// `gemstone_seen`, `legendary_found`, `legendary_seen`, `fled`,
+    /// `bauble_smashed`, `skinned`.
     kind: &'a str,
     /// The item it is about, when it is about one.
     item: Option<ItemId>,
@@ -164,12 +166,122 @@ impl Recorder {
                     at,
                 )
             }
+            LootEvent::PoolDropped { .. }
+            | LootEvent::PoolReturned { .. }
+            | LootEvent::Skinned { .. } => self.pool_or_skin(event, at),
+            LootEvent::DustFound { .. }
+            | LootEvent::GemstoneFound { .. }
+            | LootEvent::LegendaryFound { .. }
+            | LootEvent::Fled { .. }
+            | LootEvent::BaubleSmashed { .. } => self.rare(event, at),
+        }
+    }
+
+    /// A box left at the pool or handed back, or a creature skinned.
+    fn pool_or_skin(&mut self, event: &LootEvent, at: i64) -> Result<(), Error> {
+        match event {
             LootEvent::PoolDropped {
                 container,
                 tip,
                 fee,
             } => self.pool_dropped(container, *tip, *fee, at),
             LootEvent::PoolReturned { container } => self.pool_returned(container, at),
+            LootEvent::Skinned { creature, yielded } => self.skinned(creature, yielded, at),
+            _ => Ok(()),
+        }
+    }
+
+    /// A creature skinned: what it yielded, an item of its own.
+    fn skinned(&mut self, creature: &ItemRef, yielded: &ItemRef, at: i64) -> Result<(), Error> {
+        let id = self.item(yielded, at)?;
+        self.insert(
+            Row {
+                kind: "skinned",
+                item: Some(id),
+                subject: Some(named(creature)),
+                exist: Some(&creature.id),
+                ..Row::default()
+            },
+            at,
+        )
+    }
+
+    /// A rare find: dust, a gemstone, a legendary treasure, a creature
+    /// fled, a bauble smashed.
+    fn rare(&mut self, event: &LootEvent, at: i64) -> Result<(), Error> {
+        match event {
+            LootEvent::DustFound { creature } => self.insert(
+                Row {
+                    kind: "dust_found",
+                    subject: creature.as_ref().map(named),
+                    exist: creature.as_ref().map(|c| c.id.as_str()),
+                    ..Row::default()
+                },
+                at,
+            ),
+            LootEvent::GemstoneFound {
+                item,
+                finder,
+                creature,
+            } => {
+                let id = self.item(item, at)?;
+                let (kind, subject) = match finder {
+                    None => ("gemstone_found", creature.as_ref().map(named)),
+                    Some(finder) => ("gemstone_seen", Some(finder.as_str())),
+                };
+                self.insert(
+                    Row {
+                        kind,
+                        item: Some(id),
+                        subject,
+                        exist: creature.as_ref().map(|c| c.id.as_str()),
+                        ..Row::default()
+                    },
+                    at,
+                )
+            }
+            LootEvent::LegendaryFound {
+                elsewhere,
+                creature,
+            } => {
+                let (kind, subject) = match elsewhere {
+                    None => ("legendary_found", creature.as_ref().map(named)),
+                    Some(place) => ("legendary_seen", place.as_deref()),
+                };
+                self.insert(
+                    Row {
+                        kind,
+                        subject,
+                        exist: creature.as_ref().map(|c| c.id.as_str()),
+                        ..Row::default()
+                    },
+                    at,
+                )
+            }
+            LootEvent::Fled { creature } => self.insert(
+                Row {
+                    kind: "fled",
+                    subject: Some(named(creature)),
+                    exist: Some(&creature.id),
+                    ..Row::default()
+                },
+                at,
+            ),
+            LootEvent::BaubleSmashed { bauble, items } => {
+                let id = self.item(bauble, at)?;
+                self.insert(
+                    Row {
+                        kind: "bauble_smashed",
+                        item: Some(id),
+                        subject: Some(named(bauble)),
+                        exist: Some(&bauble.id),
+                        ..Row::default()
+                    },
+                    at,
+                )?;
+                self.found(items, bauble, at)
+            }
+            _ => Ok(()),
         }
     }
 
@@ -470,6 +582,59 @@ mod tests {
                 row("found", Some(1), "gigas berserker", None),
                 row("appraised", Some(1), shop, Some(4000)),
                 row("sold", Some(1), shop, Some(4000)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_gemstone_is_found_at_your_feet_and_seen_at_another_s() {
+        let scratch = Scratch::new("gemstone");
+        let ledger = Ledger::open(scratch.file()).unwrap_or_else(|e| panic!("{e}"));
+        let mut recorder =
+            Recorder::open(&ledger, Who::new("prime", "Zoleta")).unwrap_or_else(|e| panic!("{e}"));
+        let warg = item("9", "giant warg", "warg");
+        for (event, at) in [
+            (
+                LootEvent::DustFound {
+                    creature: Some(warg.clone()),
+                },
+                100,
+            ),
+            (
+                LootEvent::GemstoneFound {
+                    item: item("12", "rough crystalline geode", "geode"),
+                    finder: None,
+                    creature: Some(warg.clone()),
+                },
+                101,
+            ),
+            (
+                LootEvent::GemstoneFound {
+                    item: item("13", "pear-cut golden jewel", "jewel"),
+                    finder: Some("Nisugi".to_owned()),
+                    creature: Some(warg.clone()),
+                },
+                102,
+            ),
+            (
+                LootEvent::LegendaryFound {
+                    elsewhere: Some(None),
+                    creature: Some(warg),
+                },
+                103,
+            ),
+        ] {
+            recorder
+                .record(&event, at)
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+        assert_eq!(
+            rows(&ledger),
+            vec![
+                row("dust_found", None, "giant warg", None),
+                row("gemstone_found", Some(1), "giant warg", None),
+                row("gemstone_seen", Some(2), "Nisugi", None),
+                ("legendary_seen".to_owned(), None, None, None),
             ]
         );
     }

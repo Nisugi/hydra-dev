@@ -249,6 +249,54 @@ impl GameState {
         Some(std::time::Duration::from_secs_f64((1.0 - into).max(0.01)))
     }
 
+    /// When the server's clock reaches `second`, on the local monotonic
+    /// clock: the tick the prompts place, counted on from the last. A
+    /// second already reached gives an instant in the past; `None` with no
+    /// clock yet.
+    ///
+    /// The game lets a command through the instant its clock reaches a
+    /// roundtime's end, and keeps no time finer than a second, so this
+    /// instant is when a wait for that end is over.
+    #[must_use]
+    pub fn instant_of(&self, second: u32) -> Option<Instant> {
+        let at = self.game_time_received.0?;
+        let ahead = i64::from(second) - i64::from(self.game_time?);
+        match u64::try_from(ahead) {
+            Ok(ahead) => at.checked_add(Duration::from_secs(ahead)),
+            Err(_) => at.checked_sub(Duration::from_secs(ahead.unsigned_abs())),
+        }
+    }
+
+    /// How long until the roundtime and the cast roundtime are both over,
+    /// to the tick: zero when neither runs, `None` with no clock yet.
+    ///
+    /// A wait for a roundtime sleeps this long and is over then, rather
+    /// than looking again now and then and sending up to a beat late.
+    #[must_use]
+    pub fn until_out_of_roundtime(&self) -> Option<Duration> {
+        self.until_tick(self.roundtime_ends.max(self.cast_time_ends))
+    }
+
+    /// [`Self::until_out_of_roundtime`] for the roundtime alone: what a
+    /// move waits for, a cast roundtime not stopping one.
+    #[must_use]
+    pub fn until_roundtime_over(&self) -> Option<Duration> {
+        self.until_tick(self.roundtime_ends)
+    }
+
+    /// How long until the clock reaches `end`: zero once it has, or with
+    /// no end; `None` with no clock yet.
+    fn until_tick(&self, end: Option<u32>) -> Option<Duration> {
+        let now = self.game_time_now()?;
+        Some(
+            end.filter(|end| *end > now)
+                .and_then(|end| self.instant_of(end))
+                .map_or(Duration::ZERO, |at| {
+                    at.saturating_duration_since(Instant::now())
+                }),
+        )
+    }
+
     pub(super) fn elapsed_since_prompt(&self) -> u32 {
         self.game_time_received.0.map_or(0, |at| {
             u32::try_from(at.elapsed().as_secs()).unwrap_or(u32::MAX)

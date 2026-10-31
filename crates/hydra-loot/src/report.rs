@@ -18,6 +18,10 @@ pub const HELP: &[&str] = &[
     "loot all         every character today: items found and sold, and whose finds each sold",
     "loot creatures   this month's creatures by what they carried: searches, silver, items, and what the items sold for",
     "loot cap         this month's items as appraised against what they sold for",
+    "loot gems        ascension gemstones: searches this week and month, since the last, the average, everyone's standing, the last ten",
+    "loot dust        gemstone dust, the same way",
+    "loot keys        keys and locks found, against every search",
+    "loot legendary   legendary treasures, against every search",
     "The game's day turns at midnight Eastern. Nothing is ever sent to the game: it is all read off searches, boxes, appraisals and sales as they happen.",
 ];
 
@@ -40,6 +44,9 @@ pub fn answer(ledger: &Ledger, who: &Who, rest: &str, now: i64) -> Result<Vec<St
         Some("all") => all(conn, &who.instance, today, tomorrow),
         Some("creatures") => creatures(conn, &who.instance, month, next_month),
         Some("cap") => cap(conn, who, month, next_month),
+        Some(word) if let Some(find) = crate::finds::Find::parse(word) => {
+            crate::finds::report(conn, who, find, now)
+        }
         Some("help") => return Ok(HELP.iter().map(|&line| line.to_owned()).collect()),
         Some(other) => {
             return Err(format!(
@@ -168,6 +175,7 @@ fn step(kind: &str, subject: Option<&str>, amount: Option<i64>, by: &str, own: &
             commas(amount.unwrap_or(0))
         ),
         "sold" => format!("sold {} at {subject}{who}", commas(amount.unwrap_or(0))),
+        "skinned" => format!("skinned from {subject}{who}"),
         other => format!("{other}{who}"),
     }
 }

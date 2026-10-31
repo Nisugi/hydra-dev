@@ -34,6 +34,26 @@ pub const CATALOG: &[Entry] = &[
         words: "cap",
         blurb: "This month's items as appraised against what they sold for",
     },
+    Entry {
+        name: "Gemstones",
+        words: "gems",
+        blurb: "Ascension gemstones against the listed creatures searched: this week and month, since the last, the average, everyone's standing, the last ten",
+    },
+    Entry {
+        name: "Gemstone dust",
+        words: "dust",
+        blurb: "Gemstone dust against the listed creatures searched, the same way",
+    },
+    Entry {
+        name: "Keys and locks",
+        words: "keys",
+        blurb: "Keys and locks found against every creature searched",
+    },
+    Entry {
+        name: "Legendary treasures",
+        words: "legendary",
+        blurb: "Legendary treasures against every creature searched",
+    },
 ];
 
 impl Entry {
