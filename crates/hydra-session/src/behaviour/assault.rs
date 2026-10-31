@@ -1,4 +1,4 @@
-//! `weapon <assault>`: a weapon assault, whose strikes come a few at a
+//! `<assault>`, sent as `weapon <assault>`: a weapon assault, whose strikes come a few at a
 //! time over several seconds, each round with its own roundtime. The chain
 //! goes on when the assault is over, not when it begins.
 //!
@@ -17,7 +17,9 @@
 //! 5. Only the chain waits. Every other command -- typed, another macro,
 //!    a click, Lich -- goes to the game as ever, and the game decides
 //!    whether it ends the assault; the chain hears the line it says.
-//! 6. `.stop` stops the wait with the chain. No end in [`HEARD_FOR`], the
+//! 6. Written `weapon barrage`, an assault is the command as written,
+//!    none of this done.
+//! 7. `.stop` stops the wait with the chain. No end in [`HEARD_FOR`], the
 //!    chain stops and says so.
 
 use std::sync::OnceLock;
@@ -122,10 +124,10 @@ fn read(table: &str) -> Vec<Assault> {
         .collect()
 }
 
-/// The assault `rest`, what follows `weapon`, begins with: `barrage #123`.
+/// The assault `text` begins with: `barrage #123`.
 #[must_use]
-pub fn find(rest: &str) -> Option<&'static Assault> {
-    let word = rest.split_whitespace().next()?;
+pub fn find(text: &str) -> Option<&'static Assault> {
+    let word = text.split_whitespace().next()?;
     every()
         .iter()
         .find(|assault| assault.mnemonic.eq_ignore_ascii_case(word))
@@ -154,7 +156,7 @@ fn unusable(state: &hydra_model::GameState, assault: &Assault) -> Option<String>
     None
 }
 
-/// `weapon <rest>`, the assault `assault`, carried out on `handle`; stopped
+/// `rest`, the assault `assault` and its target, carried out on `handle`; stopped
 /// by `stopped`.
 ///
 /// # Errors

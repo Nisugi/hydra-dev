@@ -92,7 +92,7 @@ name = "barrage"
 commands = """
 stance off
 rt
-weapon barrage
+barrage
 """
 key = "F5"
 set = 1
@@ -120,14 +120,14 @@ by a script is a line typed.
 ## Examples
 
 **The stance dance.** Two macros on two keys. `F5`: `stance off, rt,
-weapon barrage`. `F6`: `stance def`. Press `F6` straight after `F5` and
+barrage`. `F6`: `stance def`. Press `F6` straight after `F5` and
 Hydra waits the attack's roundtime out before it asks for defensive.
 
 **A cast chain.** `stance off, prep 901, cast, rt, stance def`: the prep
 and the cast go at once, the cast's roundtime is waited for, then the
 stance comes back.
 
-**A finisher.** `weapon barrage` that runs only when the target's health
+**A finisher.** `barrage` that runs only when the target's health
 is at or under 20%: the button greys until the creature is nearly down.
 
 **A reserve.** `barrage` that runs only when stamina is at least 60 keeps

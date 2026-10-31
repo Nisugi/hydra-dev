@@ -22,9 +22,9 @@ use std::time::Duration;
 /// hold a character's commands for ten minutes.
 pub const LONGEST_WAIT: Duration = Duration::from_mins(1);
 
-/// The words Hydra carries out itself, each the first word of its piece:
-/// `weapon` only before an assault ([`crate::behaviour::assault`]).
-pub const BEHAVIOURS: [&str; 2] = ["stance", "weapon"];
+/// The words Hydra carries out itself, each the first word of its piece;
+/// every weapon assault's mnemonic is one too ([`crate::behaviour::assault`]).
+pub const BEHAVIOURS: [&str; 1] = ["stance"];
 
 /// One step: a command sent, a wait, or a behaviour.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,9 +131,7 @@ fn step(piece: &str) -> Result<Step, String> {
         .split_once(char::is_whitespace)
         .map_or((piece, ""), |(word, rest)| (word, rest.trim()));
     let word = word.to_ascii_lowercase();
-    if BEHAVIOURS.contains(&word.as_str())
-        && (word != "weapon" || crate::behaviour::assault::find(rest).is_some())
-    {
+    if BEHAVIOURS.contains(&word.as_str()) || crate::behaviour::assault::find(&word).is_some() {
         return Ok(Step::Behaviour {
             word,
             rest: rest.to_owned(),
@@ -218,7 +216,7 @@ mod tests {
     #[test]
     fn commas_cut_and_the_clock_words_and_behaviours_are_read() {
         assert_eq!(
-            steps("Stance Off, rt, weapon barrage, CT, 'Hello\\, friend ,s2"),
+            steps("Stance Off, rt, barrage #12, CT, 'Hello\\, friend ,s2"),
             Ok(vec![
                 Step::Behaviour {
                     word: "stance".to_owned(),
@@ -226,18 +224,18 @@ mod tests {
                 },
                 Step::Roundtime,
                 Step::Behaviour {
-                    word: "weapon".to_owned(),
-                    rest: "barrage".to_owned()
+                    word: "barrage".to_owned(),
+                    rest: "#12".to_owned()
                 },
                 Step::Casttime,
                 Step::Line("'Hello, friend".to_owned()),
                 Step::Wait(Duration::from_secs(2)),
             ])
         );
-        // `weapon` before anything but an assault is a command.
+        // An assault written with `weapon` is the command as written.
         assert_eq!(
-            steps("weapon pindown"),
-            Ok(vec![Step::Line("weapon pindown".to_owned())])
+            steps("weapon barrage"),
+            Ok(vec![Step::Line("weapon barrage".to_owned())])
         );
         assert_eq!(pieces("a,,b\\,c, "), ["a", "b,c"]);
         // Inside brackets or double quotes a comma is kept: a Lich command's

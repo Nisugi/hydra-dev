@@ -44,10 +44,10 @@ A chain is pieces with a comma between them. Each piece is one of:
 | `stance offensive` | A behaviour word: Hydra does it with intelligence. |
 
 ```text
-stance off, rt, weapon barrage
+stance off, rt, barrage
 ```
 
-reads as *stance offensive, then wait for roundtime, then weapon
+reads as *stance offensive, then wait for roundtime, then
 barrage*. Hydra sends nothing for the stance when you already stand in
 it, and waits out any roundtime before the stance and before the
 attack.
@@ -82,9 +82,9 @@ behaviour word is **stance**.
 
 ### Assaults
 
-`weapon barrage`, `weapon flurry`, `weapon fury`, `weapon gthrusts`,
-`weapon pummel` and `weapon thrash`, with a target or without, are
-behaviour words too. An assault strikes a few times a round over several
+`barrage`, `flurry`, `fury`, `gthrusts`, `pummel` and `thrash`, with a
+target or without, are behaviour words too: Hydra sends `weapon barrage`
+and the rest. An assault strikes a few times a round over several
 seconds, so the chain waits for the assault to end, not for it to begin.
 
 1. Not one of your techniques, not enough stamina, cooling down, or
@@ -102,7 +102,8 @@ seconds, so the chain waits for the assault to end, not for it to begin.
 Only the chain waits. Anything else you type, click or run goes to the
 game as ever, and the game decides whether it ends the assault.
 
-Any other `weapon` command is a command like any other.
+Written with `weapon`, as `weapon barrage`, an assault goes to the game
+as written: nothing is checked and the chain does not wait.
 
 ### A `...wait`
 

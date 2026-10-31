@@ -759,18 +759,16 @@ impl SessionHandle {
                 .map(|()| Outcome::Claimed)
                 .map_err(Some);
         }
-        if word == "weapon"
-            && let Some(assault) = crate::behaviour::assault::find(rest)
-        {
-            return crate::behaviour::assault::run(self, assault, rest, stopped)
-                .await
-                .map(|()| Outcome::Claimed);
-        }
         let line = if rest.is_empty() {
             word.to_owned()
         } else {
             format!("{word} {rest}")
         };
+        if let Some(assault) = crate::behaviour::assault::find(word) {
+            return crate::behaviour::assault::run(self, assault, &line, stopped)
+                .await
+                .map(|()| Outcome::Claimed);
+        }
         Ok(self.send_line(&line, typed).await)
     }
 

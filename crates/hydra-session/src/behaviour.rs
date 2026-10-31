@@ -15,9 +15,10 @@
 //!    a few seconds. A `...wait` is waited out and the stance sent again,
 //!    at most [`heard::SENT_AGAIN`] times.
 //!
-//! # `weapon <assault>`
+//! # `<assault>`
 //!
-//! In [`assault`]. Any other `weapon` command is a command like any other.
+//! In [`assault`]: `barrage #123` sent as `weapon barrage #123`. Written
+//! with `weapon`, an assault is the command as written.
 
 pub mod assault;
 pub mod heard;
