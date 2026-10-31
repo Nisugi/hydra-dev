@@ -13,8 +13,8 @@
 //! Lich writes the same wire, game to client, as `.xml` files under
 //! `logs\<GAME>-<Name>\`, named by when each began: `GSIV-Nisugi\2026\01\
 //! xml\2026-01-03_12-28-32.xml`. The folder names the character and its
-//! game (`GSIV` is Prime), and the file the stamp. Each file opens with a
-//! date line of Lich's own, which is not the game's and is left out. Lich
+//! game (`GSIV` is Prime), and the file the stamp. Each file opens and
+//! closes with a date line of Lich's own, not the game's, both left out. Lich
 //! cuts a login into files by size, and only the first holds the login
 //! burst: a file without one is the next part of the session before it,
 //! so a hunt across the cut stays one hunt.
@@ -164,21 +164,42 @@ fn opens_a_login(path: &Path) -> bool {
             || find(&head, b"Welcome to GemStone").is_some())
 }
 
-/// A part's bytes as the game sent them: a Lich log without the date line
-/// Lich puts on top (`2026-01-03 12:28pm`).
+/// Whether `line` is one of Lich's own date lines: `2026-01-03 12:28pm`
+/// on top, `2026-01-03 12:28:32.521 -06:00` at the end.
+fn lich_dated(line: &[u8]) -> bool {
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    line.len() > 10
+        && line.len() < 40
+        && line[..4].iter().all(u8::is_ascii_digit)
+        && line[4] == b'-'
+        && line[7] == b'-'
+        && line[10] == b' '
+}
+
+/// A part's bytes as the game sent them: a Lich log without the date
+/// lines Lich puts on top and at the end.
 fn game_bytes<'a>(path: &Path, bytes: &'a [u8]) -> &'a [u8] {
     if !is_lich(path) {
         return bytes;
     }
-    let Some(end) = bytes.iter().position(|b| *b == b'\n') else {
-        return bytes;
-    };
-    let first = &bytes[..end];
-    let dated = first.len() < 40
-        && first.len() > 10
-        && first[..4].iter().all(u8::is_ascii_digit)
-        && first[4] == b'-';
-    if dated { &bytes[end + 1..] } else { bytes }
+    let mut body = bytes;
+    if let Some(end) = body.iter().position(|b| *b == b'\n')
+        && lich_dated(&body[..end])
+    {
+        body = &body[end + 1..];
+    }
+    let trimmed = body
+        .iter()
+        .rposition(|b| !matches!(b, b'\r' | b'\n'))
+        .map_or(0, |i| i + 1);
+    let start = body[..trimmed]
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map_or(0, |i| i + 1);
+    if lich_dated(&body[start..trimmed]) {
+        body = &body[..start];
+    }
+    body
 }
 
 /// `GS3_Nisugi-2026-10-14_02-53-24-000.bytes` as its game code, character
@@ -563,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn lich_s_date_line_is_left_out() {
+    fn lich_s_date_lines_are_left_out() {
         let log = Path::new("GSIV-Nisugi/2026-01-03_12-28-32.xml");
         assert_eq!(
             game_bytes(log, b"2026-01-03 12:28pm\n<prompt time=\"1\">"),
@@ -572,6 +593,14 @@ mod tests {
         assert_eq!(
             game_bytes(log, b"<prompt time=\"1\">\nx"),
             b"<prompt time=\"1\">\nx"
+        );
+        // And the closing one, timed to the millisecond.
+        assert_eq!(
+            game_bytes(
+                log,
+                b"2026-01-03 12:03pm\r\nhello\r\n2026-01-03 12:28:32.521 -06:00\r\n"
+            ),
+            b"hello\r\n"
         );
         let recording = Path::new("GS3_Nisugi-2026-10-14_02-53-24-000.bytes");
         assert_eq!(

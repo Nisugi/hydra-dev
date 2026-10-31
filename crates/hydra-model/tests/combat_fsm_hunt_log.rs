@@ -604,6 +604,48 @@ mod foreign_divine_wrath {
     }
 
     #[test]
+    fn a_round_with_no_opening_and_no_caster_seen_is_nobodys() {
+        // Walked into a room where someone's Lorminstra wrath was already
+        // up: the snowflakes name no caster, and no opening was ours.
+        let mut state = GameState::default();
+        let storm = [
+            format!(
+                "As several faintly glowing snowflakes settle upon {}, they ignite with cold white flame.",
+                masto()
+            ),
+            "  Warding failed!".to_owned(),
+            "   ... and hits for 37 points of damage!".to_owned(),
+        ];
+        let f = run(&mut state, &refs(&storm));
+        let wrath = f
+            .events
+            .iter()
+            .find(|e| e.name == "divine_wrath")
+            .unwrap_or_else(|| panic!("a divine_wrath event, got {:?}", names(&f)));
+        assert!(wrath.unowned, "nobody's");
+        assert!(!wrath.is_ours(), "never ours by default");
+    }
+
+    #[test]
+    fn a_round_that_speaks_to_us_is_ours() {
+        // Our own wrath as we see it: the rainbow around us.
+        let mut state = GameState::default();
+        let gesture = [format!("{} gestures at {}.", dicate(), masto())];
+        let _ = run(&mut state, &refs(&gesture));
+        let ours = [format!(
+            "A beam of vermilion light lances away from the rainbow around you to strike {}, bathing the mastodon in colored radiance.",
+            masto()
+        )];
+        let f = run(&mut state, &refs(&ours));
+        let wrath = f
+            .events
+            .iter()
+            .find(|e| e.name == "divine_wrath")
+            .unwrap_or_else(|| panic!("a divine_wrath event, got {:?}", names(&f)));
+        assert!(wrath.is_ours(), "the rainbow is around us: ours");
+    }
+
+    #[test]
     fn every_round_is_the_casters_until_the_closing_line() {
         let mut state = GameState::default();
         // The gesture comes in a chunk of its own, the rounds later.

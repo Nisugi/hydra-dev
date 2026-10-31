@@ -346,6 +346,13 @@ pub(super) fn starts_you(text: &str) -> bool {
     })
 }
 
+/// `\byou\b`, `\byour\b` or `\byourself\b` anywhere, any case: a line
+/// that speaks to us.
+pub(super) fn speaks_to_us(text: &str) -> bool {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .any(|w| matches!(w.to_ascii_lowercase().as_str(), "you" | "your" | "yourself"))
+}
+
 /// `\A\s*Your?\b`: a line about us.
 pub(super) fn starts_your_or_you(text: &str) -> bool {
     let t = text.trim_start();

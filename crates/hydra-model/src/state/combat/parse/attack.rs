@@ -19,7 +19,7 @@ use crate::state::lines::ChunkLine;
 const FOREIGN_SPELL_SECONDS: u32 = 60;
 
 use super::TREMOR_SECONDS;
-use super::cursor::{Cursor, EvId, ReleasedParent, starts_you};
+use super::cursor::{Cursor, EvId, ReleasedParent, speaks_to_us, starts_you};
 use super::{LineCtx, SINGLE_HIT_ATTACKS, SUMMARY_DAMAGE_ATTACKS, UNOWNED_TICK_ATTACKS};
 
 /// A switch artifact's inherited lineage, carried to the event that replaces
@@ -289,7 +289,8 @@ impl Cursor<'_> {
         }
         let eff_foreign = atk.foreign_caster
             || (self.foreign_latch.is_some() && atk.attacker.is_none() && !our_2p);
-        let (eff_foreign, carried_caster) = self.foreign_spell_round(&atk, text, eff_foreign);
+        let (eff_foreign, carried_caster, nobodys) =
+            self.foreign_spell_round(&atk, text, eff_foreign);
 
         // A creature's cast is two lines, the gesture and the spell, and
         // the roll follows the second: the second line is the same attack,
@@ -347,7 +348,7 @@ impl Cursor<'_> {
             ev.attacker = Some(c.clone());
             ev.foreign_caster = true;
         }
-        ev.unowned = unowned;
+        ev.unowned = unowned || nobodys;
         ev.ambush = self.pending_ambush.as_ref().is_some_and(|a| a.hidden);
         ev.attack_kind = self.pending_ambush.as_ref().map(|a| a.kind);
         ev.redirect = self.pending_redirect.take();
@@ -531,14 +532,17 @@ impl Cursor<'_> {
     /// may be: the rounds name nobody and come chunks apart, between our
     /// own swings, so a round of a spell the `foreign_spell` table knows
     /// binds the latch to that spell, and every round after is the
-    /// caster's while the latch holds. Whether this line is foreign, and
-    /// the caster it carries when the latch says so.
+    /// caster's while the latch holds. A round of such a spell is ours only
+    /// after our own opening of it; with no opening and no caster in sight
+    /// it is nobody's, as a storm walked into is. Whether this line is
+    /// foreign, the caster it carries when the latch says so, and whether
+    /// it is nobody's.
     fn foreign_spell_round(
         &mut self,
         atk: &AttackLine,
         text: &str,
         eff_foreign: bool,
-    ) -> (bool, Option<Actor>) {
+    ) -> (bool, Option<Actor>, bool) {
         let now = self.at;
         // The gesture: a nearby player's cast arms the latch, or keeps the
         // caster's own latch fresh. Another caster's bound spell in flight
@@ -558,17 +562,23 @@ impl Cursor<'_> {
                     });
                 }
             }
-            return (eff_foreign, None);
+            return (eff_foreign, None, false);
         }
         let spell_round =
             atk.group.contains("spell") && atk.attacker.is_none() && !starts_you(text);
         if !spell_round {
-            return (eff_foreign, None);
+            return (eff_foreign, None, false);
         }
         let latchable = defs()
             .family("foreign_spell")
             .iter()
             .any(|d| d.name == atk.name);
+        // A round that speaks to us ("the rainbow around you") is the
+        // caster's own view of it: ours, whoever gestured nearby and
+        // whether or not our opening was seen.
+        if latchable && speaks_to_us(text) {
+            return (false, None, false);
+        }
         if eff_foreign {
             // Foreign by the chunk's own latch: a multi-round spell's round
             // binds the latch to the caster the gesture named. Any other
@@ -581,16 +591,18 @@ impl Cursor<'_> {
                     at: now,
                 });
             }
-            return (true, caster);
+            return (true, caster, false);
         }
-        // Our own opening of this spell, fresh: its rounds are ours.
-        if self
-            .tracker
-            .own_spell
-            .as_ref()
-            .is_some_and(|(name, at)| *name == atk.name && Self::fresh(Some(*at), now))
+        // Our own opening of this spell, fresh: its rounds are ours, and
+        // each keeps the next fresh, so a long spell stays ours to its end.
+        if let Some((name, at)) = self.tracker.own_spell.as_mut()
+            && *name == atk.name
+            && Self::fresh(Some(*at), now)
         {
-            return (false, None);
+            if let Some(now) = now {
+                *at = now;
+            }
+            return (false, None, false);
         }
         if latchable
             && let Some(f) = self.tracker.foreign_spell.as_mut()
@@ -599,9 +611,11 @@ impl Cursor<'_> {
         {
             f.name = Some(atk.name.clone());
             f.at = now;
-            return (true, Some(f.caster.clone()));
+            return (true, Some(f.caster.clone()), false);
         }
-        (false, None)
+        // A round of a spell only a caster's opening starts, with neither
+        // ours nor theirs in sight: nobody's.
+        (false, None, latchable)
     }
 
     /// A nearby player's multi-round spell let go: the caster's closing
