@@ -31,7 +31,8 @@
 //! out, the connection's recording keeping them; a capture that asks for
 //! one writes it **only when it changes**.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::time::{Duration, Instant};
 
 use hydra_protocol::frame::Frame;
 
@@ -39,7 +40,8 @@ use hydra_model::state::combat::LineMark;
 
 use super::links::{self, Does, LogLink};
 use super::{COMMANDS, LogLine, MAIN, PlayerLog, READOUTS};
-use crate::stream_rules::{Line, SortedLine, StreamRules};
+use crate::chunk_kinds::{self, Kind, Verdict};
+use crate::stream_rules::{Compiled, Line, SortedLine, StreamRules};
 
 /// The class the built-in stream rule gives every main-window line of a
 /// chunk with fighting in it.
@@ -47,6 +49,35 @@ pub const COMBAT: &str = crate::stream_rules::COMBAT;
 
 /// The style the game gives a room's description.
 const ROOM_DESC: &str = "roomDesc";
+
+/// The style the game gives a room's name.
+const ROOM_NAME: &str = "roomName";
+
+/// The part of a room's telling a line began as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RoomPart {
+    /// Its name: `[Town Square]`.
+    Name,
+    /// Its description.
+    Desc,
+}
+
+impl RoomPart {
+    /// The part a line in `preset` begins, if it begins one.
+    fn of(preset: Option<&str>) -> Option<Self> {
+        match preset? {
+            ROOM_NAME => Some(Self::Name),
+            ROOM_DESC => Some(Self::Desc),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `text` is the line a room's telling ends on: its exits.
+fn ends_a_room(text: &str) -> bool {
+    let text = text.trim_start();
+    text.starts_with("Obvious paths:") || text.starts_with("Obvious exits:")
+}
 
 /// A chunk is written unclassified once it holds this many lines: the login
 /// burst and a long `look` in a crowded room run far past anything a combat
@@ -64,7 +95,65 @@ pub struct Chunk {
     pub hostile: bool,
     /// The loot reader found a creature searched or skinned in it.
     pub looted: bool,
+    /// Whose attacks the combat reader found in it: `Some(true)`, one of
+    /// the character's own; `Some(false)`, only others' -- a creature's,
+    /// another player's; `None`, none.
+    pub ours: Option<bool>,
 }
+
+/// What a closed chunk answered.
+///
+/// A chunk is the game's answer to one thing: the oldest command sent and
+/// not yet answered, or something the game did on its own -- a creature
+/// arriving, another player's swing, a spell wearing off. A command sent
+/// while the one before is still unanswered is queued by the game, and its
+/// answer comes in a chunk of its own after.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// A command, as it went to the game.
+    Command {
+        /// What was sent.
+        text: String,
+        /// The tag it is logged under, its sender after it: `cmd/lich`.
+        feed: String,
+    },
+    /// The game's own: no command was waiting for an answer, the chunk
+    /// said nothing in the main window, or the combat reader found only
+    /// others' attacks in it.
+    Game,
+}
+
+impl Cause {
+    /// The command it was, when it was one: what was sent, and whether a
+    /// script sent it.
+    #[must_use]
+    pub fn command(&self) -> Option<(&str, bool)> {
+        match self {
+            Self::Command { text, feed } => Some((
+                text,
+                super::sender(feed) == Some(crate::Origin::Lich.sender()),
+            )),
+            Self::Game => None,
+        }
+    }
+}
+
+/// A command sent and not yet answered.
+#[derive(Debug)]
+struct Awaiting {
+    text: String,
+    feed: String,
+    sent: Instant,
+}
+
+/// The most commands kept waiting for their answers: a game queues no more
+/// than a few.
+const AWAITING_MOST: usize = 8;
+
+/// How long a command waits for its answer before it is taken to have had
+/// none: a command whose answer is a stream's alone, or one the game
+/// dropped, must not be taken as the cause of what comes long after.
+const AWAITING_FOR: Duration = Duration::from_secs(15);
 
 /// Which feeds are written to disk.
 ///
@@ -149,8 +238,9 @@ struct Held {
     feed: String,
     text: String,
     links: Vec<LogLink>,
-    /// It began as a room's description: the lookout leaves it out.
-    room: bool,
+    /// The part of a room's telling it began as: the lookout leaves a
+    /// description out.
+    room: Option<RoomPart>,
 }
 
 /// A line the lookout found new, as the windows are told it.
@@ -183,9 +273,9 @@ pub struct Feed {
     rules: StreamRules,
     /// The lines the rules sorted since last taken.
     sorted: Vec<SortedLine>,
-    /// Each stream's line under way, as text, its links, and whether it
-    /// began as a room's description.
-    unfinished: BTreeMap<String, (String, Vec<LogLink>, bool)>,
+    /// Each stream's line under way, as text, its links, and the part of
+    /// a room's telling it began as.
+    unfinished: BTreeMap<String, (String, Vec<LogLink>, Option<RoomPart>)>,
     held: Vec<Held>,
     /// What each readout last wrote, so an unchanged rewrite is not written.
     written: BTreeMap<String, Vec<String>>,
@@ -196,6 +286,13 @@ pub struct Feed {
     ready: Option<std::time::Instant>,
     /// The lines the lookout found new since last taken.
     noticed: Vec<Noticed>,
+    /// The commands sent and not yet answered, oldest first.
+    awaiting: VecDeque<Awaiting>,
+    /// What the chunk last closed answered.
+    cause: Option<Cause>,
+    /// The chunk kinds its game's chunks are counted in and judged by
+    /// ([`crate::chunk_kinds`]); `None`, neither.
+    kinds: Option<chunk_kinds::Shared>,
 }
 
 impl Feed {
@@ -214,7 +311,27 @@ impl Feed {
             lookout: None,
             ready: None,
             noticed: Vec::new(),
+            awaiting: VecDeque::new(),
+            cause: None,
+            kinds: None,
         }
+    }
+
+    /// Count its chunks the readers know in `table`, and judge by it those
+    /// they do not, from now on.
+    pub fn learn_into(&mut self, table: chunk_kinds::Shared) {
+        self.kinds = Some(table);
+    }
+
+    /// Whether its chunks are counted in a table of chunk kinds.
+    pub(crate) const fn learning(&self) -> bool {
+        self.kinds.is_some()
+    }
+
+    /// What the chunk last closed answered; `None` before one has.
+    #[must_use]
+    pub const fn cause(&self) -> Option<&Cause> {
+        self.cause.as_ref()
     }
 
     /// Show its lines to `lookout` from now on, as `who`'s.
@@ -271,8 +388,8 @@ impl Feed {
         match frame {
             Frame::Text(text) => {
                 let (line, links, room) = self.unfinished.entry(text.stream.clone()).or_default();
-                if line.is_empty() && text.style.preset.as_deref() == Some(ROOM_DESC) {
-                    *room = true;
+                if line.is_empty() {
+                    *room = RoomPart::of(text.style.preset.as_deref());
                 }
                 let from = line.len();
                 line.push_str(&text.content);
@@ -285,7 +402,12 @@ impl Feed {
                     let mut at = 0;
                     for (index, piece) in whole.split('\n').enumerate() {
                         let piece_links = links::within(&links, (at, at + piece.len()));
-                        self.linked(&text.stream, piece, piece_links, room && index == 0);
+                        self.linked(
+                            &text.stream,
+                            piece,
+                            piece_links,
+                            room.filter(|_| index == 0),
+                        );
                         at += piece.len() + 1;
                     }
                 }
@@ -299,26 +421,86 @@ impl Feed {
 
     /// One completed line of game text, from the stream the wire named.
     pub fn line(&mut self, stream: &str, text: &str) {
-        self.linked(stream, text, Vec::new(), false);
+        self.linked(stream, text, Vec::new(), None);
     }
 
-    /// [`Self::line`], with its links, and whether it began as a room's
-    /// description.
-    fn linked(&mut self, stream: &str, text: &str, links: Vec<LogLink>, room: bool) {
+    /// [`Self::line`], with its links, and the part of a room's telling it
+    /// began as.
+    fn linked(&mut self, stream: &str, text: &str, links: Vec<LogLink>, room: Option<RoomPart>) {
         if !text.trim().is_empty() {
             self.hold(tag(stream), text, links, room);
         }
     }
 
-    /// One command, as it went to the game, under who sent it.
+    /// One command, as it went to the game, under who sent it: held for
+    /// its chunk, and waiting for its answer. The client's own protocol
+    /// commands (`_menu`) get no answer of their own and wait for none.
     pub fn command(&mut self, line: &str, origin: crate::Origin) {
         let text = line.trim_end_matches(['\r', '\n']);
-        if !text.is_empty() {
-            self.hold(&super::command_tag(origin), text, Vec::new(), false);
+        if text.is_empty() {
+            return;
+        }
+        let feed = super::command_tag(origin);
+        if !text.starts_with('_') {
+            self.awaiting.push_back(Awaiting {
+                text: text.to_owned(),
+                feed: feed.clone(),
+                sent: Instant::now(),
+            });
+            while self.awaiting.len() > AWAITING_MOST {
+                self.awaiting.pop_front();
+            }
+        }
+        self.hold(&feed, text, Vec::new(), None);
+    }
+
+    /// The chunk under way told briefly, as `facts` -- the combat reader's
+    /// word on it -- tell of it ([`crate::brief`]): its main lines with
+    /// words. `None` when there was no attack in it.
+    #[must_use]
+    pub fn brief(
+        &self,
+        facts: &[hydra_model::state::combat::ChunkFacts],
+    ) -> Option<crate::brief::Brief> {
+        let lines: Vec<(&str, &[LogLink])> = self
+            .held
+            .iter()
+            .filter(|line| line.feed == MAIN && !line.text.trim().is_empty())
+            .map(|line| (line.text.as_str(), line.links.as_slice()))
+            .collect();
+        crate::brief::Brief::of(&lines, facts)
+    }
+
+    /// What `held`, a chunk's lines, answered ([`Cause`]): the oldest
+    /// command still waiting, taken, when the chunk said anything in the
+    /// main window and its attacks, if any, are not only others'. An attack
+    /// waiting (`rules`' attacks) is answered by a chunk with no attack in
+    /// it only when the chunk speaks to the character -- `You cannot`,
+    /// `...wait` --: a creature arriving between an attack and its answer is
+    /// the game's own. A command that waited too long is let go first.
+    fn cause_of(&mut self, held: &[Held], ours: Option<bool>, rules: &Compiled) -> Cause {
+        let now = Instant::now();
+        self.awaiting
+            .retain(|waiting| now.saturating_duration_since(waiting.sent) < AWAITING_FOR);
+        let mut main = held.iter().filter(|line| line.feed == MAIN);
+        let answered = ours != Some(false)
+            && main.clone().next().is_some()
+            && (ours == Some(true)
+                || self
+                    .awaiting
+                    .front()
+                    .is_none_or(|waiting| !rules.rules().attacks(&waiting.text))
+                || main.any(|line| to_the_character(&line.text)));
+        match answered.then(|| self.awaiting.pop_front()).flatten() {
+            Some(waiting) => Cause::Command {
+                text: waiting.text,
+                feed: waiting.feed,
+            },
+            None => Cause::Game,
         }
     }
 
-    fn hold(&mut self, feed: &str, text: &str, links: Vec<LogLink>, room: bool) {
+    fn hold(&mut self, feed: &str, text: &str, links: Vec<LogLink>, room: Option<RoomPart>) {
         self.held.push(Held {
             at: hydra_net::line_time(),
             feed: feed.to_owned(),
@@ -335,27 +517,62 @@ impl Feed {
     /// the stream rules, as `chunk` says what it was; `marks` the lines the
     /// combat reader marked, by their text.
     ///
-    /// A command goes with its chunk ([`crate::stream_rules::Rules::command`]);
-    /// a stance or a target sent while a hostile creature is by takes the
-    /// chunk as one with fighting in it. A command is logged as it was sent.
+    /// The command the chunk answered ([`Cause`]) goes with it
+    /// ([`crate::stream_rules::Rules::command`]), whichever chunk it was
+    /// sent in; a stance or a target answered while a hostile creature is
+    /// by takes the chunk as one with fighting in it. A command is logged
+    /// as it was sent.
     pub fn close(&mut self, chunk: Chunk, marks: &[LineMark]) {
         let Chunk {
             fighting,
             hostile,
             looted,
+            ours,
         } = chunk;
         let held = std::mem::take(&mut self.held);
         self.notice(&held);
         let rules = self.rules.current();
+        let cause = self.cause_of(&held, ours, &rules);
+        let (fighting, looted, likely) = self.kinds_of(&held, &cause, (fighting, looted), &rules);
         let set_up = hostile
-            && held
-                .iter()
-                .any(|line| line.feed.starts_with(COMMANDS) && rules.rules().sets_up(&line.text));
+            && cause
+                .command()
+                .is_some_and(|(text, _)| rules.rules().sets_up(text));
         let fought = fighting;
         let fighting = fighting || set_up;
-        // Each line sorted, written or not: the windows are told.
+        // The command it answered, sorted with it.
+        if let Cause::Command { text, feed } = &cause
+            && let Some(sorted) = rules.rules().command(&crate::stream_rules::Command {
+                text,
+                by_script: super::sender(feed) == Some(crate::Origin::Lich.sender()),
+                fighting: fought,
+                set_up,
+                looted,
+            })
+        {
+            self.sorted.push(SortedLine {
+                stream: feed.clone(),
+                text: text.clone(),
+                to: sorted.to.to_owned(),
+                copy: sorted.copy,
+                kept: false,
+            });
+        }
+        self.cause = Some(cause);
+        // Each line sorted, written or not: the windows are told. A room
+        // told in a fight's chunk -- a fear that made the character flee --
+        // is copied wherever its lines go, never moved: the story keeps
+        // where the character is.
         let mut kept = Vec::with_capacity(held.len());
+        let mut in_room = false;
         for line in held {
+            if line.feed == MAIN && line.room.is_some() {
+                in_room = true;
+            }
+            let room_line = in_room && line.feed == MAIN;
+            if room_line && ends_a_room(&line.text) {
+                in_room = false;
+            }
             // A command is sorted by who sent it, a readout is no line.
             let command = line.feed.starts_with(COMMANDS);
             let sortable = !command && !READOUTS.contains(&line.feed.as_str());
@@ -363,41 +580,32 @@ impl Feed {
                 let text = line.text.trim();
                 marks.iter().any(|mark| mark.text.trim() == text)
             };
-            let sorted = if command {
-                rules.rules().command(&crate::stream_rules::Command {
-                    text: &line.text,
-                    by_script: super::sender(&line.feed) == Some(crate::Origin::Lich.sender()),
-                    fighting: fought,
-                    set_up,
-                    looted,
-                })
-            } else {
-                sortable
-                    .then(|| {
-                        rules.sort(&Line {
-                            stream: &line.feed,
-                            text: &line.text,
-                            links: &line.links,
-                            fighting,
-                            looted,
-                            marked: marked(),
-                        })
+            // A command is sorted as its answer's, above.
+            let sorted = sortable
+                .then(|| {
+                    rules.sort(&Line {
+                        stream: &line.feed,
+                        text: &line.text,
+                        links: &line.links,
+                        fighting,
+                        looted,
+                        marked: marked(),
                     })
-                    .flatten()
-            }
-            .filter(|sorted| sorted.to != line.feed);
+                })
+                .flatten()
+                .filter(|sorted| sorted.to != line.feed);
+            let stays = likely || (room_line && fighting);
             if let Some(sorted) = sorted {
                 self.sorted.push(SortedLine {
                     stream: line.feed.clone(),
                     text: line.text.clone(),
                     to: sorted.to.to_owned(),
-                    copy: sorted.copy,
+                    copy: sorted.copy || stays,
+                    kept: stays,
                 });
             }
             if self.log.is_some() && self.capture.wants(&line.feed) {
-                let to = sorted
-                    .filter(|_| !command)
-                    .map(|sorted| sorted.to.to_owned());
+                let to = sorted.map(|sorted| sorted.to.to_owned());
                 kept.push((line, to));
             }
         }
@@ -423,6 +631,65 @@ impl Feed {
         }
     }
 
+    /// What the chunk of `held`, which answered `cause`, was, once the
+    /// chunk kinds have their word ([`crate::chunk_kinds`]): whether it had
+    /// fighting in it, whether a creature was searched or skinned in it, and
+    /// whether its lines are only likely so, and so copied rather than
+    /// moved. A chunk the readers know -- a fight, a search or a skin, a
+    /// room, the answer to a command that goes with neither -- is counted
+    /// as what they know it to be; one they do not is judged by its
+    /// sentences.
+    fn kinds_of(
+        &self,
+        held: &[Held],
+        cause: &Cause,
+        (fighting, looted): (bool, bool),
+        rules: &Compiled,
+    ) -> (bool, bool, bool) {
+        let unchanged = (fighting, looted, false);
+        let Some(table) = &self.kinds else {
+            return unchanged;
+        };
+        let sentences: Vec<String> = held
+            .iter()
+            .filter(|line| line.feed == MAIN)
+            .map(|line| chunk_kinds::sentence(&line.text, &objects(&line.links)))
+            .filter(|sentence| !sentence.is_empty())
+            .collect();
+        if sentences.is_empty() {
+            return unchanged;
+        }
+        let room = held
+            .iter()
+            .any(|line| line.feed == MAIN && line.room.is_some());
+        let known = if fighting {
+            Some(Kind::Fight)
+        } else if looted {
+            Some(Kind::Loot)
+        } else if room
+            || cause
+                .command()
+                .is_some_and(|(text, _)| !rules.rules().goes_with_chunks(text))
+        {
+            Some(Kind::Other)
+        } else {
+            None
+        };
+        let mut table = chunk_kinds::lock(table);
+        if let Some(kind) = known {
+            table.learn(&sentences, kind);
+            table.save_now_and_then();
+            return unchanged;
+        }
+        match table.judge(&sentences) {
+            Verdict::Move(Kind::Fight) => (true, looted, false),
+            Verdict::Copy(Kind::Fight) => (true, looted, true),
+            Verdict::Move(Kind::Loot) => (fighting, true, false),
+            Verdict::Copy(Kind::Loot) => (fighting, true, true),
+            Verdict::Move(Kind::Other) | Verdict::Copy(Kind::Other) | Verdict::Unknown => unchanged,
+        }
+    }
+
     /// Each of `held` the lookout finds new, kept for the windows; a
     /// command and a readout are no line of the game's to it.
     fn notice(&mut self, held: &[Held]) {
@@ -437,24 +704,14 @@ impl Feed {
             if line.feed.starts_with(COMMANDS) || READOUTS.contains(&line.feed.as_str()) {
                 continue;
             }
-            let objects: Vec<hydra_lookout::Object> = line
-                .links
-                .iter()
-                .filter_map(|link| match &link.does {
-                    Does::Object { noun, .. } => Some(hydra_lookout::Object {
-                        at: link.from..link.to,
-                        noun: noun.clone(),
-                    }),
-                    _ => None,
-                })
-                .collect();
+            let objects = objects(&line.links);
             let verdict = lookout.judge(
                 &watched.who,
                 &hydra_lookout::Line {
                     stream: &line.feed,
                     text: &line.text,
                     objects: &objects,
-                    room: line.room,
+                    room: line.room == Some(RoomPart::Desc),
                 },
                 now,
                 quiet,
@@ -496,6 +753,37 @@ impl Feed {
     }
 }
 
+/// Whether `text`, a line of the game's, speaks to the character, as an
+/// answer to its command does: `You cannot see that.`, `...wait 2
+/// seconds.`, `What were you referring to?`.
+fn to_the_character(text: &str) -> bool {
+    let text = text.trim_start();
+    [
+        "You",
+        "Your",
+        "...wait",
+        "Wait ",
+        "What were you",
+        "I could not",
+    ]
+    .iter()
+    .any(|start| text.starts_with(start))
+}
+
+/// The game objects `links` name, where they sit in their line.
+fn objects(links: &[LogLink]) -> Vec<hydra_lookout::Object> {
+    links
+        .iter()
+        .filter_map(|link| match &link.does {
+            Does::Object { noun, .. } => Some(hydra_lookout::Object {
+                at: link.from..link.to,
+                noun: noun.clone(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Drop for Feed {
     /// A connection that ends mid-chunk still logs what it saw: the last lines
     /// before a drop are the ones a reader goes looking for.
@@ -503,3 +791,6 @@ impl Drop for Feed {
         self.close(Chunk::default(), &[]);
     }
 }
+
+#[cfg(test)]
+mod tests;

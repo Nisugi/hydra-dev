@@ -326,6 +326,8 @@ pub(super) fn story(
                 // Switched off on Hydra's General page, a picture takes no
                 // room.
                 Shown::Picture(_) => pictures,
+                // A line the story leaves out takes none.
+                Shown::Left(_) => false,
             };
             if !draws {
                 continue;
@@ -361,6 +363,7 @@ pub(super) fn story(
                     clicked = clicked.take().or(notice_lines(ui, notice));
                 }
                 Shown::Picture(picture) => crate::story_picture::draw(ui, picture),
+                Shown::Left(_) => {}
             };
             // Each line by its own number, never its place: a selection is
             // kept by the ids of the lines it runs between, and a place's

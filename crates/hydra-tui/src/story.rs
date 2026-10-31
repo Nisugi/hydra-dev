@@ -106,8 +106,9 @@ pub fn lines(
                     colors.text(Token::Hydra),
                 )],
             )),
-            // A picture a script placed: the terminal draws none.
-            Shown::Picture(_) => {}
+            // A picture a script placed: the terminal draws none; a line
+            // the story leaves out is drawn nowhere.
+            Shown::Picture(_) | Shown::Left(_) => {}
             Shown::Said(notice) => {
                 for line in notice_lines(notice, colors) {
                     drawn.push((number, line));

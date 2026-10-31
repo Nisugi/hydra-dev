@@ -101,7 +101,7 @@
 //! A command the stream rules sort goes the same way: a script's attack,
 //! shown as Lich echoes it (`[bigshot]>fire #1160177756`), and a stance
 //! typed with a creature by. The story keeps each echo and each line typed
-//! for two chunks ([`ECHOES_KEPT`]), and the sort finds its own by who sent
+//! for two chunks (`ECHOES_KEPT`), and the sort finds its own by who sent
 //! it and its words.
 //!
 //! # Prompts
@@ -114,6 +114,7 @@
 //! live prompt drops its `R` once roundtime has
 //! run out ([`Story::settle`]): the game sends no prompt when it ends.
 
+pub mod fights;
 mod scrollback;
 mod stamp;
 mod streams;
@@ -234,6 +235,9 @@ pub enum Shown {
     /// where it comes from is decided where it is drawn
     /// ([`crate::picture`]).
     Picture(hydra_protocol::frame::InlineImage),
+    /// A line of the game's the story leaves out, its runs kept: one of a
+    /// fight told briefly or hidden ([`fights`]). Drawn nowhere.
+    Left(Vec<StyledRun>),
 }
 
 /// What a window shows of one character's story.
@@ -312,6 +316,19 @@ pub struct Story {
     /// typed, for a sort of a command to find ([`Self::sort_command`]).
     /// Oldest first.
     echoes: VecDeque<Echo>,
+    /// The game's main lines shown lately, each with its text and its
+    /// number in the story, oldest first, at most [`RECENT_MAIN`]: what a
+    /// fight told briefly finds its lines among.
+    recent_main: VecDeque<(String, u64)>,
+    /// In Lich's view, the fights told briefly whose lines Lich has not
+    /// shown yet, each with the prompts of Lich's it has waited, oldest
+    /// first, at most [`AWAITED`].
+    awaited_briefs: VecDeque<(hydra_session::brief::Brief, u8)>,
+    /// How fights are shown.
+    fights: fights::Fights,
+    /// The names of Hydra's other characters: a fight of theirs is a
+    /// companion's.
+    companions: Vec<String>,
     /// Answering a question Hydra asked quietly (`Event::Quiet`): the
     /// main window's lines, the line written and the prompt are left out.
     hushed: bool,
@@ -389,6 +406,14 @@ struct Held {
 
 /// The chunks a command shown is kept for a sort to find it.
 const ECHOES_KEPT: u8 = 2;
+
+/// The most of the game's main lines kept for a fight told briefly to find
+/// its lines among.
+const RECENT_MAIN: usize = 256;
+
+/// The prompts of Lich's a fight told briefly waits for its lines, in
+/// Lich's view, before it is let go and the fight shown as it came.
+const BRIEF_WAITS: u8 = 2;
 
 /// The most commands kept for a sort to find.
 const ECHOES_MOST: usize = 16;
@@ -822,6 +847,7 @@ impl Story {
             Event::ChunkDone => self.chunk_done(),
             Event::Marked(marks) => self.marked(marks),
             Event::Sorted(lines) => self.sorted(lines),
+            Event::Brief(brief) => self.briefed(brief),
             Event::Lookout { lines, mark } => self.lookout(lines, *mark),
             Event::LichShown { frame, mark } => self.lich_shown(frame, *mark),
             Event::LichBegun { login } => {
@@ -931,6 +957,7 @@ impl Story {
                 if let Frame::Prompt { text, .. } = frame {
                     self.prompted(text);
                     self.combat_done(text);
+                    self.brief_awaited();
                     self.release();
                 }
             }
@@ -1286,14 +1313,15 @@ impl Story {
                 }
                 self.put_in_stream(crate::lookout_line::STREAM, copy);
             }
-            let stays = sort.as_ref().is_none_or(|sort| sort.copy);
+            let copy = sort.as_ref().map(|sort| self.copies(sort));
+            let stays = copy.is_none_or(|copy| copy);
             if !main && stays {
                 self.put_in_stream(stream, runs.clone());
             }
             if let Some(sort) = &sort {
                 if main && let Some(whole) = chunk_stream(&sort.to) {
                     let number = self.next_number();
-                    self.put_in_combat(whole, number, !sort.copy);
+                    self.put_in_combat(whole, number, !stays);
                 }
                 self.put_in_stream(&sort.to, runs.clone());
             }
@@ -1323,6 +1351,12 @@ impl Story {
                     self.echoes.pop_front();
                 }
             }
+            if main && !text.trim().is_empty() {
+                if self.recent_main.len() == RECENT_MAIN {
+                    self.recent_main.pop_front();
+                }
+                self.recent_main.push_back((text.clone(), number));
+            }
             // A line a sort has taken is not looked for again either: a
             // shot's lines come word for word shot after shot, and the next
             // shot's sort would find this one's.
@@ -1334,7 +1368,7 @@ impl Story {
                     .push((stream.to_owned(), text, Some(number)));
             }
             self.show(match sort {
-                Some(sort) if !sort.copy => Shown::From(sort.to, runs),
+                Some(sort) if !stays => Shown::From(sort.to, runs),
                 _ if main => Shown::Game(runs),
                 _ => Shown::From(stream.to_owned(), runs),
             });
@@ -1534,16 +1568,139 @@ impl Story {
             return true;
         };
         let runs = runs.clone();
-        if !sorted.copy
-            && let Some(shown) = self.line_mut(number)
-        {
+        let copy = self.copies(sorted);
+        if !copy && let Some(shown) = self.line_mut(number) {
             *shown = Shown::From(sorted.to.clone(), runs.clone());
         }
         if let Some(whole) = chunk_stream(&sorted.to) {
-            self.put_in_combat(whole, number, !sorted.copy);
+            self.put_in_combat(whole, number, !copy);
         }
         self.put_in_stream(&sorted.to, runs);
         true
+    }
+
+    /// Show fights as `fights` says from now on, `companions` the names of
+    /// Hydra's other characters.
+    pub fn fights(&mut self, fights: fights::Fights, companions: Vec<String>) {
+        self.fights = fights;
+        self.companions = companions;
+    }
+
+    /// Whether `sorted`, a line a stream rule put in its stream, stays in
+    /// the story too: as the character chose for the fights or the loot it
+    /// goes with, when it chose, and as the rule says when it did not; a
+    /// line kept whatever is chosen stays.
+    fn copies(&self, sorted: &SortedLine) -> bool {
+        if sorted.kept {
+            return true;
+        }
+        let chosen = match sorted.to.as_str() {
+            COMBAT => self.fights.keep_fights,
+            LOOT => self.fights.keep_loot,
+            _ => None,
+        };
+        chosen.unwrap_or(sorted.copy)
+    }
+
+    /// `brief`, a fight of the chunk the last prompt closed told briefly,
+    /// shown as the character chose for its attacker; in Lich's view, kept
+    /// until Lich shows its lines when it has not yet.
+    fn briefed(&mut self, brief: &hydra_session::brief::Brief) {
+        if !self.tell_briefly(brief) && self.lichs_view() {
+            if self.awaited_briefs.len() == AWAITED {
+                self.awaited_briefs.pop_front();
+            }
+            self.awaited_briefs.push_back((brief.clone(), 0));
+        }
+    }
+
+    /// Lich's prompt: each fight waiting for Lich to show its lines told
+    /// now that it has, and one that has waited [`BRIEF_WAITS`] prompts let
+    /// go, its lines shown as they came.
+    fn brief_awaited(&mut self) {
+        let awaited = std::mem::take(&mut self.awaited_briefs);
+        for (brief, waited) in awaited {
+            if !self.tell_briefly(&brief) && waited + 1 < BRIEF_WAITS {
+                self.awaited_briefs.push_back((brief, waited + 1));
+            }
+        }
+    }
+
+    /// `brief` shown in its lines' place as the character chose for its
+    /// attacker: the game's lines, the block, or neither. Whether it is
+    /// done -- shown, or left as it came on purpose: a line of it a
+    /// highlight hid, a block longer than the lines; `false` while its
+    /// lines are not all shown.
+    fn tell_briefly(&mut self, brief: &hydra_session::brief::Brief) -> bool {
+        let show = self.fights.show(&brief.attacker, &self.companions);
+        if show == fights::Show::Full {
+            return true;
+        }
+        let Some(found) = self.recent_lines(&brief.lines) else {
+            return false;
+        };
+        let mut lines = Vec::with_capacity(found.len());
+        for (_, number) in &found {
+            match self.line_mut(*number) {
+                Some(Shown::Game(runs) | Shown::From(_, runs)) => lines.push(runs.clone()),
+                _ => return true,
+            }
+        }
+        let block = match show {
+            fights::Show::Hidden => Vec::new(),
+            fights::Show::Full | fights::Show::Brief => self.fights.block(brief, &lines),
+        };
+        if block.len() > found.len() {
+            return true;
+        }
+        let mut block = block.into_iter();
+        for ((_, number), runs) in found.iter().zip(lines) {
+            let Some(shown) = self.line_mut(*number) else {
+                continue;
+            };
+            *shown = match (block.next(), &*shown) {
+                (Some(told), Shown::From(stream, _)) => Shown::From(stream.clone(), told),
+                (Some(told), _) => Shown::Game(told),
+                (None, _) => Shown::Left(runs),
+            };
+        }
+        // Told once: a fight like it after finds its own lines.
+        let mut taken: Vec<usize> = found.iter().map(|(at, _)| *at).collect();
+        taken.sort_unstable();
+        for at in taken.into_iter().rev() {
+            self.recent_main.remove(at);
+        }
+        true
+    }
+
+    /// `lines` among the main lines shown lately, in order, the latest
+    /// that holds them all: each one's place there and its number in the
+    /// story; `None` when they are not all shown.
+    fn recent_lines(&self, lines: &[String]) -> Option<Vec<(usize, u64)>> {
+        let first = lines.first()?.trim();
+        for start in (0..self.recent_main.len()).rev() {
+            if self.recent_main[start].0.trim() != first {
+                continue;
+            }
+            let mut found = vec![(start, self.recent_main[start].1)];
+            let mut from = start + 1;
+            for line in &lines[1..] {
+                let text = line.trim();
+                let Some(at) = self
+                    .recent_main
+                    .range(from..)
+                    .position(|(seen, _)| seen.trim() == text)
+                else {
+                    break;
+                };
+                found.push((from + at, self.recent_main[from + at].1));
+                from += at + 1;
+            }
+            if found.len() == lines.len() {
+                return Some(found);
+            }
+        }
+        None
     }
 
     /// The session's chunk is done: shown, in the game's view; in Lich's,
@@ -1596,13 +1753,12 @@ impl Story {
             }
             _ => return,
         };
-        if !sorted.copy
-            && let Some(shown) = self.line_mut(echo.number)
-        {
+        let copy = self.copies(sorted);
+        if !copy && let Some(shown) = self.line_mut(echo.number) {
             *shown = Shown::From(sorted.to.clone(), runs.clone());
         }
         if let Some(whole) = chunk_stream(&sorted.to) {
-            self.put_in_combat(whole, echo.number, !sorted.copy);
+            self.put_in_combat(whole, echo.number, !copy);
         }
         self.put_in_stream(&sorted.to, runs);
     }
@@ -2032,6 +2188,10 @@ mod tests {
             Shown::Hydra(text) => format!("[hydra] {text}"),
             Shown::Said(notice) => notice.lines().join("\n"),
             Shown::Picture(picture) => format!("[picture {}]", picture.src),
+            Shown::Left(runs) => format!(
+                "[left] {}",
+                runs.iter().map(|run| run.text.as_str()).collect::<String>()
+            ),
         }
     }
 
@@ -2122,6 +2282,7 @@ mod tests {
             text: text.to_owned(),
             to: COMBAT.to_owned(),
             copy: true,
+            kept: false,
         };
         story.hear(&Event::Sorted(vec![
             fought("You fire an arrow at a triton."),
@@ -2240,6 +2401,7 @@ You swing at a kobold.
             text: text.to_owned(),
             to: COMBAT.to_owned(),
             copy: false,
+            kept: false,
         };
         story.hear(&Event::Sorted(vec![
             moved("You swing at a kobold."),
@@ -2291,6 +2453,7 @@ You swing at a kobold.
             text: "You swing at a kobold.".to_owned(),
             to: COMBAT.to_owned(),
             copy: true,
+            kept: false,
         }]));
         assert_eq!(combat_lines(&story), ["You swing at a KOB.", ">"]);
     }
@@ -2313,6 +2476,7 @@ You swing at a kobold.
             text: text.to_owned(),
             to: to.to_owned(),
             copy,
+            kept: false,
         };
         story.hear(&Event::Sorted(vec![
             sorted("main", "A warg howls.", "ambients", false),
@@ -3172,3 +3336,6 @@ mod lich_tests;
 
 #[cfg(test)]
 mod perf_tests;
+
+#[cfg(test)]
+mod fights_tests;

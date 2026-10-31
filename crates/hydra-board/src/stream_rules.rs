@@ -54,6 +54,55 @@ impl Watched {
     }
 }
 
+/// The player's word on `runs`, a line of `character`'s (`GAME:Name`):
+/// part of a fight (`fight`), or not. Its sentence is kept in the chunk
+/// kinds' marks in `dir`, the data folder, with the line, the day's player
+/// log and the moment, and every table open takes it at once
+/// (`hydra_session::chunk_kinds::mark`). What to tell the player.
+///
+/// # Errors
+///
+/// The marks file cannot be read or written.
+pub fn mark_fight(
+    dir: &Path,
+    character: &str,
+    runs: &[hydra_ui::StyledRun],
+    fight: bool,
+) -> Result<String, String> {
+    use hydra_session::chunk_kinds::{self, Kind, Mark};
+    use hydra_session::player_log::writer;
+    let mut text = String::new();
+    let mut objects = Vec::new();
+    for run in runs {
+        let start = text.len();
+        text.push_str(&run.text);
+        if let Some(hydra_ui::RunLink::Object { noun, .. }) = &run.link {
+            objects.push(hydra_lookout::Object {
+                at: start..text.len(),
+                noun: noun.clone(),
+            });
+        }
+    }
+    let kind = if fight { Kind::Fight } else { Kind::Other };
+    let log = writer::day_path(&writer::root(), character, &hydra_net::date_dir());
+    chunk_kinds::mark(
+        dir,
+        Mark {
+            sentence: chunk_kinds::sentence(&text, &objects),
+            kind,
+            text: text.trim().to_owned(),
+            character: character.to_owned(),
+            log: log.display().to_string(),
+            at: hydra_net::line_time(),
+        },
+    )?;
+    Ok(if fight {
+        "Lines like this are part of a fight from now on.".to_owned()
+    } else {
+        "Lines like this are not part of a fight from now on.".to_owned()
+    })
+}
+
 /// The stream rules in `dir`, the data folder, set into `rules`: what to
 /// tell the player, as [`Watched::read_again`] says it.
 #[must_use]

@@ -25,12 +25,18 @@ take fights out of the story, untick **Keep fights in the story** on the
 combat window's right-click menu.
 
 A script's attacks go with their fight: bigshot's `fire`, `cman` or
-`incant`, as Lich echoes them, when the answer was a fight. A `gemstone
-list` or a `cman` that answers with no fight stays in the story. A stance
-or a target, yours or a script's, goes to combat with its answer while a
-hostile creature is in the room. Your own typed attacks stay where you
-typed them. The rule lists the words it goes by: **Script attacks** and
-**Setting up**, shown while *there is fighting* is ticked.
+`incant`, as Lich echoes them, when the answer was a fight. Each command
+goes with the answer it got, however long that took: two sent at once are
+answered one after the other, and each goes with its own. A `gemstone list`
+or a `cman` that answers with no fight stays in the story. A stance or a
+target, yours or a script's, goes to combat with its answer while a hostile
+creature is in the room. Your own typed attacks stay where you typed them.
+The rule lists the words it goes by: **Script attacks** and **Setting up**,
+shown while *there is fighting* is ticked.
+
+A fear that makes you flee comes in one piece with the room you fled to.
+The fight goes where fights go; the room always stays in the story, so it
+still says where you are.
 
 ## Searches and skins in a window of their own
 
@@ -42,6 +48,51 @@ search or skin, and stay where they are. A rules file made before the Loot
 rule was built in is given it once; delete it on the Streams page and it
 stays gone. Its condition, *a creature is searched or skinned*, is one any
 rule can ask for.
+
+## Fights in the story
+
+Each fight can be shown in the story as the game said it, told briefly, or
+left out, chosen apart for your own attacks, your other characters', other
+players' and creatures'. Told briefly, a fight is the attack's first line,
+then for each target its rolls and its flares, the damage it took on the
+line that ended its turn, and how it was left:
+
+![Another player's kill told briefly](images/fights_brief.png)
+
+The combat window always has every line as the game said it. By default
+your own attacks and creatures' are shown in full, and your other
+characters' and other players' are told briefly.
+
+Choose on the **Fights** pages of the settings menu. **Fights for every
+character** sets them for everyone; a character's own **Fights** page
+shows each as it is for that character, and a choice made there is that
+character's alone until you put it back. Both pages also say whether fights
+and searches stay in the story as well as their windows: for every
+character that is the Combat and Loot rules' own choice, and a character
+can choose otherwise for itself. **Show the rolls** and **Show the flares**
+leave a brief fight's roll lines or flare lines out.
+
+## Lines no reader knows
+
+Hydra knows a fight from the attacks and their rolls, a search or a skin
+from what it found. Some lines come with neither: a briar lashing a
+creature, a hail of arrows still falling. Hydra learns these from the
+fights it does know. Each sentence the game says is counted under what it
+came with, a fight, a search or skin, or something else known, such as the
+answer to a `look`. A line seen often enough only with fights takes its
+lines to combat when it comes alone; seen with fights most of the time, it
+is copied there and stays in the story too. A line seen with anything else
+keeps its lines where they are.
+
+When Hydra gets one wrong, right-click the line in the story or the combat
+window and choose **Part of this fight** or **Not part of this fight**.
+Lines like it go that way from then on, whatever was counted. Each choice
+is kept in `chunk_marks.toml` in Hydra's `data` folder, with the line, the
+character, its player log and the time.
+
+What Hydra counted is kept in `chunk_kinds_prime.bin` (one for each game)
+beside it. To count afresh from every recording in the logs folder, shut
+Hydra down and run `hydra chunks learn`. Your choices are kept.
 
 ## Send a line somewhere else
 

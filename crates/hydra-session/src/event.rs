@@ -50,6 +50,10 @@ pub enum Event {
     /// The lines of the chunk the last prompt closed that the stream rules
     /// sorted, each with where it goes (`crate::stream_rules`).
     Sorted(Vec<crate::stream_rules::SortedLine>),
+    /// The chunk the last prompt closed, a fight's, told briefly
+    /// (`crate::brief`): for the story to show in its lines' place, as the
+    /// player chooses for its attacker.
+    Brief(Box<crate::brief::Brief>),
     /// The lines of the chunk the last prompt closed that the lookout found
     /// new (`hydra_lookout`): for the lookout's stream.
     Lookout {

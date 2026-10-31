@@ -1,10 +1,10 @@
 //! The hotbars editor, over a terminal's screen: over a character's, its
 //! bars -- every character's with its own over them, each marked whose --
 //! and over the hub's, every character's alone. A bar's name, whose it is,
-//! its grid and its buttons; a button's label, command, nickname, key and
-//! id. A bar is saved whole to the file it is kept in, the rest of that
-//! file as it was, and written at once, so a key pressing it sends what
-//! was saved. A button's icon is a picture, named here by its file.
+//! its grid and its buttons; a button is a slot holding a macro, by its
+//! name, which says what the button shows and sends. A bar is saved whole
+//! to the file it is kept in, the rest of that file as it was, and written
+//! at once, so a key pressing it sends what was saved.
 //!
 //! In the bars the arrows choose; Enter opens one; `n` begins a new one;
 //! Delete takes one away once `y` says so.
@@ -15,14 +15,13 @@
 //! chosen off; Space or the left and right arrows turn whose it is; Ctrl+S
 //! saves the bar; Escape goes back to the bars, what was not saved let go.
 //!
-//! In a button the arrows and Tab go between its rows, each typed into,
-//! `\r` between two lines of its command; Enter or Escape goes back to the
-//! bar, Ctrl+S saves it.
+//! In a button the arrows and Tab go between its macro and its slot, each
+//! typed into; Enter or Escape goes back to the bar, Ctrl+S saves it.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use hydra_board::hotbars::{hotbars_paths, put_bar, remove_bar, save_bar, take_bar};
-use hydra_ui::hotbar::{Art, Bar, Button, HotbarFile};
+use hydra_ui::hotbar::{Bar, Button, HotbarFile};
 use hydra_ui::theme::Token;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -58,7 +57,7 @@ const LABEL: usize = 14;
 const BAR_ROWS: [&str; 4] = ["Name", "Kept for", "Rows", "Columns"];
 
 /// A button's rows.
-const BUTTON_ROWS: [&str; 5] = ["Label", "Command", "Nickname", "Key", "Id"];
+const BUTTON_ROWS: [&str; 2] = ["Macro", "Slot"];
 
 /// A hotbars file, and its bars as read and as saved here since.
 #[derive(Debug)]
@@ -81,8 +80,8 @@ struct ButtonForm {
     index: usize,
     /// The row chosen.
     at: usize,
-    /// Its label, command, nickname, key and id.
-    fields: [LineEdit; 5],
+    /// Its macro and its slot.
+    fields: [LineEdit; 2],
 }
 
 impl ButtonForm {
@@ -92,11 +91,12 @@ impl ButtonForm {
             index,
             at: 0,
             fields: [
-                LineEdit::of(&button.label),
-                LineEdit::of(&button.command.replace('\r', "\\r")),
-                LineEdit::of(button.nickname.as_deref().unwrap_or_default()),
-                LineEdit::of(button.hotkey.as_deref().unwrap_or_default()),
-                LineEdit::of(&button.id),
+                LineEdit::of(button.macro_name.as_deref().unwrap_or_default()),
+                LineEdit::of(
+                    &button
+                        .slot
+                        .map_or_else(String::new, |slot| slot.to_string()),
+                ),
             ],
         }
     }
@@ -107,14 +107,10 @@ impl ButtonForm {
             let text = edit.text().trim();
             (!text.is_empty()).then(|| text.to_owned())
         };
-        let [label, command, nickname, hotkey, id] = &self.fields;
-        label.text().clone_into(&mut button.label);
-        button.command = command.text().replace("\\r", "\r");
-        button.nickname = given(nickname);
-        button.hotkey = given(hotkey);
-        if let Some(id) = given(id) {
-            button.id = id;
-        }
+        let [named, slot] = &self.fields;
+        button.macro_name = given(named);
+        button.id = button.macro_name.clone().unwrap_or_default();
+        button.slot = slot.text().trim().parse().ok();
     }
 }
 
@@ -176,7 +172,7 @@ impl BarForm {
     ///
     /// # Errors
     ///
-    /// A count that is not one, or two buttons with one id.
+    /// A count that is not one.
     fn bar(&self) -> Result<Bar, String> {
         let mut bar = self.draft.clone();
         if let Some(form) = &self.button
@@ -187,14 +183,6 @@ impl BarForm {
         self.name.text().trim().clone_into(&mut bar.name);
         bar.rows = count_of(&self.rows, "Rows")?;
         bar.columns = count_of(&self.columns, "Columns")?;
-        for (at, button) in bar.buttons.iter().enumerate() {
-            if bar.buttons[..at]
-                .iter()
-                .any(|other| other.id.eq_ignore_ascii_case(&button.id))
-            {
-                return Err(format!("Two buttons have the id {}.", button.id));
-            }
-        }
         Ok(bar)
     }
 
@@ -203,14 +191,9 @@ impl BarForm {
         self.bar().map_or(true, |bar| (bar, self.own) != self.kept)
     }
 
-    /// A new button added, and opened.
+    /// A new button added, and opened, its macro to be named.
     fn add_button(&mut self) {
-        let id = unique_id(&self.draft, "button");
-        self.draft.buttons.push(Button {
-            id,
-            label: "New".to_owned(),
-            ..Button::default()
-        });
+        self.draft.buttons.push(Button::default());
         let index = self.draft.buttons.len() - 1;
         self.at = BAR_ROWS.len() + index;
         self.button = Some(ButtonForm::of(index, &self.draft.buttons[index]));
@@ -228,41 +211,6 @@ fn count_of(edit: &LineEdit, what: &str) -> Result<Option<u16>, String> {
         .filter(|count| (1..=40).contains(count))
         .map(Some)
         .ok_or_else(|| format!("{what} is a number from 1 to 40, or none."))
-}
-
-/// An id for a button labelled `label`, none of `bar`'s already.
-fn unique_id(bar: &Bar, label: &str) -> String {
-    let base: String = label
-        .trim()
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_owned();
-    let base = if base.is_empty() {
-        "button".to_owned()
-    } else {
-        base
-    };
-    let mut id = base.clone();
-    let mut n = 1;
-    while bar.buttons.iter().any(|button| button.id == id) {
-        n += 1;
-        id = format!("{base}-{n}");
-    }
-    id
-}
-
-/// A button's icon, named by its file.
-fn icon_name(button: &Button) -> String {
-    match button.icon.as_ref().map(|icon| &icon.art) {
-        Some(Art::Image(path)) => Path::new(path)
-            .file_name()
-            .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned()),
-        Some(Art::Cell { sheet, cell }) => format!("{sheet}, cell {cell}"),
-        Some(Art::None) | None => "none".to_owned(),
-    }
 }
 
 /// The hotbars editor.
@@ -724,14 +672,14 @@ impl BarForm {
             } else {
                 colors.canvas()
             };
-            let mut said = format!(
-                "   {} — {}",
-                button.label,
-                button.command.replace('\r', " \\r ")
+            let slot = button.slot.map_or_else(
+                || "the first free slot".to_owned(),
+                |slot| format!("slot {slot}"),
             );
-            if let Some(hotkey) = &button.hotkey {
-                said = format!("{said}  ({hotkey})");
-            }
+            let said = format!(
+                "   {} — {slot}",
+                button.macro_name.as_deref().unwrap_or("no macro yet")
+            );
             lines.push((Some(at), vec![Piece::new(said, style)]));
         }
         let add = form.count() - 1;
@@ -800,20 +748,15 @@ fn draw_button(
         }
     }
     let after = 3 + u16::try_from(BUTTON_ROWS.len()).unwrap_or(0);
-    if let Some(button) = button {
-        let slot = button
-            .slot
-            .map_or_else(|| "the first free".to_owned(), |slot| slot.to_string());
+    if button.is_some() {
         say(
             buf,
             area,
             after,
-            &format!(" Slot          {slot}"),
+            " What it shows and sends is its macro's; a slot left empty, the first free.",
             colors,
             Token::Muted,
         );
-        let icon = format!(" Icon          {}", icon_name(button));
-        say(buf, area, after + 1, &icon, colors, Token::Muted);
     }
     let foot = area.height.saturating_sub(1);
     match notice {
@@ -822,7 +765,7 @@ fn draw_button(
             buf,
             area,
             foot,
-            "Enter or Esc back to the bar · Ctrl+S saves · \\r between two lines of a command",
+            "Enter or Esc back to the bar · Ctrl+S saves",
             colors,
             Token::Muted,
         ),
@@ -931,8 +874,7 @@ mod tests {
         std::fs::create_dir_all(own.parent().expect("a folder")).expect("made");
         std::fs::write(
             &own,
-            "[[bars]]\nname = 'combat'\n[[bars.buttons]]\nid = 'ambush'\nlabel = 'Ambush'\ncommand = 'ambush'\n\
-             icon = { image = 'icons/sword.png' }\n",
+            "[[bars]]\nname = 'combat'\n[[bars.buttons]]\nid = 'ambush'\nmacro = 'ambush'\n",
         )
         .expect("written");
         let mut editor = Editor::new(every.clone(), Some(("Ashryn".to_owned(), own.clone())));
@@ -956,15 +898,9 @@ mod tests {
             .as_ref()
             .and_then(|form| form.button.clone())
             .expect("open");
-        assert_eq!(
-            icon_name(&editor.bar.as_ref().expect("open").draft.buttons[0]),
-            "sword.png"
-        );
-        assert_eq!(opened.fields[0].text(), "Ambush");
+        assert_eq!(opened.fields[0].text(), "ambush");
         editor.on(&Key::named("ArrowDown"));
-        typed(&mut editor, "\\rhide");
-        editor.on(&Key::named("ArrowDown"));
-        typed(&mut editor, "sneak");
+        typed(&mut editor, "3");
         editor.on(&Key::named("Enter"));
         let ctrl_s = Key {
             name: "KeyS".to_owned(),
@@ -978,9 +914,8 @@ mod tests {
         );
         let kept = HotbarFile::load(&own).expect("reads");
         let ambush = &kept.bars[0].buttons[0];
-        assert_eq!(ambush.command, "ambush\rhide");
-        assert_eq!(ambush.nickname.as_deref(), Some("sneak"));
-        assert!(ambush.icon.is_some(), "the icon kept");
+        assert_eq!(ambush.macro_name.as_deref(), Some("ambush"));
+        assert_eq!(ambush.slot, Some(3));
         let others = HotbarFile::load(&every).expect("reads");
         assert_eq!(
             others.bars[0].buttons[0].id, "hide",
@@ -1015,9 +950,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A new bar takes a name no other has; a button added is given an id
-    /// of its own; two buttons on one id, or a count that is not one, are
-    /// refused, saying why.
+    /// A new bar takes a name no other has; a button added holds the macro
+    /// typed; a count that is not one is refused, saying why.
     #[test]
     fn a_new_bar_and_what_is_refused() {
         let dir = folder("new");
@@ -1029,20 +963,10 @@ mod tests {
         form.add_button();
         form.button = None;
         form.add_button();
-        form.button = None;
-        let ids: Vec<&str> = form
-            .draft
-            .buttons
-            .iter()
-            .map(|button| button.id.as_str())
-            .collect();
-        assert_eq!(ids, ["button", "button-2"]);
-        form.draft.buttons[1].id = "BUTTON".to_owned();
-        editor.save();
-        let (said, _) = editor.notice.clone().expect("told");
-        assert_eq!(said, "Not saved: Two buttons have the id BUTTON.");
+        typed(&mut editor, "look");
+        editor.on(&Key::named("Enter"));
         let form = editor.bar.as_mut().expect("open");
-        form.draft.buttons[1].id = "look".to_owned();
+        assert_eq!(form.draft.buttons[1].macro_name.as_deref(), Some("look"));
         form.rows = LineEdit::of("none");
         editor.save();
         let (said, _) = editor.notice.clone().expect("told");

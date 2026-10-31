@@ -12,10 +12,11 @@ use std::collections::BTreeSet;
 
 use hydra_ui::condition::{Condition, World};
 use hydra_ui::hotbar::Countdowns;
+use hydra_ui::hotbar::{ButtonState, IconMode, Style};
 use hydra_ui::macros::{MacroDef, MacroState};
 
 use crate::highlight_editor::when::{Live, when_live};
-use crate::hotbar_editor::{Caught, caught, countdown_ui, optional};
+use crate::hotbar_editor::{Caught, caught, countdown_ui, optional, said, style_ui};
 use crate::picks::Picks;
 
 /// What the editor asks of the app.
@@ -43,6 +44,8 @@ pub(crate) struct View<'a, 'w> {
     /// The character, by name; none while no character is in Hydra.
     pub(crate) character: Option<&'a str>,
     pub(crate) world: Option<&'a World<'w>>,
+    /// The icons folder: its sheets and images, for a button's icon.
+    pub(crate) folder: crate::hotbar_editor::Folder,
 }
 
 /// Whether the form holds a new macro, not yet saved.
@@ -260,6 +263,8 @@ impl Editor {
         self.condition(ui, view);
         ui.add_space(8.0);
         ui.separator();
+        self.on_a_hotbar(ui, view);
+        ui.separator();
         self.advanced(ui, view);
         ui.separator();
         ui.horizontal(|ui| {
@@ -451,6 +456,48 @@ impl Editor {
         });
     }
 
+    /// How a button that runs it looks: its label, its face, its icon, and
+    /// its look while no state holds.
+    fn on_a_hotbar(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) {
+        ui.label(egui::RichText::new("On a hotbar").strong())
+            .on_hover_text("A hotbar's slot holds a macro: the button shows and sends what the macro says, the same on every bar it is on");
+        egui::Grid::new("macro-hotbar-fields")
+            .num_columns(2)
+            .spacing([12.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("Label");
+                optional(ui, &mut self.draft.label, "its name");
+                ui.end_row();
+                ui.label("Face");
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut self.draft.icon_mode, IconMode::Text, "its label");
+                    ui.radio_value(&mut self.draft.icon_mode, IconMode::Icon, "its icon")
+                        .on_hover_text("Its label is said on hover");
+                    ui.radio_value(&mut self.draft.icon_mode, IconMode::IconAndLabel, "both");
+                });
+                ui.end_row();
+                if self.draft.icon_mode != IconMode::Text {
+                    ui.label("Icon");
+                    ui.vertical(|ui| {
+                        crate::hotbar_editor::icon::icon_ui(
+                            ui,
+                            &mut self.draft.icon,
+                            &view.folder,
+                            "macro",
+                        );
+                    });
+                    ui.end_row();
+                }
+            });
+        egui::CollapsingHeader::new("Its look while no state holds")
+            .id_salt("macro-look")
+            .show(ui, |ui| {
+                let mut style = self.draft.default_style.clone().unwrap_or_default();
+                style_ui(ui, &mut style, &view.folder, "macro-otherwise");
+                self.draft.default_style = (!style.is_plain()).then_some(style);
+            });
+    }
+
     /// Folded: the tooltip, the countdown, and the states.
     fn advanced(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) {
         let names: Vec<String> = self.names.iter().cloned().collect();
@@ -494,56 +541,158 @@ impl Editor {
                         ui.end_row();
                     });
                 ui.add_space(4.0);
-                ui.label("States")
-                    .on_hover_text("More logic, the first whose condition holds deciding: the macro is unavailable, or runs these commands instead of its own. The condition above is enough for most macros.");
-                let live = Live {
-                    world: view.world,
-                    names: &names,
-                };
-                let mut gone = None;
-                for (at, state) in self.draft.states.iter_mut().enumerate() {
-                    egui::Frame::group(ui.style()).show(ui, |ui| {
-                        ui.push_id(("macro-state", at), |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label("When");
-                                if ui.button("Remove").clicked() {
-                                    gone = Some(at);
-                                }
-                            });
-                            let mut when = Some(wrapped(state.when.clone()));
-                            when_live(ui, &mut when, live);
-                            state.when = when
-                                .and_then(unwrapped)
-                                .unwrap_or(Condition::All {
-                                    conditions: Vec::new(),
-                                });
-                            ui.checkbox(&mut state.unavailable, "the macro is unavailable")
-                                .on_hover_text("A press runs nothing, and the story says why");
-                            let mut instead = state.chain.clone().unwrap_or_default();
-                            ui.horizontal(|ui| {
-                                ui.label("Instead, run").on_hover_text("Commands run in place of the macro's own, in the same language; none, the macro's own");
-                                ui.add(egui::TextEdit::singleline(&mut instead).hint_text("none; or stance def"));
-                            });
-                            state.chain = (!instead.trim().is_empty()).then_some(instead);
-                            ui.horizontal(|ui| {
-                                ui.label("Counts down instead").on_hover_text("What a button that runs it counts down while this state holds; nothing, the macro's own");
-                                countdown_ui(ui, &mut state.countdown, &names);
-                            });
-                        });
+                self.states(ui, view, &names);
+            });
+    }
+
+    /// The states: each a card said as a sentence, starred while it
+    /// decides now, warned when one above always wins over it, opened to
+    /// change; then those its commands suggest, and one of the
+    /// player's own.
+    fn states(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>, names: &[String]) {
+        ui.label("States")
+            .on_hover_text("More logic, the first whose condition holds deciding: the macro is unavailable, or runs these commands instead of its own, and looks its own way on a hotbar. The condition above is enough for most macros.");
+        let live = Live {
+            world: view.world,
+            names,
+        };
+        let as_buttons: Vec<ButtonState> = self.draft.states.iter().map(as_button).collect();
+        let shadowed = said::shadowed(&as_buttons);
+        let winning = view.world.and_then(|world| {
+            self.draft
+                .states
+                .iter()
+                .position(|state| state.when.holds(world))
+        });
+        let mut gone = None;
+        for (at, state) in self.draft.states.iter_mut().enumerate() {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.push_id(("macro-state", at), |ui| {
+                    ui.horizontal(|ui| {
+                        if winning == Some(at) {
+                            ui.colored_label(egui::Color32::from_rgb(240, 200, 60), "\u{2605}")
+                                .on_hover_text("This state decides now");
+                        }
+                        ui.label(sentence(state));
+                        if ui.button("Remove").clicked() {
+                            gone = Some(at);
+                        }
                     });
+                    if let Some(above) = shadowed[at] {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            format!(
+                                "Never decides: the state {} above holds whenever this does.",
+                                above + 1
+                            ),
+                        );
+                    }
+                    let mut when = Some(wrapped(state.when.clone()));
+                    when_live(ui, &mut when, live);
+                    state.when = when
+                        .and_then(unwrapped)
+                        .unwrap_or(Condition::All {
+                            conditions: Vec::new(),
+                        });
+                    ui.checkbox(&mut state.unavailable, "the macro is unavailable")
+                        .on_hover_text("A press runs nothing, and the story says why");
+                    let mut instead = state.chain.clone().unwrap_or_default();
+                    ui.horizontal(|ui| {
+                        ui.label("Instead, run").on_hover_text("Commands run in place of the macro's own, in the same language; none, the macro's own");
+                        ui.add(egui::TextEdit::singleline(&mut instead).hint_text("none; or stance def"));
+                    });
+                    state.chain = (!instead.trim().is_empty()).then_some(instead);
+                    ui.horizontal(|ui| {
+                        ui.label("Counts down instead").on_hover_text("What a button that runs it counts down while this state holds; nothing, the macro's own");
+                        countdown_ui(ui, &mut state.countdown, names);
+                    });
+                    egui::CollapsingHeader::new("Looks on a hotbar")
+                        .id_salt(("macro-state-look", at))
+                        .show(ui, |ui| {
+                            style_ui(ui, &mut state.style, &view.folder, &format!("macro-state-{at}"));
+                        });
+                });
+            });
+        }
+        if let Some(at) = gone {
+            self.draft.states.remove(at);
+        }
+        self.add_states(ui, &as_buttons);
+    }
+
+    /// *+ State*: the states the commands suggest and one of the player's
+    /// own; beside it, those suggested that `has` lacks, a click each.
+    fn add_states(&mut self, ui: &mut egui::Ui, has: &[ButtonState]) {
+        ui.horizontal_wrapped(|ui| {
+            ui.menu_button("+ State", |ui| {
+                // States its commands suggest: a spell's mana, a stance's
+                // hold, roundtime.
+                for offered in said::offered(&self.draft.chain) {
+                    if ui.button(&offered.name).clicked() {
+                        self.draft.states.push(of_button(offered.state));
+                        ui.close();
+                    }
                 }
-                if let Some(at) = gone {
-                    self.draft.states.remove(at);
-                }
-                if ui.button("+ State").clicked() {
+                ui.separator();
+                if ui.button("One of your own...").clicked() {
                     self.draft.states.push(MacroState {
                         when: Condition::RtActive,
                         unavailable: true,
                         chain: None,
                         countdown: Countdowns::default(),
+                        style: Style::default(),
                     });
+                    ui.close();
                 }
             });
+            let suggested = said::suggested(&self.draft.chain, has);
+            if !suggested.is_empty() {
+                crate::form::hint(ui, "Suggested:");
+            }
+            for offered in suggested {
+                if ui
+                    .small_button(format!("+ {}", offered.name))
+                    .on_hover_text(said::state(&offered.state))
+                    .clicked()
+                {
+                    self.draft.states.push(of_button(offered.state));
+                }
+            }
+        });
+    }
+}
+
+/// A state as a sentence: when it holds, how it looks and what it runs,
+/// and that the macro is unavailable then, when it is.
+fn sentence(state: &MacroState) -> String {
+    let said = said::state(&as_button(state));
+    if state.unavailable {
+        format!("{said} The macro is unavailable.")
+    } else {
+        said
+    }
+}
+
+/// `state` as a button's, for what is said of it: what the macro runs
+/// instead is what the button would send.
+fn as_button(state: &MacroState) -> ButtonState {
+    ButtonState {
+        when: state.when.clone(),
+        style: state.style.clone(),
+        countdown: state.countdown.clone(),
+        command: state.chain.clone(),
+    }
+}
+
+/// A state a button's commands suggest, as a macro's: what it would send
+/// instead becomes what the macro runs instead.
+fn of_button(state: ButtonState) -> MacroState {
+    MacroState {
+        when: state.when,
+        unavailable: false,
+        chain: state.command,
+        countdown: state.countdown,
+        style: state.style,
     }
 }
 

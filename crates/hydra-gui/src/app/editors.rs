@@ -48,9 +48,9 @@ impl App {
         // What the editor showing draws from, read before the window's view
         // holds the window's own.
         let (trigger_file, (hotbar_edited, macro_edited)) = self.editor_files(showing);
-        let (bars, hotbar_seat, folder, macro_names) =
+        let (bars, hotbar_seat, folder, macro_file) =
             self.hotbar_bars(context, hotbar_edited.as_ref());
-        let (macro_defs, macro_seat) = self.macro_defs(context, macro_edited.as_ref());
+        let (defs, macro_seat, icons) = self.macro_defs(context, macro_edited.as_ref());
         let stream_rules =
             (showing == Some(Editor::Streams)).then(|| self.sessions.stream_rules().current());
         let keyed = self.editors_keys();
@@ -63,7 +63,7 @@ impl App {
             .as_ref()
             .map(|edited| crate::hotbar_editor::View {
                 bars,
-                macros: macro_names,
+                macros: macro_file,
                 character: edited.own_name(),
                 world: hotbar_world.as_ref(),
                 folder,
@@ -73,9 +73,10 @@ impl App {
         let macro_view = macro_edited
             .as_ref()
             .map(|edited| crate::macro_editor::View {
-                macros: macro_defs,
+                macros: defs,
                 character: edited.own_name(),
                 world: macro_world.as_ref(),
+                folder: icons,
             });
         if self.font_names.is_none() {
             self.font_names = Some(self.fonts.names());

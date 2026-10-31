@@ -20,9 +20,13 @@ impl App {
         &mut self,
         context: &egui::Context,
         edited: Option<&Edited>,
-    ) -> (Vec<(MacroDef, bool)>, Option<Arc<Seat>>) {
+    ) -> (
+        Vec<(MacroDef, bool)>,
+        Option<Arc<Seat>>,
+        crate::hotbar_editor::Folder,
+    ) {
         let Some(edited) = edited else {
-            return (Vec::new(), None);
+            return (Vec::new(), None, crate::hotbar_editor::Folder::default());
         };
         let own = edited.own;
         let hotbars = self.hotbars_of(edited);
@@ -34,7 +38,9 @@ impl App {
             .map(|made| (made.clone(), hotbars.macros_own.named(&made.name).is_some()))
             .filter(|(_, mine)| own || !mine)
             .collect();
-        (macros, self.seat_of(edited))
+        // The folder as last listed, once a second: not listed every frame.
+        let folder = self.icon_folder_of(edited.session, std::time::Instant::now());
+        (macros, self.seat_of(edited), folder)
     }
 
     /// Do what the editor asked, on `edited`'s macros, and tell it what

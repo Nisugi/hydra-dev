@@ -483,7 +483,9 @@ impl<S: ByteSource> SessionActor<S> {
                         .events()
                         .iter()
                         .any(hydra_model::state::loot::LootEvent::is_search_or_skin),
+                    ours: crate::stream_rules::ours(&facts),
                 };
+                let brief = self.feed.brief(&facts);
                 self.feed.close(chunk, &marks);
                 // The facts whole, for a recorder.
                 for facts in facts {
@@ -505,6 +507,11 @@ impl<S: ByteSource> SessionActor<S> {
                 let sorted = self.feed.take_sorted();
                 if !sorted.is_empty() {
                     let _ = self.events.send(Event::Sorted(sorted));
+                }
+                // The fight told briefly, after its sorts: the story tells
+                // it in its lines' place, wherever they were put.
+                if let Some(brief) = brief {
+                    let _ = self.events.send(Event::Brief(Box::new(brief)));
                 }
                 // What the lookout found new, after the stream rules' word:
                 // a line they moved is found where they put it.
@@ -906,6 +913,10 @@ impl<S: ByteSource> SessionActor<S> {
         };
         let lookout = hydra_lookout::open(dir, instance);
         self.feed.watch(lookout, name);
+        if !self.feed.learning() {
+            self.feed
+                .learn_into(crate::chunk_kinds::open(dir, instance));
+        }
     }
 
     /// What one push taught, merged into the file, off the task. Only the

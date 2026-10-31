@@ -1,5 +1,5 @@
-//! The editor: a bar chosen from the list comes into the form; a state
-//! added in one click; saved where the form says.
+//! The editor: a bar chosen from the list comes into the form; a slot
+//! filled with a macro, or emptied; saved where the form says.
 
 use std::cell::RefCell;
 
@@ -7,36 +7,51 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use hydra_model::GameState;
 use hydra_protocol::Frame;
-use hydra_ui::condition::{Condition, Flags};
-use hydra_ui::hotbar::{Button, ButtonState, HotbarFile, Style};
+use hydra_ui::condition::Flags;
+use hydra_ui::hotbar::{Button, HotbarFile};
+use hydra_ui::macros::MacroFile;
 
 use super::*;
 
-const COMBAT: &str = r##"
+const COMBAT: &str = r#"
 [[bars]]
 name = "combat"
 columns = 3
 
 [[bars.buttons]]
 id = "attack"
-label = "Attack"
-command = "attack"
+macro = "attack"
 
 [[bars.buttons]]
-id = "909"
-label = "Tremors"
-command = "incant 909"
+id = "tremors"
+macro = "tremors"
+"#;
 
-[[bars.buttons.states]]
-when = { type = "health", vital = "health", cmp = "<", value = 50 }
+const MACROS: &str = r##"
+[[macros]]
+name = "attack"
+commands = "attack"
+
+[[macros]]
+name = "tremors"
+commands = "incant 909"
+label = "Tremors"
+
+[[macros.states]]
+when = { type = "vital", vital = "health", cmp = "<", value = 50 }
 style = { bg = "#802020" }
+
+[[macros]]
+name = "barrage"
+commands = "weapon barrage"
 "##;
 
 fn combat() -> Bar {
-    HotbarFile::parse(&COMBAT.replace("type = \"health\"", "type = \"vital\""))
-        .unwrap()
-        .bars
-        .remove(0)
+    HotbarFile::parse(COMBAT).unwrap().bars.remove(0)
+}
+
+fn macros() -> MacroFile {
+    MacroFile::parse(MACROS).unwrap()
 }
 
 /// In roundtime at second 1000, hurt to 40%.
@@ -58,8 +73,8 @@ fn state() -> GameState {
     state
 }
 
-/// Draw `editor` over the combat bar, clicking `then` in turn: what it
-/// asked.
+/// Draw `editor` over the combat bar, clicking `then` in turn, the last of
+/// each label drawn: what it asked.
 fn shown(editor: &mut Editor, then: &[&str]) -> Vec<Asked> {
     let (state, flags) = (state(), Flags::default());
     let world = World {
@@ -74,7 +89,7 @@ fn shown(editor: &mut Editor, then: &[&str]) -> Vec<Asked> {
         .build_ui(|ui| {
             let view = View {
                 bars: vec![(combat(), false)],
-                macros: vec!["barrage".to_owned()],
+                macros: macros(),
                 character: Some("Ashryn"),
                 world: Some(&world),
                 folder: Folder::default(),
@@ -83,7 +98,7 @@ fn shown(editor: &mut Editor, then: &[&str]) -> Vec<Asked> {
         });
     harness.run();
     for label in then {
-        // The preview draws a button's label too: the form's is last.
+        // The preview draws a button's label too: the grid's is last.
         let found = harness.get_all_by_label(label).last().expect(label);
         found.click();
         harness.run();
@@ -92,18 +107,15 @@ fn shown(editor: &mut Editor, then: &[&str]) -> Vec<Asked> {
     asked.into_inner()
 }
 
+/// An empty slot picked and given a macro is saved with the bar, in that
+/// slot; the others stay where they were.
 #[test]
-fn a_state_added_in_one_click_is_saved_with_the_bar() {
+fn a_slot_given_a_macro_is_saved_with_the_bar() {
     let mut editor = Editor::default();
-    let asked = shown(
-        &mut editor,
-        &[
-            "combat  [every]",
-            "Attack",
-            "+ Dim during roundtime",
-            "Save bar",
-        ],
-    );
+    shown(&mut editor, &["combat  [every]", "empty"]);
+    assert_eq!(editor.slot, Some(2), "the empty slot picked");
+    fill(&mut editor.draft, 2, Some("barrage".to_owned()));
+    let asked = shown(&mut editor, &["Save bar"]);
     let [Asked::Save { bar, own, was }] = asked.as_slice() else {
         panic!("{asked:?}");
     };
@@ -111,18 +123,33 @@ fn a_state_added_in_one_click_is_saved_with_the_bar() {
         (*own, was.as_ref()),
         (false, Some(&("combat".to_owned(), false)))
     );
+    let placed: Vec<(Option<&str>, Option<u16>)> = bar
+        .buttons
+        .iter()
+        .map(|button| (button.macro_name.as_deref(), button.slot))
+        .collect();
     assert_eq!(
-        bar.buttons[0].states,
-        [ButtonState {
-            when: Condition::RtActive,
-            style: Style {
-                dim: true,
-                ..Style::default()
-            },
-            countdown: Some(hydra_ui::hotbar::Countdown::Roundtime).into(),
-            command: None,
-        }]
+        placed,
+        [
+            (Some("attack"), Some(0)),
+            (Some("tremors"), Some(1)),
+            (Some("barrage"), Some(2)),
+        ]
     );
+}
+
+/// A slot emptied takes its button off the bar; the rest keep their
+/// slots.
+#[test]
+fn a_slot_emptied_takes_its_button_away() {
+    let mut bar = combat();
+    fill(&mut bar, 0, None);
+    assert_eq!(bar.buttons.len(), 1);
+    assert_eq!(bar.buttons[0].macro_name.as_deref(), Some("tremors"));
+    assert_eq!(bar.buttons[0].slot, Some(1), "where it was");
+    fill(&mut bar, 1, Some("barrage".to_owned()));
+    assert_eq!(bar.buttons[0].macro_name.as_deref(), Some("barrage"));
+    assert_eq!(bar.buttons[0].id, "barrage");
 }
 
 #[test]
@@ -131,9 +158,8 @@ fn a_new_bar_is_saved_for_the_character_alone() {
     shown(&mut editor, &["+ New bar"]);
     editor.own = true;
     editor.draft.buttons.push(Button {
-        id: "look".to_owned(),
-        label: "Look".to_owned(),
-        command: "look".to_owned(),
+        id: "attack".to_owned(),
+        macro_name: Some("attack".to_owned()),
         ..Button::default()
     });
     let asked = shown(&mut editor, &["Save bar"]);
@@ -143,24 +169,13 @@ fn a_new_bar_is_saved_for_the_character_alone() {
     assert_eq!((bar.name.as_str(), *own, was), ("bar", true, &None));
 }
 
-#[test]
-fn an_id_is_made_from_a_label_and_never_repeated() {
-    let bar = combat();
-    assert_eq!(
-        button::unique_id(&bar, "Hide in shadows"),
-        "hide-in-shadows"
-    );
-    assert_eq!(button::unique_id(&bar, "Attack"), "attack-2");
-    assert_eq!(button::unique_id(&bar, " !! "), "button");
-}
-
-/// The form of a bar: its fields, its preview, the spell button chosen
-/// with its state open, starred as it styles the button now, and what its
-/// command suggests.
+/// The form of a bar: its fields, its preview drawn from its macros, and
+/// its slots, the spell's picked.
 #[test]
 fn the_editor_as_drawn() {
     let mut editor = Editor::default();
     shown(&mut editor, &["combat  [every]", "Tremors"]);
+    assert_eq!(editor.slot, Some(1), "the spell's slot picked");
     let (state, flags) = (state(), Flags::default());
     let world = World {
         state: &state,
@@ -173,16 +188,13 @@ fn the_editor_as_drawn() {
         .build_ui(|ui| {
             let view = View {
                 bars: vec![(combat(), false)],
-                macros: vec!["barrage".to_owned()],
+                macros: macros(),
                 character: Some("Ashryn"),
                 world: Some(&world),
                 folder: Folder::default(),
             };
             let _ = editor.show(ui, &view);
         });
-    harness.run();
-    // The state's card opened, not Otherwise's.
-    harness.get_all_by_label("Change").next().unwrap().click();
     harness.run();
     crate::fixture::picture(&mut harness, "hotbar_editor");
 }
@@ -194,9 +206,8 @@ fn a_new_bar_keeps_its_form_with_its_name_cleared() {
     let mut editor = Editor::default();
     shown(&mut editor, &["+ New bar"]);
     editor.draft.buttons.push(Button {
-        id: "look".to_owned(),
-        label: "Look".to_owned(),
-        command: "look".to_owned(),
+        id: "attack".to_owned(),
+        macro_name: Some("attack".to_owned()),
         ..Button::default()
     });
     editor.draft.name.clear();

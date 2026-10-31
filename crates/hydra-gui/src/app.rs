@@ -524,6 +524,16 @@ impl App {
                 let said = hydra_session::Notice::line(kind, said).answering();
                 seat.story().push(hydra_ui::Shown::Said(said));
             }
+            Asked::FightPart(fight, runs) => {
+                let whose = format!("{}:{}", seat.game, seat.name);
+                let (kind, said) =
+                    match hydra_board::stream_rules::mark_fight(&self.data, &whose, &runs, fight) {
+                        Ok(said) => (hydra_session::NoticeKind::Info, said),
+                        Err(why) => (hydra_session::NoticeKind::Warn, why),
+                    };
+                let said = hydra_session::Notice::line(kind, said).answering();
+                seat.story().push(hydra_ui::Shown::Said(said));
+            }
             Asked::Settings(page) => {
                 let whose = format!("{}:{}", seat.game, seat.name);
                 self.settings.open_at(Some(whose), page.as_deref());

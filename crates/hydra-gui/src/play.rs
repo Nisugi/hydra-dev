@@ -111,6 +111,9 @@ pub(crate) enum Asked {
     /// Fights kept in the story as well as combat (`true`), or moved out
     /// of it: the stream rule that takes them changed.
     KeepCombat(bool),
+    /// The lines like this one are part of a fight (`true`), or not: the
+    /// player's word, kept for the chunk kinds.
+    FightPart(bool, Vec<hydra_ui::StyledRun>),
 }
 
 /// What a play window shows this frame.

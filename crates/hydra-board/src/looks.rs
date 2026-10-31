@@ -18,6 +18,7 @@ use hydra_session::settings_store;
 use hydra_ui::history::Kept;
 use hydra_ui::sorter::{Sorted, Sorting};
 use hydra_ui::story::Scrollback;
+use hydra_ui::story::fights::Fights;
 use hydra_ui::theme::{Chosen, Outfit, Themes};
 
 /// One character's look, as its file last said.
@@ -42,6 +43,8 @@ struct Looked {
     history: Kept,
     /// How many lines its story and streams keep.
     scrollback: Scrollback,
+    /// How its story shows fights, where it chose for itself.
+    fights: Fights,
 }
 
 /// The characters' looks, by settings file.
@@ -99,6 +102,10 @@ impl Looks {
             looked.scrollback = read
                 .as_ref()
                 .and_then(|file| file.section::<Scrollback>(Scrollback::SECTION).ok())
+                .unwrap_or_default();
+            looked.fights = read
+                .as_ref()
+                .and_then(|file| file.section::<Fights>(Fights::SECTION).ok())
                 .unwrap_or_default();
         }
         Some(looked)
@@ -163,6 +170,16 @@ impl Looks {
         settings_store::settings_path(dir, instance, name)
             .and_then(|file| self.looked.get(&file))
             .map_or_else(Scrollback::default, |looked| looked.scrollback)
+    }
+
+    /// How the story of the character `name` on `instance` shows fights,
+    /// where it chose for itself, as its file said when it was last read;
+    /// nothing chosen until then.
+    #[must_use]
+    pub fn fights(&self, dir: &Path, (instance, name): (&str, &str)) -> Fights {
+        settings_store::settings_path(dir, instance, name)
+            .and_then(|file| self.looked.get(&file))
+            .map_or_else(Fights::default, |looked| looked.fights.clone())
     }
 
     /// Every outfit a character wears now.

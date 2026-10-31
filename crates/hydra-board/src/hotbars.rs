@@ -8,8 +8,8 @@ use hydra_ui::hotbar::{Bar, FILE, HotbarFile};
 use hydra_ui::macros::{MacroFile, Runs};
 
 /// What `.hotbar` says when it is not given a bar and a button.
-pub const HELP: &str = "hotbar <bar> <button>: press a hotbar's button, by its id or its \
-                        nickname: it sends what a click would.";
+pub const HELP: &str = "hotbar <bar> <button>: press a hotbar's button, by the macro it \
+                        holds: it sends what a click would.";
 
 /// Whether `rest`, after `macro`, names a macro to run, rather than one of
 /// the words the command line answers itself (`hydra-table`'s `.macro`).
@@ -77,6 +77,76 @@ pub fn hotbars_for(data: &Path, instance: Option<&str>, name: &str) -> (HotbarFi
     let every = read(&every);
     let own = read(&own);
     (every.merged(own), problems)
+}
+
+/// Every hotbars file in `data`, everyone's and each character's, whose
+/// buttons are not yet only places for macros, made so: each button of its
+/// own kept as a macro in the macros file beside it
+/// ([`hydra_ui::macros::adopt`]). The two files as they were are kept
+/// first, beside them, ending `.before-macros`. What was done, a line a
+/// file.
+#[must_use]
+pub fn adopt_files(data: &Path) -> Vec<String> {
+    let mut pairs = vec![(data.join(FILE), data.join(hydra_ui::macros::FILE))];
+    if let Ok(entries) = std::fs::read_dir(data.join("layouts")) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
+            if let Some(stem) = name
+                .as_deref()
+                .and_then(|name| name.strip_suffix(".hotbars.toml"))
+            {
+                let macros = path.with_file_name(format!("{stem}.macros.toml"));
+                pairs.push((path, macros));
+            }
+        }
+    }
+    pairs
+        .into_iter()
+        .filter_map(|(bars, macros)| adopt_pair(&bars, &macros))
+        .collect()
+}
+
+/// [`adopt_files`] for the bars at `bars` and the macros at `macros`: what
+/// was done, or why not; none when there was nothing to do.
+fn adopt_pair(bars: &Path, macros: &Path) -> Option<String> {
+    let shown = bars.display();
+    let mut file = HotbarFile::load(bars).ok()?;
+    if !hydra_ui::macros::unadopted(&file) {
+        return None;
+    }
+    let mut kept = match MacroFile::load(macros) {
+        Ok(kept) => kept,
+        Err(why) => return Some(format!("{shown}: its buttons left as they are: {why}")),
+    };
+    let dir = bars.parent().unwrap_or(Path::new("."));
+    let before = |path: &Path| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".before-macros");
+        PathBuf::from(name)
+    };
+    for path in [bars, macros] {
+        if path.exists()
+            && let Err(why) = std::fs::copy(path, before(path))
+        {
+            return Some(format!(
+                "{shown}: its buttons left as they are: {} could not be kept: {why}",
+                path.display()
+            ));
+        }
+    }
+    let made = hydra_ui::macros::adopt(&mut file, &mut kept);
+    let written = hydra_session::store::save_bytes(dir, macros, kept.to_toml().as_bytes())
+        .and_then(|()| hydra_session::store::save_bytes(dir, bars, file.to_toml().as_bytes()));
+    Some(match written {
+        Ok(()) => format!(
+            "{shown}: its buttons are macros' places now, {made} macro(s) made in {}; both files as they were end .before-macros.",
+            macros.display()
+        ),
+        Err(why) => format!("{shown}: its buttons could not be made macros: {why}"),
+    })
 }
 
 /// The files [`hotbars_for`] reads: every character's, then the
@@ -262,6 +332,38 @@ pub fn named(rest: &str) -> Option<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Everyone's bars and a character's are made macros' places, each
+    /// into the macros file beside it, the files as they were kept; done,
+    /// a second look does nothing.
+    #[test]
+    fn the_files_buttons_are_made_macros_once() {
+        let dir = std::env::temp_dir().join(format!("hydra-board-adopt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("layouts")).unwrap();
+        let bars = "[[bars]]\nname = 'combat'\n\
+                    [[bars.buttons]]\nid = 'hide'\nlabel = 'Hide'\ncommand = 'hide'\n";
+        std::fs::write(dir.join(FILE), bars).unwrap();
+        let own = dir.join("layouts").join("prime_ashryn.hotbars.toml");
+        std::fs::write(&own, bars).unwrap();
+        let said = adopt_files(&dir);
+        assert_eq!(said.len(), 2, "{said:?}");
+        let every = MacroFile::load(&dir.join(hydra_ui::macros::FILE)).unwrap();
+        assert_eq!(
+            every.named("Hide").map(|made| made.chain.as_str()),
+            Some("hide")
+        );
+        let mine = MacroFile::load(&dir.join("layouts").join("prime_ashryn.macros.toml")).unwrap();
+        assert!(mine.named("Hide").is_some());
+        let bar = &HotbarFile::load(&own).unwrap().bars[0];
+        assert_eq!(bar.buttons[0].macro_name.as_deref(), Some("Hide"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join(format!("{FILE}.before-macros"))).unwrap(),
+            bars
+        );
+        assert!(adopt_files(&dir).is_empty(), "done once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A bar saved goes in place of the one it was, renamed, what the file
     /// says that Hydra does not read kept; a new one after the rest; one

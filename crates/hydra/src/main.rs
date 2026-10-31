@@ -53,7 +53,8 @@ const USAGE: &str = "usage:
                                                                     resting, no window
   hydra replay <file.bytes|file.xml> [--summary | --text]
   hydra import <file.bytes|lich log.xml|folder>...                  recordings and Lich's logs into the ledger: hunts and experience
-  hydra lookout seed                                                the player logs taught to the lookout, Hydra stopped";
+  hydra lookout seed                                                the player logs taught to the lookout, Hydra stopped
+  hydra chunks learn                                                the chunk kinds learned again from the recordings, Hydra stopped";
 
 fn main() -> ExitCode {
     // Where this program is, found before an update can rename it aside.
@@ -110,6 +111,7 @@ fn main() -> ExitCode {
             .await
         }),
         Some("lookout") if args.get(1).map(String::as_str) == Some("seed") => lookout_seed(),
+        Some("chunks") if args.get(1).map(String::as_str) == Some("learn") => chunks_learn(),
         Some("replay") => match args.get(1) {
             Some(file) => {
                 replay::replay(std::path::Path::new(file), replay::Show::from_args(&args))
@@ -168,6 +170,40 @@ fn lookout_seed() -> Result<(), String> {
             game.counts.learned,
             game.counts.learning,
             game.counts.bytes
+        );
+    }
+    Ok(())
+}
+
+/// `hydra chunks learn`: each game's chunk kinds learned afresh from every
+/// recording in the logs folder, with Hydra stopped -- a Hydra running holds
+/// the tables it learned and would write them over what this learned.
+fn chunks_learn() -> Result<(), String> {
+    let data = account::data_dir();
+    let _held = match instance::claim(&data)? {
+        instance::Claim::First(held, _) => held,
+        instance::Claim::Running => {
+            return Err(
+                "Hydra is running on this data folder: shut it down, then learn the chunk kinds."
+                    .to_owned(),
+            );
+        }
+    };
+    let rules = hydra_session::stream_rules::Rules::load(&data)?;
+    let rules = hydra_session::stream_rules::StreamRules::new(&rules).0;
+    let learned = hydra_session::chunk_kinds::learn::learn(
+        &hydra_net::log_dir(),
+        &data,
+        &rules,
+        &mut |line| println!("{line}"),
+    )?;
+    if learned.is_empty() {
+        println!("No recordings to learn the chunk kinds from.");
+    }
+    for game in learned {
+        println!(
+            "{}: {} recordings, {} chunks; {} sentences counted.",
+            game.game, game.files, game.chunks, game.sentences
         );
     }
     Ok(())

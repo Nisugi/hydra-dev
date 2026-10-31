@@ -65,6 +65,7 @@ fn shown(editor: &mut Editor, then: &[&str]) -> Vec<Asked> {
                 macros: macros(),
                 character: Some("Ashryn"),
                 world: Some(&world),
+                folder: crate::hotbar_editor::Folder::default(),
             };
             asked.borrow_mut().extend(editor.show(ui, &view));
         });
@@ -166,6 +167,7 @@ fn drawn<'a>(editor: &'a mut Editor, world: &'a World<'a>) -> Harness<'a> {
                 macros: macros(),
                 character: Some("Ashryn"),
                 world: Some(world),
+                folder: crate::hotbar_editor::Folder::default(),
             };
             let _ = editor.show(ui, &view);
         });

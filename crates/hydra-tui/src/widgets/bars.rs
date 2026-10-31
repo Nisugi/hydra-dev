@@ -22,6 +22,7 @@ use hydra_model::GameState;
 use hydra_ui::RunLink;
 use hydra_ui::condition::{Flags, World};
 use hydra_ui::hotbar::{FILE, HotbarFile};
+use hydra_ui::macros::MacroFile;
 use hydra_ui::quick::{self, BarLink, BarPart, QuickLook};
 use hydra_ui::theme::{Token, parse_hex};
 use ratatui::style::Style;
@@ -123,6 +124,20 @@ fn read(path: &Path) -> Result<HotbarFile, String> {
         .map_or_else(|| Ok(HotbarFile::default()), |(_, read)| read)
 }
 
+/// The character's macros, everyone's with its own over them, kept read
+/// as the hotbars are: what a button that names one looks like.
+fn macros(data: &Path, instance: Option<&str>, name: &str) -> MacroFile {
+    let read = |path: &Path| {
+        let key = format!("tui-macros:{}", path.display());
+        hydra_board::disk::Disk::hydras()
+            .kept(&key, path, None, |path| Some(MacroFile::load(path)))
+            .and_then(|(_, read)| read.ok())
+            .unwrap_or_default()
+    };
+    let [every, own] = hydra_board::macros::macros_paths(data, instance, name);
+    read(&every).merged(read(&own))
+}
+
 /// The character's hotbars: every character's in `data`, its own over
 /// them; and why either file does not read.
 fn hotbars(data: &Path, instance: Option<&str>, name: &str) -> (HotbarFile, Vec<String>) {
@@ -179,6 +194,7 @@ pub(super) fn hotbar(seen: &Seen<'_>, state: &State, width: u16) -> Vec<Row> {
         rows.push(names);
     }
     let bar = &file.bars[page];
+    let made = macros(data, seat.instance.as_deref(), &seat.name);
     let unknown = GameState::default();
     let none = Flags::default();
     let world = seen
@@ -206,7 +222,7 @@ pub(super) fn hotbar(seen: &Seen<'_>, state: &State, width: u16) -> Vec<Row> {
                 continue;
             };
             let button_of = &bar.buttons[*place];
-            let look = button_of.look(&world);
+            let look = hydra_ui::macros::button_look(button_of, &world, &made);
             // The seconds after the label, in the timer's colour.
             let counted = look.countdown.map(|seconds| format!(" {seconds}"));
             let room = cell

@@ -469,6 +469,40 @@ impl Rules {
             .map(|rule| rule.copy)
     }
 
+    /// Whether the rules that put a search's or a skin's chunk in their
+    /// stream keep it in main too: `None` while none in use does. Those
+    /// rules ask for looting and nothing of the line.
+    #[must_use]
+    pub fn loot_kept(&self) -> Option<bool> {
+        self.rules
+            .iter()
+            .find(|rule| rule.takes_loot())
+            .map(|rule| rule.copy)
+    }
+
+    /// The rules that put a search's or a skin's chunk in their stream made
+    /// to keep it in main too (`keep`), or to move it: what was done.
+    ///
+    /// # Errors
+    ///
+    /// No rule in use puts searches and skins in a stream.
+    pub fn keep_loot(&mut self, keep: bool) -> Result<String, String> {
+        let mut found = false;
+        for rule in self.rules.iter_mut().filter(|rule| rule.takes_loot()) {
+            rule.copy = keep;
+            found = true;
+        }
+        if !found {
+            return Err("No stream rule puts searches and skins in a stream.".to_owned());
+        }
+        Ok(if keep {
+            "Searches and skins are kept in the story as well as loot.".to_owned()
+        } else {
+            "Searches and skins are moved to loot, out of the story while a loot window is open."
+                .to_owned()
+        })
+    }
+
     /// Whether `text`, a command sent in a chunk while a hostile creature
     /// is in the room, takes that chunk to the rule that takes fights: a
     /// stance, a target ([`SETUP_COMMANDS`]).
@@ -478,6 +512,32 @@ impl Rules {
             .iter()
             .filter(|rule| rule.takes_fights())
             .any(|rule| begins_with(text, rule.setup.as_ref(), SETUP_COMMANDS))
+    }
+
+    /// Whether `text`, a command, is an attack a rule that takes fights
+    /// lists ([`FIGHT_COMMANDS`]): its answer is a fight's, or a word of
+    /// why there was none.
+    #[must_use]
+    pub fn attacks(&self, text: &str) -> bool {
+        self.rules
+            .iter()
+            .filter(|rule| rule.takes_fights())
+            .any(|rule| begins_with(text, rule.commands.as_ref(), FIGHT_COMMANDS))
+    }
+
+    /// Whether `text`, a command, is one a rule that takes fights or loot
+    /// lists: its answer is a fight's, a search's or a skin's, or one the
+    /// readers may not know as one.
+    #[must_use]
+    pub fn goes_with_chunks(&self, text: &str) -> bool {
+        self.rules.iter().any(|rule| {
+            if rule.takes_fights() {
+                begins_with(text, rule.commands.as_ref(), FIGHT_COMMANDS)
+                    || begins_with(text, rule.setup.as_ref(), SETUP_COMMANDS)
+            } else {
+                rule.takes_loot() && begins_with(text, rule.commands.as_ref(), LOOT_COMMANDS)
+            }
+        })
     }
 
     /// Where `command` goes with its chunk: to the stream of the first rule
@@ -578,6 +638,10 @@ pub struct SortedLine {
     pub to: String,
     /// Kept in the stream the game sent it to as well.
     pub copy: bool,
+    /// Kept there whatever the player chooses for the fights or the loot
+    /// it goes with: a room told in a fight's chunk, a line only likely a
+    /// fight's ([`crate::chunk_kinds`]).
+    pub kept: bool,
 }
 
 /// Where a rule put a line.
@@ -841,6 +905,23 @@ pub fn fought(facts: &[ChunkFacts]) -> bool {
                 .iter()
                 .any(|fact| !matches!(fact, Fact::SpellLoss { .. }))
     })
+}
+
+/// Whose attacks a prompt's chunk had in it: `Some(true)`, one of the
+/// character's own; `Some(false)`, only others' -- a creature's, another
+/// player's, a lasting effect's tick no cast owns; `None`, no attack, or
+/// none the reader could say whose.
+#[must_use]
+pub fn ours(facts: &[ChunkFacts]) -> Option<bool> {
+    let mut others = false;
+    for event in facts.iter().flat_map(|chunk| chunk.events.iter()) {
+        if event.is_ours() {
+            return Some(true);
+        }
+        others |=
+            event.inbound || event.foreign_caster || event.unowned || event.attacker.is_some();
+    }
+    others.then_some(false)
 }
 
 #[cfg(test)]

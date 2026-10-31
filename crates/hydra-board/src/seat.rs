@@ -904,6 +904,10 @@ mod tests {
                 Shown::Hydra(text) => format!("[hydra] {text}"),
                 Shown::Picture(picture) => format!("[picture] {}", picture.src),
                 Shown::Said(notice) => notice.lines().join("\n"),
+                Shown::Left(runs) => format!(
+                    "[left] {}",
+                    runs.iter().map(|run| run.text.as_str()).collect::<String>()
+                ),
             })
             .collect()
     }

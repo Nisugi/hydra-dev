@@ -18,7 +18,12 @@ use crate::seat::Seat;
 /// What the hotbar editor is drawn over: the bars, each with whether it is
 /// the character's own; the seat, while the character plays; the icons
 /// folder; the macros' names.
-pub(super) type EditorBars = (Vec<(Bar, bool)>, Option<Arc<Seat>>, Folder, Vec<String>);
+pub(super) type EditorBars = (
+    Vec<(Bar, bool)>,
+    Option<Arc<Seat>>,
+    Folder,
+    hydra_ui::macros::MacroFile,
+);
 
 /// The character the hotbar and macro editors work through: whose files,
 /// its session while it plays, and whether its own files are shown.
@@ -123,17 +128,17 @@ impl App {
         edited: Option<&Edited>,
     ) -> EditorBars {
         let Some(edited) = edited else {
-            return (Vec::new(), None, Folder::default(), Vec::new());
+            return (
+                Vec::new(),
+                None,
+                Folder::default(),
+                hydra_ui::macros::MacroFile::default(),
+            );
         };
         let own = edited.own;
         let hotbars = self.hotbars_of(edited);
         hotbars.fresh(Some(context));
-        let macros: Vec<String> = hotbars
-            .macros
-            .macros
-            .iter()
-            .map(|made| made.name.clone())
-            .collect();
+        let macros = hotbars.macros.clone();
         let bars: Vec<(Bar, bool)> = hotbars
             .file
             .bars
@@ -156,25 +161,6 @@ impl App {
             return;
         };
         match asked {
-            Asked::Lift { name, chain } => {
-                let path = hydra_board::macros_paths(&self.data, edited.instance(), &edited.name)
-                    [1]
-                .clone();
-                let made = hydra_ui::macros::MacroDef {
-                    name: name.clone(),
-                    chain,
-                    ..hydra_ui::macros::MacroDef::default()
-                };
-                match hydra_board::keep_macro(&path, &made, Some(&name)) {
-                    Ok(()) => {
-                        self.hotbars_of(edited).reload();
-                        self.hotbar_editor.said(format!(
-                            "{name} is a macro now, in the character's own macros file: save the bar to have the button run it."
-                        ));
-                    }
-                    Err(why) => self.hotbar_editor.said(format!("Not lifted: {why}")),
-                }
-            }
             Asked::Save { bar, own, was } => {
                 let was = was.as_ref().map(|(name, own)| (name.as_str(), *own));
                 match self.hotbars_of(edited).save_bar(&bar, own, was) {

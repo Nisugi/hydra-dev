@@ -126,7 +126,7 @@ fn copy_new(from: &Path, to: &Path, what: &str) -> Option<String> {
 /// Vellum's hotbars and controller, every character's when Hydra has none.
 fn shared(folder: &Path, data: &Path) -> Vec<String> {
     let global = folder.join("global");
-    [
+    let mut said: Vec<String> = [
         copy_new(
             &global.join("hotbars.toml"),
             &data.join(hydra_ui::hotbar::FILE),
@@ -140,7 +140,10 @@ fn shared(folder: &Path, data: &Path) -> Vec<String> {
     ]
     .into_iter()
     .flatten()
-    .collect()
+    .collect();
+    // Vellum's buttons, each its own: made macros, as Hydra keeps them.
+    said.extend(crate::hotbars::adopt_files(data));
+    said
 }
 
 /// The terminal's folder of layouts kept by name, in `data`.

@@ -78,6 +78,8 @@ export function lineEl(line, tapped) {
   el.className = `text-line line ${line.kind}`;
   if (line.stream) el.dataset.stream = line.stream;
   if (line.kind === "picture" && !line.runs.length) el.hidden = true;
+  // A line the story leaves out: a fight told briefly or hidden.
+  if (line.kind === "left") el.hidden = true;
   return el;
 }
 

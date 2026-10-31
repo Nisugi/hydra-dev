@@ -83,8 +83,10 @@ fn stop_everything(runtime: &tokio::runtime::Runtime, table: &Table) {
     // windows flush theirs as they close, but the page and the table save
     // through the same batch, which a Hydra without windows would lose.
     hydra_board::store::flush();
-    // What the lookout has learned since it was last written.
+    // What the lookout and the chunk kinds have learned since they were
+    // last written.
     hydra_lookout::save_all();
+    hydra_session::chunk_kinds::save_all();
     if !hydra_net::behind::settle_all(FILES_SETTLE) {
         eprintln!("[hydra] some logs were still being written as Hydra stopped");
     }
@@ -140,6 +142,9 @@ pub(crate) fn run(
         return Ok(());
     };
     crate::started::log_in(&data);
+    for said in hydra_board::hotbars::adopt_files(&data) {
+        eprintln!("[hotbars] {said}");
+    }
     // Every password the command line needs, asked before anything opens.
     let mut logins = Vec::new();
     for target in targets {

@@ -511,6 +511,7 @@ weapon barrage"
         macros: vec![(barrage, true), (flee, false)],
         character: Some("Ashryn"),
         world: None,
+        folder: crate::hotbar_editor::Folder::default(),
     };
     let mut harness = Harness::builder()
         .with_size((1000.0, 560.0))
@@ -540,14 +541,12 @@ fn hotbar_macro() {
         buttons: vec![
             Button {
                 id: "barrage".to_owned(),
-                label: "Barrage".to_owned(),
                 macro_name: Some("barrage".to_owned()),
                 ..Button::default()
             },
             Button {
-                id: "hide".to_owned(),
-                label: "Hide".to_owned(),
-                command: "hide".to_owned(),
+                id: "flee".to_owned(),
+                macro_name: Some("flee".to_owned()),
                 ..Button::default()
             },
         ],
@@ -555,7 +554,21 @@ fn hotbar_macro() {
     };
     let view = crate::hotbar_editor::View {
         bars: vec![(bar, true)],
-        macros: vec!["barrage".to_owned(), "flee".to_owned()],
+        macros: hydra_ui::macros::MacroFile {
+            macros: vec![
+                hydra_ui::macros::MacroDef {
+                    name: "barrage".to_owned(),
+                    chain: "weapon barrage".to_owned(),
+                    label: Some("Barrage".to_owned()),
+                    ..hydra_ui::macros::MacroDef::default()
+                },
+                hydra_ui::macros::MacroDef {
+                    name: "flee".to_owned(),
+                    chain: "stance def, hide".to_owned(),
+                    ..hydra_ui::macros::MacroDef::default()
+                },
+            ],
+        },
         character: Some("Ashryn"),
         world: None,
         folder: crate::hotbar_editor::icon::Folder::default(),
@@ -635,4 +648,77 @@ fn lookout_page() {
     harness.run();
     guide_picture(&mut harness, "lookout_page");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The story with another player's kill told briefly: the attack's first
+/// line, its roll, the damage on the line that ended it, and the kill.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn fights_brief() {
+    use crate::widget::{Chosen, Drawn as _, Seen, Widget};
+    use hydra_session::Event;
+    use hydra_session::brief::{Attacker, Brief, BriefLine, Target};
+    const KILL: [&str; 4] = [
+        "Ashryn gestures at a grizzled troll.",
+        "  CS: +538 - TD: +434 + CvA: -10 + d100: +27 == +121",
+        "   ... 47 points of damage!",
+        "   The blow shatters the troll's skull, killing it instantly.",
+    ];
+    let mut story = hydra_ui::Story::default();
+    let mut wire = KILL.join("\n");
+    wire.push('\n');
+    wire.push_str("<prompt time=\"1\">&gt;</prompt>\n");
+    let mut parser = hydra_protocol::Parser::new();
+    for frame in parser.push_bytes(wire.as_bytes()) {
+        let prompt = match &frame {
+            hydra_protocol::Frame::Prompt { text, .. } => Some(text.clone()),
+            _ => None,
+        };
+        story.hear(&Event::Frame(Box::new(frame)));
+        if let Some(prompt) = prompt {
+            story.hear(&Event::Prompt(prompt));
+        }
+    }
+    story.hear(&Event::Brief(Box::new(Brief {
+        attacker: Attacker::Player("Ashryn".to_owned()),
+        lines: KILL.iter().map(|line| (*line).to_owned()).collect(),
+        block: vec![
+            BriefLine::Line(0),
+            BriefLine::Roll(1),
+            BriefLine::Damage {
+                damage: 47,
+                then: Some(3),
+            },
+            BriefLine::Left {
+                target: Target {
+                    exist: "123".to_owned(),
+                    noun: "troll".to_owned(),
+                    name: "grizzled troll".to_owned(),
+                },
+                state: "KILLED".to_owned(),
+            },
+        ],
+        first: 0,
+        others: 0,
+    })));
+    story.hear(&Event::ChunkDone);
+    let mut harness = Harness::builder()
+        .with_size((620.0, 140.0))
+        .build_ui(move |ui| {
+            let seen = Seen {
+                snapshot: None,
+                story: &story,
+                who: None,
+                open: &[],
+                tags: None,
+                minimap: None,
+                travel: None,
+                notes: None,
+                trainer: None,
+                hydra: true,
+            };
+            let _ = Widget::Story.draw_with(ui, &seen, egui::Id::new("brief"), &Chosen::default());
+        });
+    harness.run();
+    guide_picture(&mut harness, "fights_brief");
 }

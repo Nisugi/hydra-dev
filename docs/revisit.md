@@ -597,13 +597,35 @@ what the review said, to be confirmed first:
   the story with it. The combat widget's right-click menu has *Keep fights in the story*,
   the rule's copy switch, saved as the Streams page saves. Check a hunt in both views, with
   fights kept and moved.
-  Commands go with their chunk (`Rules::command`): a script's echo whose first word the
-  Combat rule lists (`commands`, built in `FIGHT_COMMANDS`) when its chunk was a fight; a
-  stance or target (`setup`, `SETUP_COMMANDS`), typed or a script's, takes its chunk while
-  `targets()` finds a hostile creature. The story keeps echoes and typed lines two chunks
-  for the sort to find. A stance right after the last kill finds no hostile and stays.
-  Not run live, nor built: check bigshot's `fire`, `stance` and `target`, and eloot's
-  stance after a kill.
+  Commands go with the chunk that answers them (`feed::Cause`, `Rules::command`): the
+  oldest command still waiting for an answer is the cause of a chunk that said anything in
+  the main window, unless the combat reader found only others' attacks in it; a command
+  waits 15 seconds and eight deep at most. A script's echo whose first word the Combat rule
+  lists (`commands`, built in `FIGHT_COMMANDS`) goes with a fight; a stance or target
+  (`setup`, `SETUP_COMMANDS`), typed or a script's, takes its chunk while `targets()` finds
+  a hostile creature. The story keeps echoes and typed lines two chunks for the sort to
+  find. A stance right after the last kill finds no hostile and stays. Check bigshot's
+  `fire`, `stance` and `target`, two commands typed at once, and eloot's stance after a
+  kill. On Test one archive chunk held three answers (a look, an inventory, a creature's
+  swing) with no prompt between them: the cause is then the first command alone, and the
+  rest wait for later chunks until their 15 seconds run out.
+  A room told in a fight's chunk is copied, never moved (`SortedLine::kept`): every Prime
+  archive chunk with an attack and a room was a forced flight (168 fear-flees and bolts);
+  on Test a wyrm's teleport and a group led away did the same.
+  The chunk kinds (`chunk_kinds`) count every chunk the readers know and judge those they
+  do not; `hydra chunks learn` (Hydra stopped) counts afresh from the recordings. Not yet
+  run on the real recordings: run it once, then check a briar's and a hail of arrows'
+  lines go to combat alone. A pick from the line menu (*Part of this fight*) records the
+  moment it was made, not the line's own time, which the window's line does not carry.
+  A fight told briefly (`brief`, `Event::Brief`, `story::fights`): another player's and a
+  companion's are brief by default, the character's own and creatures' full. The block is
+  built from the lines and the combat reader's attackers and deaths; a chunk the chunk
+  kinds made a fight, with no attack the reader found, is shown as it came. In Lich's view
+  a brief waits two of Lich's prompts for its lines, then the fight is shown as it came.
+  A line before the attack's first (a spell's preparation) is kept before the block. The
+  combat widget's *Keep fights in the story* switch shows and sets every character's
+  choice, not a character's own from its Fights page. Check a group hunt with each kind of
+  attacker brief and hidden, and in Lich's view.
   The Loot rule built in (`Rule::looting`) copies a chunk the loot reader found a search or
   a skin in (`LootEvent::is_search_or_skin`), prompt and `loot`/`search`/`skin` included, to
   `loot`; a file without `loot_given` is given it once as it is read. The reader knows only
@@ -611,9 +633,9 @@ what the review said, to be confirmed first:
   can't-be-skinned line the first time one is seen. Skins are kept in the ledger as
   `skinned` rows; no loot report counts them yet.
   Left for later: the slide that scrolls a chunk in, its length a setting (0 off); the
-  web page and terminal sliding too; and, in place
-  of a moved chunk, a condensed line in the story saying what the fight did, with the full
-  chunk in combat.
+  web page and terminal sliding too; the Fights pages drawn as a guide picture (the window
+  crate cannot reach the table's pages); and the web page's and terminal's own line menus
+  offering *Part of this fight*.
 
 - **The terminal and the programs beside Hydra updated together.** A release now carries
   `hydra-tui` beside `hydra`; an update writes both, sets each old one aside (`.old`, or

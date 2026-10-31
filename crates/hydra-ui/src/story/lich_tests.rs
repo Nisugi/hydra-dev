@@ -392,6 +392,7 @@ fn lichs_copy_takes_the_stream_rules_word_that_came_before_it() {
         text: "A warg howls.".to_owned(),
         to: "ambients".to_owned(),
         copy: false,
+        kept: false,
     }]));
     assert!(story.streams.get("ambients").is_none(), "not shown yet");
     lich(
@@ -438,6 +439,7 @@ A kobold dies.
         text: text.to_owned(),
         to: COMBAT.to_owned(),
         copy: false,
+        kept: false,
     };
     story.hear(&Event::Sorted(vec![
         moved("You swing at a kobold."),
@@ -492,6 +494,7 @@ fn lichs_copy_takes_the_lookouts_word_that_came_before_it() {
         text: "A hooded figure waves.".to_owned(),
         to: "ambients".to_owned(),
         copy: true,
+        kept: false,
     }]));
     story.hear(&Event::Lookout {
         lines: vec![Noticed {
@@ -573,6 +576,7 @@ fn a_scripts_attack_goes_with_its_fight() {
         text: text.to_owned(),
         to: COMBAT.to_owned(),
         copy: false,
+        kept: false,
     };
     lich(&mut story, "[bigshot]>stance offensive\n", Mark::Lich);
     lich(&mut story, "[bigshot]>fire #1160177756\n", Mark::Lich);
@@ -630,12 +634,14 @@ fn a_stance_typed_in_a_fight_goes_with_its_answer() {
             text: "stance offensive".to_owned(),
             to: COMBAT.to_owned(),
             copy: false,
+            kept: false,
         },
         SortedLine {
             stream: "main".to_owned(),
             text: "You are now in an offensive stance.".to_owned(),
             to: COMBAT.to_owned(),
             copy: false,
+            kept: false,
         },
     ]));
     story.hear(&Event::ChunkDone);
@@ -667,6 +673,7 @@ fn a_search_is_copied_to_loot_whole() {
         text: text.to_owned(),
         to: LOOT.to_owned(),
         copy: true,
+        kept: false,
     };
     lich(&mut story, "[eloot]>loot #1160646007\n", Mark::Lich);
     let chunk = format!(
@@ -723,6 +730,7 @@ fn a_shot_like_the_last_is_moved_too() {
         text: text.to_owned(),
         to: COMBAT.to_owned(),
         copy: false,
+        kept: false,
     };
     let chunk = format!("You fire a faewood arrow at a triton.\nRoundtime: 4 sec.\n{PROMPT}");
     for _ in 0..2 {

@@ -280,6 +280,7 @@ You see a rock.
             text: "A warg howls in the distance.".to_owned(),
             to: "ambients".to_owned(),
             copy: false,
+            kept: false,
         }]
     );
 }

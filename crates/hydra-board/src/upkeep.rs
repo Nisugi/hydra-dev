@@ -2,9 +2,9 @@
 //! a few times a second on the binary's runtime: the highlights and stream
 //! rules files read again when they change, the highlights' redirects made
 //! stream rules, Hydra's volume and merchant switches, each character's
-//! container looks sorted and its story kept as long as its file says, the
-//! performance log while *Performance* is on, and what a write that failed
-//! has to tell.
+//! container looks sorted, its story kept as long as its file says and its
+//! fights shown as it and every character chose, the performance log while
+//! *Performance* is on, and what a write that failed has to tell.
 //!
 //! While no window is open -- Hydra at rest, a character headless or played
 //! from the web page or a terminal -- it also wears Hydra's theme for the
@@ -42,6 +42,9 @@ pub struct Upkeep {
     stream_rules: crate::stream_rules::Watched,
     folding: crate::stream_rules::Folding,
     looks: Looks,
+    /// How every character's story shows fights, as `fights.toml` last
+    /// said, by the read's generation.
+    fights: Option<(u64, hydra_ui::story::fights::Fights)>,
     /// The themes, once read for the page.
     themes: Option<ThemesRead>,
     /// How many runs since the themes folder was last looked at.
@@ -63,6 +66,7 @@ impl Upkeep {
             stream_rules: crate::stream_rules::Watched::default(),
             folding: crate::stream_rules::Folding::default(),
             looks: Looks::default(),
+            fights: None,
             themes: None,
             since_themes: THEMES_EVERY,
             runs: std::collections::HashMap::new(),
@@ -105,15 +109,22 @@ impl Upkeep {
             &seats,
             std::time::Instant::now(),
         );
+        let every = self.every_fights();
+        let companions: Vec<String> = seats.iter().map(|seat| seat.name.clone()).collect();
         for seat in &seats {
             let Some(instance) = seat.instance.as_deref() else {
                 continue;
             };
             let sorting = self.looks.sorting_now(&self.data, (instance, &seat.name));
             let scrollback = self.looks.scrollback(&self.data, (instance, &seat.name));
+            let fights = self
+                .looks
+                .fights(&self.data, (instance, &seat.name))
+                .over(&every);
             let mut story = seat.story();
             story.sort_looks(sorting);
             story.scrollback(scrollback);
+            story.fights(fights, companions.clone());
         }
         if sessions.wake().is_open() {
             // The windows wear their own, and press their own buttons.
@@ -124,6 +135,31 @@ impl Upkeep {
         for seat in &seats {
             self.press_hotbars(sessions, seat);
         }
+    }
+
+    /// How every character's story shows fights, `fights.toml` in the data
+    /// folder read again off this thread when it changes; nothing chosen
+    /// while it is not there or does not read.
+    fn every_fights(&mut self) -> hydra_ui::story::fights::Fights {
+        use hydra_ui::story::fights::{FILE, Fights};
+        let path = self.data.join(FILE);
+        let key = format!("fights:{}", path.display());
+        let owned = self.data.clone();
+        let kept = crate::disk::Disk::hydras().kept(&key, &path, None, move |_| {
+            Some(Fights::read(&owned).unwrap_or_default())
+        });
+        if let Some((generation, read)) = kept
+            && self
+                .fights
+                .as_ref()
+                .is_none_or(|(seen, _)| *seen != generation)
+        {
+            self.fights = Some((generation, read));
+        }
+        self.fights
+            .as_ref()
+            .map(|(_, fights)| fights.clone())
+            .unwrap_or_default()
     }
 
     /// Hydra's theme `name` worn for the page and the terminals, the themes

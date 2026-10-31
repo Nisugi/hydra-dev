@@ -3,8 +3,9 @@
 //! starts on its own, the command symbol, whether creatures' tags are shown
 //! (`.targetid`) and how container looks are sorted;
 //! *Player log*, how old days are kept (every feed is written); and
-//! *Theme*, the theme its window wears and its own accent; and *Travel*,
-//! travel's settings (`hydra_travel::settings`).
+//! *Theme*, the theme its window wears and its own accent; *Travel*,
+//! travel's settings (`hydra_travel::settings`); and *Fights*, how its
+//! story shows fights, beside the page of every character's ([`fights`]).
 //!
 //! A character is named as the roster names it, `GAME:Name`, running or not:
 //! its file is named by the instance its game calls itself. A file there
@@ -26,6 +27,8 @@ use hydra_ui::settings::{Change, Column, Page, Row, RowKind, Value};
 use hydra_ui::sorter::Sorting;
 use hydra_ui::story::Scrollback;
 use hydra_ui::theme::{Chosen, Themes};
+
+pub mod fights;
 
 /// The *General* page's id.
 pub const GENERAL: &str = "general";
@@ -170,7 +173,25 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
             }
         }
     }
-    Ok(vec![general, log, theme, travel, macros, rewards_page(dir)])
+    let fights = match load_file(dir, instance, name) {
+        Ok(file) => fights::page(dir, &file, &file_name),
+        Err(why) => {
+            let mut page = fights::page(dir, &SettingsFile::new(instance, name), &file_name);
+            page.rows.clear();
+            page.problem = Some(format!("Nothing here is changed while {why}"));
+            page
+        }
+    };
+    Ok(vec![
+        general,
+        log,
+        theme,
+        travel,
+        fights,
+        macros,
+        rewards_page(dir),
+        fights::every_page(dir),
+    ])
 }
 
 /// The *Login rewards* page's id.
@@ -1198,11 +1219,18 @@ pub struct Done {
     pub symbols: Option<(char, char)>,
 }
 
-/// Make `wanted` to its character's file. What was done.
-#[expect(
-    clippy::must_use_candidate,
-    reason = "made for its writes; what it says is not always wanted"
-)]
+impl Done {
+    /// A change that set no command symbol, which did as `said` says.
+    fn said(said: String) -> Self {
+        Self {
+            said,
+            symbols: None,
+        }
+    }
+}
+
+/// Make `wanted` to its character's file, or to every character's for
+/// every character's Fights page. What was done.
 pub fn apply(dir: &Path, wanted: &Change) -> Done {
     let failed = |said: String| Done {
         said,
@@ -1212,12 +1240,59 @@ pub fn apply(dir: &Path, wanted: &Change) -> Done {
         Ok(who) => who,
         Err(why) => return failed(why),
     };
+    // Every character's Fights page is no character's file.
+    if wanted.page == fights::EVERY {
+        let to = wanted.to.as_deref().map(unquoted);
+        return fights::every_change(dir, &wanted.key, to.as_deref())
+            .map_or_else(failed, Done::said);
+    }
     let Some(path) = settings_store::settings_path(dir, instance, name) else {
         return failed(format!("{name} is not a name a file can have."));
     };
     hydra_session::store::changing(&path, || {
         changed(dir, (instance, name), wanted).unwrap_or_else(failed)
     })
+}
+
+/// Lich's command symbol in `file` set to `to`, or put back: what was done,
+/// and both symbols now.
+fn lich_symbol_change(
+    file: &mut SettingsFile,
+    to: Option<&str>,
+) -> Result<(String, (char, char)), String> {
+    let mut commands: claimant::Settings = section(file, claimant::SECTION)?;
+    commands.lich_symbol = match to.map(str::trim) {
+        None => None,
+        Some(mark) => {
+            let mut marks = mark.chars();
+            match (marks.next(), marks.next()) {
+                (Some(one), None) if one == commands.symbol() => {
+                    return Err(format!(
+                        "{one} is Hydra's command symbol: Lich's must be another."
+                    ));
+                }
+                (Some(one), None) if claimant::usable(one) => Some(one.to_string()),
+                _ => {
+                    return Err("Lich's command symbol is one mark, such as ; or ,: \
+                                not a letter, a digit or a space."
+                        .to_owned());
+                }
+            }
+        }
+    };
+    // Checked as it will be, its default included: put back to `;` while
+    // Hydra's is `;`, the two would be one.
+    if commands.lich_symbol() == commands.symbol() {
+        return Err(format!(
+            "{} is Hydra's command symbol: Lich's must be another.",
+            commands.lich_symbol()
+        ));
+    }
+    put(file, claimant::SECTION, &commands)?;
+    Ok((
+        format!("Lich's command symbol is {}.", commands.lich_symbol()),
+        (commands.symbol(), commands.lich_symbol()),
+    ))
 }
 
 /// `value` out of the quotes the settings menu writes words in, a quote or
@@ -1278,37 +1353,9 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             format!("The command symbol is {}.", commands.symbol())
         }
         (GENERAL, "lich_symbol") => {
-            let mut commands: claimant::Settings = section(&file, claimant::SECTION)?;
-            commands.lich_symbol = match to.map(str::trim) {
-                None => None,
-                Some(mark) => {
-                    let mut marks = mark.chars();
-                    match (marks.next(), marks.next()) {
-                        (Some(one), None) if one == commands.symbol() => {
-                            return Err(format!(
-                                "{one} is Hydra's command symbol: Lich's must be another."
-                            ));
-                        }
-                        (Some(one), None) if claimant::usable(one) => Some(one.to_string()),
-                        _ => {
-                            return Err("Lich's command symbol is one mark, such as ; or ,: \
-                                        not a letter, a digit or a space."
-                                .to_owned());
-                        }
-                    }
-                }
-            };
-            // Checked as it will be, its default included: put back to `;`
-            // while Hydra's is `;`, the two would be one.
-            if commands.lich_symbol() == commands.symbol() {
-                return Err(format!(
-                    "{} is Hydra's command symbol: Lich's must be another.",
-                    commands.lich_symbol()
-                ));
-            }
-            put(&mut file, claimant::SECTION, &commands)?;
-            symbols = Some((commands.symbol(), commands.lich_symbol()));
-            format!("Lich's command symbol is {}.", commands.lich_symbol())
+            let (said, both) = lich_symbol_change(&mut file, to)?;
+            symbols = Some(both);
+            said
         }
         (GENERAL, "targetid") => tags_change(&mut file, to)?,
         (GENERAL, key @ (SORTER | SORTER_WIDTH | SORTER_LONG)) => {
@@ -1332,6 +1379,7 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
         }
         (MACROS, key) => macros_change(dir, (instance, name), key, to)?,
         (REWARDS, key) => rewards_change(dir, key, to)?,
+        (fights::FIGHTS, key) => fights::change(&mut file, key, to)?,
         (TRAVEL, key) if travel::memory(key).is_some() => {
             let memory = travel::memory(key).ok_or_else(|| format!("No memory {key}."))?;
             memory_change(dir, (instance, name), memory, to)?
@@ -2085,11 +2133,12 @@ mod tests {
         std::fs::write(&path, "{").expect("written");
         let pages = pages(&dir, "GS3:Ashryn").expect("pages");
         // The pages of the character's file; the Login rewards page is
-        // `rewards.toml`'s, and does not depend on it.
+        // `rewards.toml`'s and the every-character Fights page
+        // `fights.toml`'s, and neither depends on it.
         assert!(
             pages
                 .iter()
-                .filter(|page| page.id != REWARDS)
+                .filter(|page| page.id != REWARDS && page.id != fights::EVERY)
                 .all(|page| page.problem.is_some())
         );
         assert!(

@@ -1206,6 +1206,9 @@ pub fn story_line(shown: &Shown, pictures: &Pictures) -> Line {
         }
         // Taken above.
         Shown::Picture(_) => ("picture", None, Vec::new()),
+        // A line the story leaves out: there, so the lines keep their
+        // numbers, and drawn as nothing.
+        Shown::Left(_) => ("left", None, Vec::new()),
     };
     Line {
         kind,

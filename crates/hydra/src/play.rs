@@ -133,6 +133,7 @@ pub async fn run(target: Target) -> Result<(), String> {
         Err(e) => eprintln!("\n[hydra] the session task failed: {e}"),
     }
     hydra_lookout::save_all();
+    hydra_session::chunk_kinds::save_all();
     settle_files().await;
     Ok(())
 }

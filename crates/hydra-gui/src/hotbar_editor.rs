@@ -1,8 +1,10 @@
 //! The hotbar editor (`.hotbars`): every bar on the left, marked as every
 //! character's or this character's own; the bar chosen on the right -- its
 //! name, where it is kept, its grid and its buttons' size, drawn as its
-//! widget draws it against the character now -- and its buttons, one at a
-//! time in a form below (`button.rs`).
+//! widget draws it against the character now -- and its slots, each filled
+//! with a macro. A bar is only a layout: what a button shows and sends is
+//! its macro's, made on the Macros page. The look pieces in `button.rs`
+//! are the macro editor's.
 //!
 //! Nothing is written here: the editor asks the app ([`Asked`]), which
 //! writes through the character's hotbars (`crate::hotbars`), the rest of
@@ -10,9 +12,9 @@
 
 mod button;
 pub(crate) mod icon;
-mod said;
+pub(crate) mod said;
 
-pub(crate) use button::{Caught, caught, countdown_ui, optional};
+pub(crate) use button::{Caught, caught, countdown_ui, optional, style_ui};
 pub(crate) use icon::{Adding, Folder};
 
 use std::collections::BTreeSet;
@@ -36,22 +38,14 @@ pub(crate) enum Asked {
     Remove { name: String, own: bool },
     /// Copy a file into the icons folder: a sheet, named so, or an image.
     CopyIn(Adding),
-    /// Lift a button's command into a macro of this name, in the
-    /// character's own macros file, which the button then names.
-    Lift {
-        /// The macro's name: the button's id.
-        name: String,
-        /// Its chain: the button's command.
-        chain: String,
-    },
 }
 
 /// What the editor is drawn over: the character's bars, each with whether
 /// it is the character's own; the character, and its state now.
 pub(crate) struct View<'a, 'w> {
     pub(crate) bars: Vec<(Bar, bool)>,
-    /// The macros a button may name, by name.
-    pub(crate) macros: Vec<String>,
+    /// The macros a slot may hold: what each looks like, and their names.
+    pub(crate) macros: hydra_ui::macros::MacroFile,
     /// The character, by name; none while no character is in Hydra.
     pub(crate) character: Option<&'a str>,
     pub(crate) world: Option<&'a World<'w>>,
@@ -77,8 +71,8 @@ pub(crate) struct Editor {
     /// A new bar is in the form: it stays there with its name cleared,
     /// until it is saved or another is chosen.
     begun: bool,
-    /// The button chosen, and the state open, in the form.
-    button: button::Form,
+    /// The slot picked on the grid, to fill.
+    slot: Option<u16>,
     /// The effects' names the character has had while the editor was open.
     names: BTreeSet<String>,
     /// What the editor has to say: why a save did nothing, or that it did.
@@ -119,7 +113,7 @@ impl Editor {
         self.draft = bar.clone();
         self.kept = bar.clone();
         self.own = own;
-        self.button = button::Form::default();
+        self.slot = None;
         self.notice = None;
     }
 
@@ -228,6 +222,7 @@ impl Editor {
         crate::form::section(ui, "As it looks now");
         let shown = crate::widget::hotbar::Shown {
             bar: Some(self.draft.clone()),
+            macros: view.macros.clone(),
             ..crate::widget::hotbar::Shown::default()
         };
         let state = view.world.map(|world| world.state);
@@ -239,16 +234,7 @@ impl Editor {
             false,
             egui::Id::new("hotbar-editor-preview"),
         );
-        crate::form::section(ui, "Buttons");
-        if let Some((name, chain)) = self.button.show(
-            ui,
-            &mut self.draft,
-            view.world,
-            (&self.names, &view.folder),
-            &view.macros,
-        ) {
-            asked.push(Asked::Lift { name, chain });
-        }
+        self.slots(ui, view);
         ui.separator();
         ui.horizontal(|ui| {
             let changed = self.changed();
@@ -306,6 +292,94 @@ impl Editor {
     /// ready for another.
     pub(crate) fn copied(&mut self) {
         self.adding = Adding::default();
+    }
+
+    /// The bar's slots as a grid, each showing its macro: a click picks one
+    /// to fill or empty, a drag onto another moves it there.
+    fn slots(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) {
+        crate::form::section_with(
+            ui,
+            "Slots",
+            "click one to put a macro in it; drag one onto another to move it",
+        );
+        let grid = self.draft.grid();
+        let columns = usize::from(grid.columns.max(1));
+        let mut moved = None;
+        egui::Grid::new("hotbar-slots")
+            .spacing([4.0, 4.0])
+            .show(ui, |ui| {
+                for (at, place) in grid.slots.iter().enumerate() {
+                    let slot = u16::try_from(at).unwrap_or(u16::MAX);
+                    let text = place.map_or_else(
+                        || egui::RichText::new("empty").weak(),
+                        |place| {
+                            egui::RichText::new(slot_label(
+                                &self.draft.buttons[place],
+                                &view.macros,
+                            ))
+                        },
+                    );
+                    let picked = self.slot == Some(slot);
+                    // One button takes the click and, filled, the drag.
+                    let response = ui.add_sized(
+                        [96.0, 24.0],
+                        egui::Button::new(text)
+                            .selected(picked)
+                            .sense(egui::Sense::click_and_drag()),
+                    );
+                    if place.is_some() {
+                        response.dnd_set_drag_payload(slot);
+                    }
+                    if response.clicked() {
+                        self.slot = Some(slot);
+                    }
+                    if let Some(from) = response.dnd_release_payload::<u16>() {
+                        moved = Some((*from, slot));
+                    }
+                    if (at + 1) % columns == 0 {
+                        ui.end_row();
+                    }
+                }
+            });
+        if let Some((from, to)) = moved
+            && from != to
+        {
+            self.draft.move_button(from, to);
+            self.slot = Some(to);
+        }
+        let Some(slot) = self
+            .slot
+            .filter(|slot| usize::from(*slot) < grid.slots.len())
+        else {
+            crate::form::hint(ui, "Pick a slot to fill it.");
+            return;
+        };
+        let place = grid.slots[usize::from(slot)];
+        let now = place
+            .and_then(|place| hydra_ui::macros::macro_of(&self.draft.buttons[place]))
+            .map(str::to_owned);
+        let mut chosen = now.clone();
+        ui.horizontal(|ui| {
+            ui.label(format!("Slot {}", slot + 1));
+            egui::ComboBox::from_id_salt("hotbar-slot-macro")
+                .selected_text(chosen.as_deref().unwrap_or("empty"))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut chosen, None, "empty");
+                    for made in &view.macros.macros {
+                        ui.selectable_value(&mut chosen, Some(made.name.clone()), &made.name);
+                    }
+                });
+            if ui
+                .button("Macros page")
+                .on_hover_text("Make or change a macro: what a slot shows and sends is its")
+                .clicked()
+            {
+                crate::editors_menu::ask_editor(ui.ctx(), crate::editors_menu::Editor::Macros);
+            }
+        });
+        if chosen != now {
+            fill(&mut self.draft, slot, chosen);
+        }
     }
 
     /// The bar's name, where it is kept, its grid and its buttons' size.
@@ -393,6 +467,46 @@ impl Editor {
                 });
                 ui.end_row();
             });
+    }
+}
+
+/// What the grid shows for `button`: its macro's label, else its name.
+fn slot_label(button: &hydra_ui::hotbar::Button, macros: &hydra_ui::macros::MacroFile) -> String {
+    match hydra_ui::macros::macro_of(button) {
+        Some(name) => macros
+            .named(name)
+            .and_then(|made| made.label.clone())
+            .unwrap_or_else(|| name.to_owned()),
+        None => button.label.clone(),
+    }
+}
+
+/// `bar`'s slot `slot` holding the macro `chosen`, or emptied for none;
+/// every other button kept in the slot it is in.
+fn fill(bar: &mut Bar, slot: u16, chosen: Option<String>) {
+    let grid = bar.grid();
+    for (at, place) in grid.slots.iter().enumerate() {
+        if let Some(place) = place {
+            bar.buttons[*place].slot = u16::try_from(at).ok();
+        }
+    }
+    let place = grid.slots.get(usize::from(slot)).copied().flatten();
+    match (place, chosen) {
+        (Some(place), None) => {
+            bar.buttons.remove(place);
+        }
+        (Some(place), Some(name)) => {
+            let button = &mut bar.buttons[place];
+            button.id.clone_from(&name);
+            button.macro_name = Some(name);
+        }
+        (None, Some(name)) => bar.buttons.push(hydra_ui::hotbar::Button {
+            id: name.clone(),
+            slot: Some(slot),
+            macro_name: Some(name),
+            ..hydra_ui::hotbar::Button::default()
+        }),
+        (None, None) => {}
     }
 }
 

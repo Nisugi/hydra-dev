@@ -1,10 +1,10 @@
-//! Hotbars: bars of the player's own buttons, each sending a command and
-//! restyled by the character's state.
+//! Hotbars: bars of slots, each slot holding one of the player's macros
+//! (`crate::macros`), which is the button: what it shows and what a press
+//! sends.
 //!
 //! **The file is `hotbars.toml`**, in the data folder for every character
 //! and beside a character's layout for that one; a character's bar replaces
-//! every character's bar of the same name, whole. A file written for Vellum
-//! reads as it is:
+//! every character's bar of the same name, whole.
 //!
 //! ```toml
 //! [[bars]]
@@ -15,29 +15,24 @@
 //! button_height = 28
 //!
 //! [[bars.buttons]]
-//! id = "hide"
-//! nickname = "sneak"       # the player's own name for it
+//! macro = "hide"           # the macro the slot holds
 //! slot = 3                 # where on the grid, 0 the top left
-//! label = "Hide"
-//! command = "hide"
-//! countdown = { source = "roundtime" }
-//!
-//! [[bars.buttons.states]]
-//! when = { type = "indicator", id = "hidden" }
-//! style = { label = "Hidden", fg = "#80ff80" }
 //! ```
 //!
-//! **A button's look is worked out from its states**: the first whose
-//! condition holds styles it, and its unset parts come from the button's
-//! `default_style`, then from the button. A state may count down instead of
-//! the button, and send its own command instead of the button's.
+//! **A button of its own**, as a file written for Vellum or by an earlier
+//! Hydra has them -- a label, a command, a nickname, a hotkey, states with
+//! their looks -- still reads, and still looks and sends as it says: the
+//! first state whose condition holds styles it, its unset parts from the
+//! button's `default_style`, then from the button. Hydra makes each such
+//! button a macro once (`crate::macros::adopt`), leaving the button only
+//! its slot and its macro.
 //!
 //! **A bar is a grid of slots.** A button sits in its `slot`; one with
 //! none, or one whose slot is taken or off the grid, takes the first free
 //! slot, in the file's order. A grid never hides a button: one too small
-//! grows rows until every button has a slot. A button is found by its id
-//! or its nickname, never by its slot, so moving it breaks nothing that
-//! presses it.
+//! grows rows until every button has a slot. A button is found by its id,
+//! its macro or its nickname, never by its slot, so moving it breaks
+//! nothing that presses it.
 //!
 //! **A button's icon** (`icon.rs`) is a sheet's cell or an image of its
 //! own, scaled to the button; `icon_mode` says whether its face is its
@@ -110,7 +105,9 @@ pub struct Bar {
 /// A button.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Button {
-    /// Its id, one to a bar.
+    /// Its id, one to a bar; a button that runs a macro is found by the
+    /// macro's name too.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
     /// The player's own name for it, by which it is pressed as by its id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,11 +116,14 @@ pub struct Button {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<u16>,
     /// What it shows.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
     /// What a press sends.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub command: String,
-    /// The macro it runs (`crate::macros`), by name: then the macro's chain
-    /// and states, not `command`, are what a press sends.
+    /// The macro it runs (`crate::macros`), by name: then the macro is the
+    /// button, its look and what a press runs, and the button only its
+    /// place on the bar.
     #[serde(default, rename = "macro", skip_serializing_if = "Option::is_none")]
     pub macro_name: Option<String>,
     /// A key that presses it, written as a chord: `alt+h`.
@@ -400,14 +400,31 @@ impl HotbarFile {
     }
 }
 
+impl Style {
+    /// Whether it sets nothing.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl Bar {
-    /// The button whose id or nickname is `key`, case aside: an id first.
+    /// The button whose id, macro or nickname is `key`, case aside: an id
+    /// first.
     #[must_use]
     pub fn button(&self, key: &str) -> Option<&Button> {
         let key = key.trim();
         self.buttons
             .iter()
             .find(|button| button.id.eq_ignore_ascii_case(key))
+            .or_else(|| {
+                self.buttons.iter().find(|button| {
+                    button
+                        .macro_name
+                        .as_deref()
+                        .is_some_and(|name| name.trim().eq_ignore_ascii_case(key))
+                })
+            })
             .or_else(|| {
                 self.buttons.iter().find(|button| {
                     button

@@ -23,6 +23,7 @@ condition](../images/macros_page.png)
 | Alias | A word that runs it from the command line, and from a Lich script. It is kept as one of the character's aliases; a word already an alias for something else is said when you save, and left as it was. |
 | Commands | What it does, a piece per line or with commas between, in [the chain language](index.md#the-chain-language). The syntax is under the box; rest the pointer on it for the whole of it. Under that the commands are read back as a sentence, or refused with why, as you type. |
 | Runs only when | The condition. With none, the macro always runs. |
+| On a hotbar | How its button looks on every bar it is on: its **Label** (its name unless given), its **Face** (the label, an icon, or both), the **Icon**, and folded under it, its look while no state holds: what it reads, its colours, dimmed. |
 | Advanced | Folded: a tooltip for its button, what its button counts down, how often it may run, and the states. |
 
 **Save macro** keeps it where *Kept for* says. **Try** runs the commands
@@ -75,7 +76,12 @@ and `once`.
 
 Also under *Advanced*, for the few who want them: more logic, the first
 state whose condition holds deciding. A state can make the macro
-unavailable, or run other commands instead of its own. The condition
+unavailable, run other commands instead of its own, count down something
+else, and give its button a look of its own: other words, other colours,
+dimmed, another icon. Each state is said as a sentence, starred while it
+decides, and warned when a state above it holds whenever it does, so it
+never decides. **+ State** offers the states the macro's commands
+suggest, a spell's mana or roundtime, and one of your own. The condition
 above is enough for most macros.
 
 ## In the file

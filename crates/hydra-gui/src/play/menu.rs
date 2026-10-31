@@ -85,6 +85,8 @@ enum Act {
     Lookout(&'static str),
     /// Fights kept in the story as well as combat (`true`), or moved.
     KeepCombat(bool),
+    /// The line it was opened on is part of a fight (`true`), or not.
+    FightPart(bool),
 }
 
 impl Play {
@@ -294,7 +296,8 @@ impl Play {
             | Act::Calibrate(..)
             | Act::SendLike(_)
             | Act::Lookout(_)
-            | Act::KeepCombat(_) => {}
+            | Act::KeepCombat(_)
+            | Act::FightPart(_) => {}
         }
         true
     }
@@ -579,6 +582,7 @@ fn asked_of(act: &Act, line: Option<&crate::widget::lines::Pointed>, holder: u32
         )))),
         (Act::SendLike(to), Some(line)) => Some(Asked::StreamRule(Box::new(line.brought(to)))),
         (Act::KeepCombat(keep), _) => Some(Asked::KeepCombat(*keep)),
+        (Act::FightPart(fight), Some(line)) => Some(Asked::FightPart(*fight, line.runs.clone())),
         (Act::Lookout(word), Some(line)) => {
             let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
             Some(Asked::Command(format!("lookout {word} {}", text.trim())))
@@ -606,6 +610,28 @@ fn line_items(ui: &mut egui::Ui, menu: &mut Menu, own: &[String]) -> Option<Act>
             .clicked()
         {
             act = Some(Act::Lookout("always"));
+        }
+        ui.separator();
+    }
+    // A line of the story's or the combat stream's: the player's word on
+    // whether the lines like it are a fight's.
+    let main = hydra_session::player_log::MAIN;
+    if line.shown == main || line.shown == hydra_session::stream_rules::COMBAT {
+        if ui
+            .button("Part of this fight")
+            .on_hover_text(
+                "Lines like this go with the fights they come in, or come alone in, from now on",
+            )
+            .clicked()
+        {
+            act = Some(Act::FightPart(true));
+        }
+        if ui
+            .button("Not part of this fight")
+            .on_hover_text("Lines like this stay where they are, whatever comes with them")
+            .clicked()
+        {
+            act = Some(Act::FightPart(false));
         }
         ui.separator();
     }

@@ -14,7 +14,7 @@
 //! button says so; of two buttons on one key, the first in the bars' order
 //! has it.
 //!
-//! **`.hotbar <bar> <button>`** presses a button by its id or nickname,
+//! **`.hotbar <bar> <button>`** presses a button by its id, macro or nickname,
 //! whatever slot it is in: what it sends is what a click would, the
 //! command its state now chooses.
 
