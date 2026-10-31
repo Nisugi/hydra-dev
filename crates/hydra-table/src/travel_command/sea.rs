@@ -89,8 +89,15 @@ async fn at_sea(
 ) -> (Option<&'static Ocean>, bool, Option<GameState>) {
     let ocean = hydra_map::ocean().as_ref().ok();
     let own_ship = crate::pages::travel_settings(dir, roster_name).on(OWN_SHIP);
+    let who = crate::pages::who(roster_name).ok();
+    // The ships a login before this one learned: a login need not ask.
+    let saved = who
+        .and_then(|(instance, name)| file::load(dir, instance, name).ok())
+        .map(|notes| notes.ships)
+        .unwrap_or_default();
     if ask
         && own_ship
+        && saved.is_empty()
         && handle
             .snapshot()
             .await
@@ -105,8 +112,38 @@ async fn at_sea(
         )
         .await;
     }
-    let state = handle.snapshot().await.map(|snapshot| snapshot.state);
+    let mut state = handle.snapshot().await.map(|snapshot| snapshot.state);
+    if let Some(state) = state.as_mut() {
+        let known = ships_of(state);
+        if known.is_empty() {
+            // What this login has not been told, the last one was.
+            for (hull, port) in &saved {
+                state.ship.owned.insert(
+                    hull.clone(),
+                    hydra_model::state::ship::reports::ShipInfo {
+                        hull: hull.clone(),
+                        docked_at: Some(port.clone()),
+                        ..Default::default()
+                    },
+                );
+            }
+        } else if known != saved
+            && let Some((instance, name)) = who
+        {
+            let _ = file::save_ships(dir, instance, name, &known);
+        }
+    }
     (ocean, own_ship, state)
+}
+
+/// The ships the model knows of, by hull, with the port each is docked at.
+fn ships_of(state: &GameState) -> std::collections::BTreeMap<String, String> {
+    state
+        .ship
+        .owned
+        .iter()
+        .filter_map(|(hull, info)| Some((hull.clone(), info.docked_at.clone()?)))
+        .collect()
 }
 
 /// What finds the way by sea for a walk with none by land, as the
@@ -422,7 +459,17 @@ pub(super) fn set_out(
     let (key, number, stop) = (claim.key.clone(), claim.number, claim.stop.clone());
     crate::commands::spawn(async move {
         let dir = crate::account::data_dir();
-        let halted = Box::pin(journey(&handle, &dir, &roster_name, ocean, &passage, &stop)).await;
+        let began = std::time::Instant::now();
+        let halted = Box::pin(journey(
+            &handle,
+            &dir,
+            &roster_name,
+            ocean,
+            &passage,
+            (&stop, began),
+        ))
+        .await;
+        let took = super::took_said(began.elapsed());
         if let Ok(mut walks) = walks().lock()
             && let Some(walking) = walks.get_mut(&key)
             && walking
@@ -433,8 +480,22 @@ pub(super) fn set_out(
             walking.under_way = None;
         }
         hydra_map::show_course(&roster_name, None);
-        if let Err(Halt::Because(why)) = halted {
-            handle.say(Notice::line(NoticeKind::Error, format!("Travel: {why}")).answering());
+        match halted {
+            // The whole journey's time, said once at its end.
+            Ok(()) => {
+                let end = match &passage.sail {
+                    Some((_, to)) if !to.port => "at anchor",
+                    _ => "arrived",
+                };
+                handle.say(
+                    Notice::line(NoticeKind::Info, format!("Travel: {end} in {took}.")).answering(),
+                );
+            }
+            Err(Halt::Because(why)) => handle.say(
+                Notice::line(NoticeKind::Error, format!("Travel: {why} (after {took})"))
+                    .answering(),
+            ),
+            Err(_) => {}
         }
     });
     Ok(super::Said::Lines(vec![said]))
@@ -446,17 +507,40 @@ async fn journey(
     roster_name: &str,
     ocean: &'static Ocean,
     passage: &Passage,
-    stop: &CancellationToken,
+    (stop, began): (&CancellationToken, std::time::Instant),
 ) -> Result<(), Halt> {
     if let Some((from, to)) = &passage.sail {
-        Box::pin(fund(handle, dir, roster_name, ocean, passage, stop)).await?;
-        Box::pin(voyage(handle, dir, roster_name, ocean, (from, to), stop)).await?;
+        Box::pin(fund(
+            handle,
+            dir,
+            roster_name,
+            ocean,
+            passage,
+            (stop, began),
+        ))
+        .await?;
+        Box::pin(voyage(
+            handle,
+            dir,
+            roster_name,
+            ocean,
+            (from, to),
+            (stop, began),
+        ))
+        .await?;
         // At a room of the sea the journey ends, at anchor.
         if !to.port {
             return Ok(());
         }
     }
-    Box::pin(onward(handle, dir, roster_name, stop, &passage.what)).await
+    Box::pin(onward(
+        handle,
+        dir,
+        roster_name,
+        (stop, began),
+        &passage.what,
+    ))
+    .await
 }
 
 /// The way on to `what` from where the character stands: a walk; or, with
@@ -465,7 +549,7 @@ async fn onward(
     handle: &SessionHandle,
     dir: &Path,
     roster_name: &str,
-    stop: &CancellationToken,
+    (stop, began): (&CancellationToken, std::time::Instant),
     what: &str,
 ) -> Result<(), Halt> {
     let none = || Halt::Because(format!("I know no way on to {what} from here."));
@@ -488,11 +572,18 @@ async fn onward(
     };
     if !goal(&from).is_some_and(|goal| walked_to(&from, goal)) {
         let crossing = swim::crossing(&from, from.room, what).ok_or_else(none)?;
-        Box::pin(swim::cross(handle, dir, roster_name, stop, &crossing)).await?;
+        Box::pin(swim::cross(
+            handle,
+            dir,
+            roster_name,
+            (stop, began),
+            &crossing,
+        ))
+        .await?;
         from = here(handle, dir, roster_name).await?;
     }
     let goal = goal(&from).ok_or_else(none)?;
-    Box::pin(walk(handle, dir, roster_name, stop, from, goal)).await
+    Box::pin(walk(handle, dir, roster_name, (stop, began), from, goal)).await
 }
 
 /// What a dock handler asks to launch a stored ship, when none has said.
@@ -633,7 +724,7 @@ async fn fund(
     roster_name: &str,
     ocean: &'static Ocean,
     passage: &Passage,
-    stop: &CancellationToken,
+    (stop, began): (&CancellationToken, std::time::Instant),
 ) -> Result<(), Halt> {
     let Some((from, to)) = &passage.sail else {
         return Ok(());
@@ -689,7 +780,7 @@ async fn fund(
         "to {bank_title} first, for {short} silver: this journey asks for {need} ({said}) and \
          you carry {have}."
     ));
-    Box::pin(walk(handle, dir, roster_name, stop, here, bank)).await?;
+    Box::pin(walk(handle, dir, roster_name, (stop, began), here, bank)).await?;
     let room_title = state_of(handle).await?.room.title;
     send(
         handle,
@@ -721,11 +812,19 @@ async fn voyage(
     roster_name: &str,
     ocean: &'static Ocean,
     (from, to): (&'static Port, &Bound),
-    stop: &CancellationToken,
+    (stop, began): (&CancellationToken, std::time::Instant),
 ) -> Result<(), Halt> {
     let state = state_of(handle).await?;
     if aboard(&state.room).is_none() {
-        Box::pin(to_the_ship(handle, dir, roster_name, ocean, from, stop)).await?;
+        Box::pin(to_the_ship(
+            handle,
+            dir,
+            roster_name,
+            ocean,
+            from,
+            (stop, began),
+        ))
+        .await?;
     }
     let teller = handle.clone();
     let sailed = hydra_travel::sail::sail(
@@ -891,7 +990,7 @@ async fn to_the_ship(
     roster_name: &str,
     ocean: &'static Ocean,
     port: &'static Port,
-    stop: &CancellationToken,
+    (stop, began): (&CancellationToken, std::time::Instant),
 ) -> Result<(), Halt> {
     let hull = hull_owned(handle, stop).await?;
     let from = here(handle, dir, roster_name).await?;
@@ -905,7 +1004,7 @@ async fn to_the_ship(
         handle.say(Notice::line(NoticeKind::Info, format!("Travel: {said}")).answering());
     };
     say(format!("to {}'s dock handler, for the {hull}.", port.name));
-    Box::pin(walk(handle, dir, roster_name, stop, from, handler)).await?;
+    Box::pin(walk(handle, dir, roster_name, (stop, began), from, handler)).await?;
     let mut asked = ask(handle, stop, &hull).await?;
     if matches!(asked, Asked::Refused) {
         let Some(fee) = state_of(handle).await?.ship.launch.fee else {
@@ -929,11 +1028,11 @@ async fn to_the_ship(
                  to walk to for it."
             )));
         };
-        Box::pin(walk(handle, dir, roster_name, stop, from, bank)).await?;
+        Box::pin(walk(handle, dir, roster_name, (stop, began), from, bank)).await?;
         send(handle, stop, &format!("withdraw {fee} silver")).await?;
         until(handle, stop, Duration::from_secs(2), |_| false).await?;
         let from = here(handle, dir, roster_name).await?;
-        Box::pin(walk(handle, dir, roster_name, stop, from, handler)).await?;
+        Box::pin(walk(handle, dir, roster_name, (stop, began), from, handler)).await?;
         asked = ask(handle, stop, &hull).await?;
     }
     let pier = match asked {
@@ -959,7 +1058,7 @@ async fn to_the_ship(
             let Some(room) = room_of(&from.map, room) else {
                 continue;
             };
-            Box::pin(walk(handle, dir, roster_name, stop, from, room)).await?;
+            Box::pin(walk(handle, dir, roster_name, (stop, began), from, room)).await?;
             if own_ship_here(&state_of(handle).await?, &info) {
                 return Ok(());
             }
@@ -1033,7 +1132,7 @@ async fn walk(
     handle: &SessionHandle,
     dir: &Path,
     roster_name: &str,
-    stop: &CancellationToken,
+    (stop, began): (&CancellationToken, std::time::Instant),
     from: Here,
     goal: RoomId,
 ) -> Result<(), Halt> {
@@ -1073,7 +1172,7 @@ async fn walk(
         },
     )
     .await;
-    ended(handle, roster_name, &walked, true);
+    ended(handle, roster_name, &walked, true, Some(began));
     if walked.ended == Ended::Arrived {
         Ok(())
     } else {

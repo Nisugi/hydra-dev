@@ -92,7 +92,7 @@ pub(super) async fn cross(
     handle: &SessionHandle,
     dir: &Path,
     roster_name: &str,
-    stop: &CancellationToken,
+    (stop, began): (&CancellationToken, std::time::Instant),
     crossing: &Crossing,
 ) -> Result<(), Halt> {
     let (from, to) = (crossing.from, crossing.to);
@@ -104,7 +104,15 @@ pub(super) async fn cross(
         .answering(),
     );
     let at = here(handle, dir, roster_name).await?;
-    Box::pin(walk(handle, dir, roster_name, stop, at, crossing.shore)).await?;
+    Box::pin(walk(
+        handle,
+        dir,
+        roster_name,
+        (stop, began),
+        at,
+        crossing.shore,
+    ))
+    .await?;
     answer(handle, stop, from.enter()).await?;
     if !until(handle, stop, ANSWER, in_the_water).await? {
         return Err(Halt::Because(format!(

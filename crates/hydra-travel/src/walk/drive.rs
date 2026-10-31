@@ -159,6 +159,8 @@ pub struct Walked {
     pub still_out: Vec<(String, bool)>,
     /// The instabilities seen lately, when the walk changed them: to keep.
     pub instabilities: Option<Vec<super::instability::Seen>>,
+    /// How long the walk took, from setting out to its end.
+    pub took: Duration,
 }
 
 /// Walk to `goal` on `handle`'s character, over `map`, until it arrives,
@@ -256,6 +258,7 @@ pub async fn walk(
             .map(|taken| (taken.name, taken.sent_back))
             .collect(),
         instabilities: driver.instabilities_changed.then_some(driver.instabilities),
+        took: driver.began.elapsed(),
     }
 }
 
@@ -271,6 +274,7 @@ fn gone(trip: &Trip) -> Walked {
         speech_before: None,
         still_out: Vec::new(),
         instabilities: None,
+        took: Duration::ZERO,
     }
 }
 
@@ -704,7 +708,16 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
     async fn out_of_roundtime(&mut self, trip: &mut Trip) -> Result<(), Ended> {
         let until = Instant::now() + LONGEST_ROUNDTIME;
         while self.state.in_roundtime() == Some(true) && Instant::now() < until {
-            self.hold(trip, BEAT).await?;
+            // To the tick: whatever comes before it is folded, and looked at.
+            self.hold(
+                trip,
+                self.state
+                    .until_roundtime_over()
+                    .unwrap_or_default()
+                    .max(hydra_session::ask::TICK_SLACK)
+                    .min(until - Instant::now()),
+            )
+            .await?;
         }
         Ok(())
     }

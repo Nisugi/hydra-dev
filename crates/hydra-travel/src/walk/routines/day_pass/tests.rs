@@ -97,8 +97,127 @@ fn a_valid_pass_in_the_sack_is_raised_and_put_back() {
         scene(None, 3_600).ask(&mut pass),
         put("put #77 in my cloak")
     );
+    // Remembered, so the next trip need not look.
+    assert_eq!(
+        scene(None, 3_600).ask(&mut pass),
+        steps(Action::Remember(
+            "day_pass:imt,wl".into(),
+            format!("77 {EXPIRES}")
+        ))
+    );
     assert_eq!(scene(None, 3_600).ask(&mut pass), steps(Action::FillHands));
     assert_eq!(scene(None, 3_600).ask(&mut pass), Next::Done);
+}
+
+/// A scene whose walker remembers pass `id` for Wehnimer's and Icemule.
+fn remembering(id: &str, before: i64) -> Scene {
+    let mut scene = scene(None, before);
+    scene
+        .walker
+        .memories
+        .insert("day_pass:imt,wl".into(), format!("{id} {EXPIRES}"));
+    scene
+}
+
+#[test]
+fn a_remembered_pass_is_got_by_its_id_with_no_look() {
+    let mut pass = DayPass::new("wl,imt");
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        steps(Action::EmptyHands)
+    );
+    assert_eq!(remembering("77", 3_600).ask(&mut pass), put("get #77"));
+    let mut holding = remembering("77", 3_600);
+    holding.state.left_hand = Hand::read("Chronomage day pass", Some(&pass_link("77")));
+    assert_eq!(holding.ask(&mut pass), put("raise #77"));
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        put("put #77 in my cloak")
+    );
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        steps(Action::FillHands)
+    );
+    assert_eq!(remembering("77", 3_600).ask(&mut pass), Next::Done);
+}
+
+#[test]
+fn a_remembered_pass_that_does_not_come_to_hand_is_looked_for_and_remembered_anew() {
+    let mut pass = DayPass::new("wl,imt");
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        steps(Action::EmptyHands)
+    );
+    assert_eq!(remembering("77", 3_600).ask(&mut pass), put("get #77"));
+    // Nothing came to hand: the id is a login old.
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        asks("look in my cloak", LOOKED_IN)
+    );
+    let mut looked = remembering("77", 3_600);
+    looked.answer = vec![sack_showing(&["91"])];
+    // The hands are emptied already: not again.
+    assert_eq!(looked.ask(&mut pass), asks("look #91", DESCRIBED));
+    assert_eq!(
+        remembering("77", 3_600)
+            .answered(&[CALLIGRAPHY, EXPIRY])
+            .ask(&mut pass),
+        put("get #91")
+    );
+    assert_eq!(remembering("77", 3_600).ask(&mut pass), put("raise #91"));
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        put("put #91 in my cloak")
+    );
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        Next::Steps(vec![
+            step(Action::Forget("day_pass:imt,wl".into())),
+            step(Action::Remember(
+                "day_pass:imt,wl".into(),
+                format!("91 {EXPIRES}")
+            )),
+        ])
+    );
+}
+
+#[test]
+fn a_remembered_pass_meeting_a_shut_sack_opens_it_and_shuts_it_again() {
+    let mut pass = DayPass::new("wl,imt");
+    let _ = remembering("77", 3_600).ask(&mut pass);
+    let _ = remembering("77", 3_600).ask(&mut pass);
+    let mut holding = remembering("77", 3_600);
+    holding.state.left_hand = Hand::read("Chronomage day pass", Some(&pass_link("77")));
+    assert_eq!(holding.ask(&mut pass), put("raise #77"));
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        put("put #77 in my cloak")
+    );
+    let mut refused = remembering("77", 3_600).answered(&["That is closed."]);
+    refused.state.left_hand = Hand::read("Chronomage day pass", Some(&pass_link("77")));
+    assert_eq!(refused.ask(&mut pass), put("open my cloak"));
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        put("put #77 in my cloak")
+    );
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        steps(Action::FillHands)
+    );
+    assert_eq!(
+        remembering("77", 3_600).ask(&mut pass),
+        put("close my cloak")
+    );
+    assert_eq!(remembering("77", 3_600).ask(&mut pass), Next::Done);
+}
+
+#[test]
+fn a_remembered_pass_past_its_expiry_is_not_used() {
+    let mut pass = DayPass::new("wl,imt");
+    assert_eq!(
+        remembering("77", -11).ask(&mut pass),
+        asks("look in my cloak", LOOKED_IN)
+    );
 }
 
 #[test]
@@ -158,11 +277,19 @@ fn a_pass_for_other_towns_is_left_alone() {
         scene(None, 3_600).ask(&mut pass),
         asks("look #7", DESCRIBED)
     );
-    // The profile buys another route, not this one.
+    // The profile buys another route, not this one. The pass is
+    // remembered for its own.
     assert_eq!(
         scene(Some("wl,imt"), 3_600)
             .answered(&[CALLIGRAPHY, EXPIRY])
             .ask(&mut pass),
+        steps(Action::Remember(
+            "day_pass:imt,wl".into(),
+            format!("7 {EXPIRES}")
+        ))
+    );
+    assert_eq!(
+        scene(Some("wl,imt"), 3_600).ask(&mut pass),
         steps(Action::FillHands)
     );
     assert_eq!(scene(Some("wl,imt"), 3_600).ask(&mut pass), Next::Failed);

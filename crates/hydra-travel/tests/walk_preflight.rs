@@ -61,6 +61,15 @@ fn switched_on(names: &[&str]) -> TravelSettings {
 
 /// A character in room 1, its session running; the walk to room 3 set out.
 async fn set_out(map: Map, settings: TravelSettings) -> (JoinHandle<Walked>, TranscriptHandle) {
+    set_out_remembering(map, settings, BTreeMap::new()).await
+}
+
+/// [`set_out`], the walker remembering `memories`.
+async fn set_out_remembering(
+    map: Map,
+    settings: TravelSettings,
+    memories: BTreeMap<String, String>,
+) -> (JoinHandle<Walked>, TranscriptHandle) {
     let (source, game) = AnsweringSource::logged_in(PROMPT);
     game.say(&arrival(1001));
     let session = Session::new(source);
@@ -70,6 +79,7 @@ async fn set_out(map: Map, settings: TravelSettings) -> (JoinHandle<Walked>, Tra
     let walking = tokio::spawn(async move {
         let setting = Setting {
             settings,
+            memories,
             ..Setting::default()
         };
         let stop = CancellationToken::new();
@@ -196,4 +206,18 @@ async fn a_day_pass_in_the_sack_opens_its_way() {
     let walked = walking.await.unwrap();
     assert_eq!(walked.ended, Ended::Arrived);
     assert_eq!(game.lines(), ["look in my cloak", "look #5", "go portal"]);
+}
+
+/// A pass remembered and still good opens its way with no look in the sack.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_remembered_day_pass_opens_its_way_with_no_look() {
+    let mut settings = switched_on(&["use_day_pass"]);
+    settings.set("day_pass_sack", Some("cloak")).unwrap();
+    let memories = BTreeMap::from([("day_pass:imt,wl".to_owned(), "5 4000000000".to_owned())]);
+    let (walking, game) =
+        set_out_remembering(map_of(CHRONOMAGE).unwrap(), settings, memories).await;
+    game.answer("go portal", &arrival(1003));
+    let walked = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Arrived);
+    assert_eq!(game.lines(), ["go portal"]);
 }

@@ -899,7 +899,7 @@ fn set_out(
             ours
         });
         if let Ok(walked) = walked {
-            ended(&handle, &roster_name, &walked, ours);
+            ended(&handle, &roster_name, &walked, ours, None);
         } else {
             if ours {
                 hydra_map::show_route(&roster_name, None);
@@ -915,10 +915,30 @@ fn set_out(
     });
 }
 
+/// How long a trip took, as a clock reads: `0:07`, `2:41`, `1:02:41`.
+pub(super) fn took_said(took: std::time::Duration) -> String {
+    let seconds = took.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
 /// What a walk that ended leaves: its route off the minimap when it is
 /// over, the last room and a typeahead learned kept, and a word to the
-/// player when it did not simply arrive.
-fn ended(handle: &SessionHandle, roster_name: &str, walked: &Walked, ours: bool) {
+/// player: how long it took when it arrived, why when it did not. A walk
+/// that is one part of a journey, begun at `journey`, says nothing of
+/// arriving -- the journey says that, for the whole of it -- and times what
+/// it says from the journey's start.
+fn ended(
+    handle: &SessionHandle,
+    roster_name: &str,
+    walked: &Walked,
+    ours: bool,
+    journey: Option<std::time::Instant>,
+) {
     let dir = crate::account::data_dir();
     if let (Some(room), Ok((instance, name))) = (walked.last_room, crate::pages::who(roster_name)) {
         let _ = file::save_last_room(&dir, instance, name, room.0);
@@ -963,13 +983,23 @@ fn ended(handle: &SessionHandle, roster_name: &str, walked: &Walked, ours: bool)
             "the map names a spell, {spell}, that is not in the spell table."
         )),
     };
-    if let Some(why) = why {
-        let kind = if matches!(walked.ended, Ended::Stopped) {
-            NoticeKind::Info
-        } else {
-            NoticeKind::Error
-        };
-        handle.say(Notice::line(kind, format!("Travel: {why}")).answering());
+    let took = took_said(journey.map_or(walked.took, |began| began.elapsed()));
+    match why {
+        // Arrived, and said so with the time it took, ours or Lich's.
+        None if walked.ended == Ended::Arrived && journey.is_none() => {
+            handle.say(
+                Notice::line(NoticeKind::Info, format!("Travel: arrived in {took}.")).answering(),
+            );
+        }
+        None => {}
+        Some(why) => {
+            let kind = if matches!(walked.ended, Ended::Stopped) {
+                NoticeKind::Info
+            } else {
+                NoticeKind::Error
+            };
+            handle.say(Notice::line(kind, format!("Travel: {why} (after {took})")).answering());
+        }
     }
     for said in left_undone(walked) {
         handle.say(Notice::line(NoticeKind::Warn, format!("Travel: {said}")).answering());
@@ -1368,7 +1398,17 @@ async fn here(handle: &SessionHandle, dir: &Path, roster_name: &str) -> Result<H
 
 #[cfg(test)]
 mod tests {
-    use super::{Claim, stop_walk, to_whom, way_named, ways_listed};
+    use super::{Claim, stop_walk, to_whom, took_said, way_named, ways_listed};
+
+    /// A walk's time reads as a clock: minutes and seconds, hours once
+    /// there are any.
+    #[test]
+    fn a_walks_time_reads_as_a_clock() {
+        let secs = std::time::Duration::from_secs;
+        assert_eq!(took_said(secs(7)), "0:07");
+        assert_eq!(took_said(secs(161)), "2:41");
+        assert_eq!(took_said(secs(3761)), "1:02:41");
+    }
 
     /// Inside a place left by the side it was entered from, with no side
     /// remembered, a walk with no way out says which setting to set; with

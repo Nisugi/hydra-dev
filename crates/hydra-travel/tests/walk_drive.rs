@@ -82,6 +82,7 @@ async fn set_out_after(
                     speech_before: None,
                     still_out: Vec::new(),
                     instabilities: None,
+                    took: Duration::ZERO,
                 },
                 Vec::new(),
             );

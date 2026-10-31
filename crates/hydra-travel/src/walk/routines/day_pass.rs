@@ -13,10 +13,15 @@
 //!
 //! # How it behaves, and why
 //!
-//! - **Passes are read here, not remembered.** A price cannot send commands
-//!   and there is no state kept between trips, so the solver looks in the
-//!   sack and at each pass itself. [`read_pass`] and [`flag_for`] are that
-//!   same reading as pure functions, for the planner's pre-flight.
+//! - **A pass read is remembered**, by its id and the expiry it states,
+//!   under the flag of its two towns ([`memory_of`]): a pass bought, or
+//!   one the sack showed. While it is good, the routine `get`s it by id
+//!   from wherever it is, with no look in the sack, and the pre-flight
+//!   takes it as held. A `get` that leaves the hands empty -- the id
+//!   changed with a login, or the pass is gone -- forgets it, and the sack
+//!   is looked in as before, which remembers the pass under its new id.
+//!   [`read_pass`] and [`flag_for`] are the reading as pure functions, for
+//!   the planner's pre-flight.
 //! - **"Now" is the game's.** The expiry is compared against
 //!   `GameState::game_time` -- the last prompt's server time, so a replay
 //!   reads the same. With no prompt seen yet, a pass not stamped `EXPIRED` is
@@ -69,6 +74,9 @@ const CLERK: Answer = Answer {
             || line.contains("don't have enough")
     },
 };
+
+/// What every pass flag begins with: `day_pass:imt,wl`.
+pub(in crate::walk) const FLAG: &str = "day_pass:";
 
 /// Passes looked at in one sack: the walker's stop, not an estimate.
 const MAX_PASSES: usize = 20;
@@ -327,7 +335,30 @@ pub(in crate::walk) fn flag_for(one: &str, other: &str) -> Option<String> {
     if first > second {
         std::mem::swap(&mut first, &mut second);
     }
-    (first != second).then(|| format!("day_pass:{first},{second}"))
+    (first != second).then(|| format!("{FLAG}{first},{second}"))
+}
+
+/// What is remembered of a pass under its towns' flag: its id and the
+/// epoch second it ends, `"1124908932 1793230734"`.
+pub(in crate::walk) fn memory_of(id: &str, expiry: i64) -> String {
+    format!("{id} {expiry}")
+}
+
+/// The id a pass's memory names, while the pass is good for more than
+/// [`MARGIN`] seconds past `now`; with no time known, while it is kept.
+pub(in crate::walk) fn remembered(memory: &str, now: Option<i64>) -> Option<&str> {
+    let (id, at) = memory.split_once(' ')?;
+    let at: i64 = at.parse().ok()?;
+    now.is_none_or(|now| at > now + MARGIN).then_some(id)
+}
+
+/// Whether either hand holds the thing `id`.
+fn in_hand(seen: &Seen<'_>, id: Option<&str>) -> bool {
+    id.is_some_and(|id| {
+        [&seen.state.right_hand, &seen.state.left_hand]
+            .into_iter()
+            .any(|hand| hand.id() == Some(id))
+    })
 }
 
 /// The ids of the day passes a `look in` answer shows.
@@ -369,6 +400,10 @@ enum At {
     FromBank(usize),
     LookedAtNew,
     SteppedBack,
+    /// The pass was put away; the answer says whether the sack took it.
+    PutBack,
+    /// The shut sack was opened, to put the pass in again.
+    Reopened,
     /// Putting things back, then answering `.0` (`true` is `Done`).
     Ending(bool),
 }
@@ -384,6 +419,10 @@ pub(super) struct DayPass {
     banked: bool,
     passes: Vec<String>,
     pass: Option<String>,
+    /// The pass remembered and got by its id, not one the sack showed.
+    remembered: Option<String>,
+    /// What to remember and forget, done as the routine ends.
+    notes: Vec<Action>,
 }
 
 fn step(action: Action) -> Step {
@@ -404,12 +443,51 @@ impl DayPass {
             banked: false,
             passes: Vec::new(),
             pass: None,
+            remembered: None,
+            notes: Vec::new(),
+        }
+    }
+
+    /// The flag of this route's two towns, which a pass is remembered under.
+    fn flag(&self) -> Option<String> {
+        let (from, to) = (self.from?, self.to?);
+        flag_for(from.name, to.name)
+    }
+
+    /// Remember the pass `id` as `looked` described it, when it says its
+    /// towns and when it ends, and is good past `now`.
+    fn note(&mut self, id: &str, looked: &[ChunkLine], now: Option<i64>) {
+        let Some(pass) = read_pass(looked) else {
+            return;
+        };
+        let (Some((one, other)), Expiry::At(at)) = (&pass.towns, pass.expiry) else {
+            return;
+        };
+        if !pass.serves(one, other, now) {
+            return;
+        }
+        if let Some(flag) = flag_for(one, other) {
+            self.notes.push(Action::Remember(flag, memory_of(id, at)));
+        }
+    }
+
+    /// The command that puts the pass away: dragging takes two ids; a sack
+    /// known only by its name is `put ... in`.
+    fn put_away(&self) -> String {
+        let pass = self.pass.as_deref().unwrap_or_default();
+        if self.sack.starts_with('#') {
+            format!("_drag #{pass} {}", self.sack)
+        } else {
+            format!("put #{pass} in {}", self.sack)
         }
     }
 
     /// Give back the hands, shut the sack if this opened it, and answer.
     fn end(&mut self, done: bool) -> Next {
         self.at = At::Ending(done);
+        if !self.notes.is_empty() {
+            return Next::Steps(self.notes.drain(..).map(step).collect());
+        }
         if std::mem::take(&mut self.hands_emptied) {
             return Next::Steps(vec![step(Action::FillHands)]);
         }
@@ -463,6 +541,8 @@ impl DayPass {
             if self.pass.is_none() && pass.serves(from.name, to.name, now) {
                 self.pass = Some(id.clone());
             }
+            let id = id.clone();
+            self.note(&id, seen.answer, now);
         }
         self.look_at(index + 1, seen)
     }
@@ -555,6 +635,20 @@ impl DayPass {
         };
         self.sack =
             sack_in(seen.state, name).map_or_else(|| format!("my {name}"), |id| format!("#{id}"));
+        // A pass remembered and still good is got by its id, from wherever
+        // it is: no look in the sack.
+        let now = seen.state.game_time().map(i64::from);
+        let known = self.flag().and_then(|flag| {
+            let memory = seen.walker.memories.get(&flag)?;
+            remembered(memory, now).map(str::to_owned)
+        });
+        if let Some(id) = known {
+            self.pass = Some(id.clone());
+            self.remembered = Some(id);
+            self.hands_emptied = true;
+            self.at = At::Emptied;
+            return Next::Steps(vec![step(Action::EmptyHands)]);
+        }
         self.at = At::LookedIn(false);
         Next::Ask(format!("look in {}", self.sack), LOOKED_IN)
     }
@@ -605,8 +699,12 @@ impl Solver for DayPass {
                     return Next::Put(format!("open {}", self.sack));
                 }
                 self.passes = passes_in(seen.answer);
-                self.hands_emptied = true;
                 self.at = At::Emptied;
+                // Emptied once only: a second emptying would owe back
+                // nothing.
+                if std::mem::replace(&mut self.hands_emptied, true) {
+                    return self.look_at(0, seen);
+                }
                 Next::Steps(vec![step(Action::EmptyHands)])
             }
             At::Opened => {
@@ -617,6 +715,17 @@ impl Solver for DayPass {
             At::Emptied => self.look_at(0, seen),
             At::Read(index) => self.read(index, seen),
             At::Dropped(index) => self.look_at(index + 1, seen),
+            // The remembered pass did not come to hand: forgotten, and the
+            // sack looked in as before.
+            At::Got if self.remembered.is_some() && !in_hand(seen, self.remembered.as_deref()) => {
+                self.remembered = None;
+                self.pass = None;
+                if let Some(flag) = self.flag() {
+                    self.notes.push(Action::Forget(flag));
+                }
+                self.at = At::LookedIn(false);
+                Next::Ask(format!("look in {}", self.sack), LOOKED_IN)
+            }
             At::Got | At::SteppedBack => match &self.pass {
                 Some(id) => {
                     self.at = At::Raised;
@@ -624,18 +733,27 @@ impl Solver for DayPass {
                 }
                 None => self.end(true),
             },
-            // Dragging takes two ids; a sack known only by its name is
-            // `put ... in`.
             At::Raised => {
-                let pass = self.pass.as_deref().unwrap_or_default();
-                let put = if self.sack.starts_with('#') {
-                    format!("_drag #{pass} {}", self.sack)
-                } else {
-                    format!("put #{pass} in {}", self.sack)
-                };
-                self.at = At::Ending(true);
-                Next::Put(put)
+                self.at = At::PutBack;
+                Next::Put(self.put_away())
             }
+            // A remembered pass skips the look that would have found the
+            // sack shut: shut, it is opened, the pass put in, and the sack
+            // shut again at the end.
+            At::PutBack
+                if !self.opened_sack
+                    && seen.answered("closed")
+                    && in_hand(seen, self.pass.as_deref()) =>
+            {
+                self.opened_sack = true;
+                self.at = At::Reopened;
+                Next::Put(format!("open {}", self.sack))
+            }
+            At::Reopened => {
+                self.at = At::Ending(true);
+                Next::Put(self.put_away())
+            }
+            At::PutBack => self.end(true),
             // A move of the bank walk failed: the walker is on the way,
             // at neither end of the exit. Failed, so the exit is banned,
             // rather than Done, which would only plan the trip again.
@@ -647,6 +765,10 @@ impl Solver for DayPass {
             At::Asked(asked) => self.asked(asked, seen),
             At::ToBank(_) | At::Withdrew | At::FromBank(_) => self.bank(seen),
             At::LookedAtNew => {
+                if let Some(id) = self.pass.clone() {
+                    let now = seen.state.game_time().map(i64::from);
+                    self.note(&id, seen.answer, now);
+                }
                 self.at = At::SteppedBack;
                 Next::Go(from.map_or("", |town| town.step_back).to_owned())
             }

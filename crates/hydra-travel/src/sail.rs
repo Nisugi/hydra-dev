@@ -361,7 +361,15 @@ impl Runner<'_> {
     async fn out_of_roundtime(&mut self) -> Result<(), Sailed> {
         let by = Instant::now() + LONGEST_ROUNDTIME;
         while self.state.in_roundtime() == Some(true) && Instant::now() < by {
-            self.hold(BEAT).await?;
+            // To the tick: whatever comes before it is folded, and looked at.
+            self.hold(
+                self.state
+                    .until_roundtime_over()
+                    .unwrap_or_default()
+                    .max(hydra_session::ask::TICK_SLACK)
+                    .min(by - Instant::now()),
+            )
+            .await?;
         }
         Ok(())
     }

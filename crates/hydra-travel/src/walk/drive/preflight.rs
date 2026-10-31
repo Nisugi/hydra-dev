@@ -104,6 +104,23 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         else {
             return Ok(());
         };
+        // A pass remembered and still good is held: no look. The routine
+        // that uses it finds out if it is not, and looks then.
+        let now = self.state.game_time().map(i64::from);
+        let known: Vec<String> = self
+            .memories
+            .iter()
+            .filter(|(flag, memory)| {
+                flag.starts_with(day_pass::FLAG) && day_pass::remembered(memory, now).is_some()
+            })
+            .map(|(flag, _)| flag.clone())
+            .collect();
+        if !known.is_empty() {
+            for flag in known {
+                self.found.insert(flag, true);
+            }
+            return Ok(());
+        }
         let sack = day_pass::sack_in(&self.state, sack)
             .map_or_else(|| format!("my {sack}"), |id| format!("#{id}"));
         let mut inside = self.put(trip, &format!("look in {sack}")).await?;
@@ -112,7 +129,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
             self.put(trip, &format!("open {sack}")).await?;
             inside = self.put(trip, &format!("look in {sack}")).await?;
         }
-        let now = self.state.game_time().map(i64::from);
+        let mut noted = false;
         for id in day_pass::passes_in(&inside) {
             let looked = self.put(trip, &format!("look #{id}")).await?;
             let Some(pass) = day_pass::read_pass(&looked) else {
@@ -123,8 +140,17 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
                     .then(|| day_pass::flag_for(one, other))?
             });
             if let Some(flag) = flag {
+                // Remembered, so the next trip need not look.
+                if let day_pass::Expiry::At(at) = pass.expiry {
+                    self.memories
+                        .insert(flag.clone(), day_pass::memory_of(&id, at));
+                    noted = true;
+                }
                 self.found.insert(flag, true);
             }
+        }
+        if noted {
+            (self.wrote)(&self.memories);
         }
         if shut {
             self.put(trip, &format!("close {sack}")).await?;

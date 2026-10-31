@@ -13,7 +13,7 @@
 //!
 //! - **A character's spot**: what earlier crossings wrote down (`memories`:
 //!   which town Duskruin was entered from), where it was last known to be
-//!   (`last_room`), and **its own `targets`**.
+//!   (`last_room`), the ships it owns (`ships`), and **its own `targets`**.
 //! - **The top-level `targets` are everyone's**, on every instance:
 //!   a person running one session or twenty-five wants the same shortcuts
 //!   for every character. A character's own name is looked for first.
@@ -61,6 +61,10 @@ pub struct Notes {
     /// fact**, which only breaks a tie between rooms that already fit what
     /// the game shows.
     pub last_room: Option<u32>,
+    /// The ships the character owns, by hull, and the port each was last
+    /// said to be docked at: `Sloop` -> `Solhaven`. Kept so a login need not
+    /// ask `SHIP INFO` again; written by [`save_ships`].
+    pub ships: BTreeMap<String, String>,
 }
 
 /// The file, as it is written.
@@ -90,6 +94,8 @@ struct Spot {
     targets: Targets,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_room: Option<u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    ships: BTreeMap<String, String>,
     /// Anything a later Hydra keeps here, kept as it is.
     #[serde(flatten)]
     rest: BTreeMap<String, serde_json::Value>,
@@ -187,6 +193,7 @@ pub fn load(dir: &Path, instance: &str, character: &str) -> Result<Notes, Refuse
         memories: spot.memories,
         targets,
         last_room: spot.last_room,
+        ships: spot.ships,
     })
 }
 
@@ -249,6 +256,24 @@ pub fn save_memories(
 ) -> io::Result<()> {
     change(dir, |shared| {
         memories.clone_into(&mut spot_in(shared, instance, character)?.memories);
+        Ok(())
+    })
+}
+
+/// The ships `character` owns, by hull, and where each is docked, in place
+/// of what was.
+///
+/// # Errors
+///
+/// As [`save_last_room`].
+pub fn save_ships(
+    dir: &Path,
+    instance: &str,
+    character: &str,
+    ships: &BTreeMap<String, String>,
+) -> io::Result<()> {
+    change(dir, |shared| {
+        ships.clone_into(&mut spot_in(shared, instance, character)?.ships);
         Ok(())
     })
 }
@@ -426,6 +451,18 @@ mod tests {
 
     /// The places a widget lists are a character's, everyone's under its
     /// own; none when the file does not read.
+    /// The ships kept for one character come back to it, and a walk saving
+    /// its memories leaves them be.
+    #[test]
+    fn the_ships_owned_are_kept_apart_from_the_memories() {
+        let dir = dir("ships");
+        let ships = BTreeMap::from([("Sloop".to_owned(), "Solhaven".to_owned())]);
+        save_ships(&dir, "GS3", "Nerten", &ships).expect("saved");
+        save_memories(&dir, "GS3", "Nerten", &BTreeMap::new()).expect("saved");
+        assert_eq!(load(&dir, "GS3", "Nerten").expect("loads").ships, ships);
+        assert!(load(&dir, "GS3", "Ashryn").expect("loads").ships.is_empty());
+    }
+
     #[test]
     fn the_places_listed_are_everyones_and_its_own() {
         let dir = dir("places");
