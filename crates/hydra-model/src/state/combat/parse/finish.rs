@@ -89,9 +89,8 @@ impl Cursor<'_> {
             self.events.push(id);
         }
 
-        // Pre-flares no swing claimed. Ones that resolved damage against a
-        // known target are HELD for one chunk (dispel-on-nock); one already
-        // held once is wrapped as its own event so the damage is not dropped.
+        // Pre-flares no swing claimed: a dispel on the nock that killed its
+        // target leaves no shot. One that did damage is an event of its own.
         let pending = std::mem::take(&mut self.pending_flares);
         // A reactive flare no attack line preceded: the bark absorbed a blow
         // the reader has no line for. The blow was real and was stopped, so
@@ -128,11 +127,7 @@ impl Cursor<'_> {
             let id = self.open(ev);
             self.events.push(id);
         }
-        let (hold, wrap): (Vec<_>, Vec<_>) = pending
-            .into_iter()
-            .partition(|f| f.target.is_some() && !f.hits.is_empty() && !f.held);
-        self.tracker.held_pre_flares = hold;
-        for f in wrap {
+        for f in pending {
             let Some(target) = f.target.clone() else {
                 continue;
             };

@@ -223,9 +223,9 @@ struct Patterns {
 fn patterns() -> &'static Patterns {
     static P: OnceLock<Patterns> = OnceLock::new();
     P.get_or_init(|| Patterns {
-        // Three wordings, over the plain text.
+        // Four wordings, over the plain text.
         vaporized: Pat::new(
-            r"Rather abrupt decompression causes .+ to explode|Blast disperses the .+ into a fine mist|inverts as the intense vacuum rips it to shreds",
+            r"forlorn apparition vanishes into thin air\.$|Rather abrupt decompression causes .+ to explode|Blast disperses the .+ into a fine mist|inverts as the intense vacuum rips it to shreds",
         ),
         portal: Pat::new(
             r"(?i)battle-worn Empyrean captain.*?portal.*?(?:disappearing from sight|vanishing|wink(?:s|ing)? away|dives? into it)",

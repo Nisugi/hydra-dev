@@ -272,3 +272,16 @@ outcome	miss		226			The wisps dissipate harmlessly into the air\.
 outcome	hit		227			You lose your balance and fall over\.
 outcome	miss		228			(?<attacker>.+?) traces a brightly prismatic sigil in the air with one finger\.  It sparkles away into harmless motes\.
 outcome	evade		229			(?<target>.+?) narrowly avoids (?<attacker>.+?)'s flailing hooves!
+outcome	evade		230			^[A-Z][a-z]+ evades the attack with 
+outcome	evade		231			^[A-Z][a-z]+ avoids the (?:bash|push|charge)!
+outcome	evade		232			^[A-Z][a-z]+ deftly avoids the bash\.
+outcome	evade		233			^[A-Z][a-z]+ moves slightly, letting the attack pass harmlessly by!
+outcome	unaffected		234			^[A-Z][a-z]+ is unaffected by .+?'s futile bash!
+outcome	miss		235			.+? makes a grab for .+? but misses, then ducks away
+outcome	evade		236			tries to maneuver in close with .+?, but .+? avoids? (?:his|her|its) maneuver easily
+outcome	evade		237			bounds to safety as \S+ moves to attack
+outcome	miss		238			Without the distraction of a successful attack, you're unable to maneuver yourself close enough to mug
+outcome	evade		239			Effortlessly anticipating .+? move, .+? steps aside just as .+? to attack
+outcome	evade		240			You manage to stay low enough to avoid the wave
+outcome	evade		241			^(?:You|[A-Z][^.!]*, you) [^.!]*(?:dodg|evad|avoid)\w* (?:the attack|the onslaught|the missile)
+outcome	evade		242			As you move to attack .+?, it disperses

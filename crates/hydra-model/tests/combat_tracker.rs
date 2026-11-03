@@ -7,12 +7,9 @@ use fsm_harness::{bolded, run};
 use hydra_model::GameState;
 use hydra_model::state::combat::tracker::MAX_PENDING_CHUNKS;
 
-/// **Guard before clear**, twice: a held cast is known, then a reconnect
-/// forgets it; a held pre-flare is known, then a reconnect forgets it. Two
-/// states, because a held cast re-opened as the current event CLAIMS the
-/// next chunk's pre-flare, so one state cannot hold both.
+/// **Guard before clear**: a held cast is known, then a reconnect forgets it.
 #[test]
-fn a_reconnect_forgets_a_held_cast_and_a_held_pre_flare() {
+fn a_reconnect_forgets_a_held_cast() {
     let zerk = bolded(121_654_846, "berserker", "a tattooed gigas berserker");
     let mut state = GameState::default();
     run(
@@ -28,25 +25,6 @@ fn a_reconnect_forgets_a_held_cast_and_a_held_pre_flare() {
     );
     state.invalidate_for_reconnect();
     assert!(!state.combat().holds_a_cast());
-
-    let mut state = GameState::default();
-    run(
-        &mut state,
-        &[
-            &format!(
-                " ** Your <a exist=\"125479289\" noun=\"bow\">glowbark long bow</a> glows brightly for a moment, consuming the magical energies around the {}! **",
-                bolded(123_956_079, "mastodon", "armored battle mastodon")
-            ),
-            "   ... 20 points of damage!",
-        ],
-    );
-    assert_eq!(
-        state.combat().held_pre_flare_count(),
-        1,
-        "guard: the pre-flare is held before the clear"
-    );
-    state.invalidate_for_reconnect();
-    assert_eq!(state.combat().held_pre_flare_count(), 0);
     assert!(state.combat().active_assault().is_none());
 }
 

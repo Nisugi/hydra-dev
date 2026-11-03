@@ -176,6 +176,7 @@ fn a_chunk_is_told_whole_and_what_is_left_over_is_named() {
          \x20  ... 55 points of damage!\n\
          \x20  Steam cooks the eye evenly.\n\
          The deep blue glow leaves {creature}.\n\
+         {creature} swats a wing and misses wildly.\n\
          The eyes of {creature} momentarily return to normal before going lifeless.\n\
          <prompt time=\"1\">&gt;</prompt>\n"
     );
@@ -190,7 +191,7 @@ fn a_chunk_is_told_whole_and_what_is_left_over_is_named() {
     assert!(!told.contains("glow"), "{told}");
     assert_eq!(
         brief.left_over,
-        ["The deep blue glow leaves a deathsworn fanatic."]
+        ["a deathsworn fanatic swats a wing and misses wildly."]
     );
 }
 
@@ -369,4 +370,36 @@ fn a_target_named_bare_keeps_its_own_damage() {
     assert!(told.contains("gestures at a veiled sentinel"), "{told}");
     assert!(!told.contains("boil"), "{told}");
     assert_eq!(brief.others, 0, "each has its own line: {told}");
+}
+
+/// A chunk that only prepares a spell tells nothing, of whoever prepared it;
+/// a chunk that says more is no such chunk.
+#[test]
+fn a_prep_chunk_tells_nothing() {
+    let brief = Brief::of_prep(&[(
+        "A haze of black mist gathers around Nisugi as he prepares a spell...",
+        &[][..],
+    )])
+    .expect("a prep");
+    assert!(brief.block.is_empty());
+    assert_eq!(brief.attacker, Attacker::Player("Nisugi".to_owned()));
+    let brief = Brief::of_prep(&[
+        (
+            "A haze of black mist gathers around you as you prepare Celerity...",
+            &[][..],
+        ),
+        ("Your spell is ready.", &[][..]),
+    ])
+    .expect("our prep");
+    assert_eq!(brief.attacker, Attacker::You);
+    assert!(
+        Brief::of_prep(&[
+            (
+                "A haze of black mist gathers around Nisugi as he prepares a spell...",
+                &[][..],
+            ),
+            ("Nisugi just arrived.", &[][..]),
+        ])
+        .is_none()
+    );
 }

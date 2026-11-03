@@ -1906,7 +1906,9 @@ impl Story {
     /// `runs`, a line put in `stream`: the highlights that look at that
     /// stream alone see it first ([`crate::highlight::Rule::stream`]), then
     /// it goes to the stream and the merged history.
-    fn put_in_stream(&mut self, stream: &str, runs: Vec<StyledRun>) {
+    fn put_in_stream(&mut self, stream: &str, mut runs: Vec<StyledRun>) {
+        // A stream shows the creature tags the story does.
+        self.tag_creatures(&mut runs);
         let runs = match self.highlights.clone() {
             Some(highlights) if highlights.has_stream(stream) => {
                 let response = {

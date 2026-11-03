@@ -172,6 +172,7 @@ pub struct SupervisedSession<C: Connector> {
     player_log: Option<(crate::PlayerLog, crate::player_log::Capture)>,
     /// What sorts the lines the player log writes.
     stream_rules: crate::stream_rules::StreamRules,
+    shots: Option<(crate::shots::Shots, String)>,
     /// The data folder the character's learning is kept in.
     store: Option<std::path::PathBuf>,
     /// Whether a connection has read the stored facts: once a session.
@@ -199,6 +200,7 @@ impl<C: Connector> SupervisedSession<C> {
             sink: None,
             player_log: None,
             stream_rules: crate::stream_rules::StreamRules::default(),
+            shots: None,
             store: None,
             facts_read: false,
             commands,
@@ -251,6 +253,14 @@ impl<C: Connector> SupervisedSession<C> {
     #[must_use]
     pub fn player_log(&self) -> Option<crate::PlayerLog> {
         self.player_log.as_ref().map(|(log, _)| log.clone())
+    }
+
+    /// Share this character's shots from hiding with Hydra's others, by its
+    /// `name`.
+    #[must_use]
+    pub fn with_shots(mut self, shots: crate::shots::Shots, name: &str) -> Self {
+        self.shots = Some((shots, name.to_owned()));
+        self
     }
 
     /// Give the game state its crit tables, for the combat-line parser.
@@ -334,7 +344,8 @@ impl<C: Connector> SupervisedSession<C> {
             )
             .with_stream_rules(self.stream_rules.clone())
             .with_store(self.store.clone(), self.facts_read)
-            .with_lich(self.handle.lich.clone());
+            .with_lich(self.handle.lich.clone())
+            .with_shots(self.shots.clone());
             let connected_at = tokio::time::Instant::now();
             let end = Box::pin(actor.run()).await;
             self.commands = end.commands;

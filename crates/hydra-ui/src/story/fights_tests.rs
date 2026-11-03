@@ -9,6 +9,7 @@ use hydra_session::stream_rules::{COMBAT, SortedLine};
 
 use super::fights::{Fights, Show};
 use super::{Shown, Story};
+use crate::run::StyledRun;
 
 const PROMPT: &str = "<prompt time=\"1\">&gt;</prompt>\n";
 
@@ -65,6 +66,7 @@ fn brief(attacker: Attacker) -> Brief {
         first: 0,
         others: 0,
         left_over: Vec::new(),
+        shooter: None,
         told: Vec::new(),
     }
 }
@@ -114,7 +116,10 @@ fn one_line_says_an_attack_whole() {
     let mut said = brief(Attacker::You);
     said.told = vec![hydra_session::brief::Told {
         who: None,
+        ours: true,
+        inbound: false,
         doing: "fire at".to_owned(),
+        at: None,
         target: Some(Target {
             exist: "123".to_owned(),
             noun: "troll".to_owned(),
@@ -133,6 +138,59 @@ fn one_line_says_an_attack_whole() {
     assert_eq!(
         line,
         "You fire at an ice troll: +76 = +466, hit, 71 dmg, puncture R8 chest, KILLED"
+    );
+}
+
+/// With no attacker to name, One line says what it was and never `You`; a
+/// creature's attack on the character says so.
+#[test]
+fn one_line_says_you_only_of_the_character() {
+    let mut said = brief(Attacker::Creature);
+    let one = |who, inbound, doing: &str, target| hydra_session::brief::Told {
+        who,
+        ours: false,
+        inbound,
+        doing: doing.to_owned(),
+        at: None,
+        target,
+        roll: None,
+        outcome: None,
+        damage: 8,
+        crit: None,
+        killed: false,
+    };
+    said.told = vec![
+        one(
+            None,
+            false,
+            "Bleed on",
+            Some(Target {
+                exist: "123".to_owned(),
+                noun: "troll".to_owned(),
+                name: "ice troll".to_owned(),
+            }),
+        ),
+        one(
+            Some(hydra_model::state::combat::target::Actor {
+                id: Some(123),
+                noun: Some("troll".to_owned()),
+                name: "ice troll".to_owned(),
+            }),
+            true,
+            "attacks",
+            None,
+        ),
+    ];
+    let lines: Vec<String> = super::fights::one_line(&said)
+        .iter()
+        .map(|runs| runs.iter().map(|run| run.text.clone()).collect())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "Bleed on an ice troll: 8 dmg",
+            "An ice troll attacks you: 8 dmg"
+        ]
     );
 }
 
@@ -465,4 +523,22 @@ fn a_fight_a_script_tagged_is_still_told() {
         shown,
         Shown::Game(runs) if super::plain(runs).contains("47 damage!")
     )));
+}
+
+/// A shot from hiding known to be a companion's says whose, in the line's
+/// own words.
+#[test]
+fn a_known_shooter_is_named_on_the_first_line() {
+    let mut said = brief(Attacker::Player("Nisugi".to_owned()));
+    said.block = vec![BriefLine::Line(0)];
+    said.first = 0;
+    said.shooter = Some("Nisugi".to_owned());
+    let lines = vec![vec![StyledRun::plain(
+        "A faewood arrow flies out of the shadows toward a troll!",
+    )]];
+    let block = Fights::default().block(&said, &lines);
+    assert_eq!(
+        block[0][0].text,
+        "Nisugi fires a faewood arrow from hiding at a troll!"
+    );
 }

@@ -226,11 +226,11 @@ attack	wblade		224		group=weapon	Your blade licks out at (?<target>.+?) in a blu
 attack	wblade		225		group=weapon	With a broad flourish, you weave your .+? into a whirling display of coordination and menace!
 attack	barrage		226		group=weapon	Nocking another arrow to your bowstring, you swiftly draw back and loose again!
 attack	pindown		227		group=weapon	Without bothering to aim, you loose a chaotic hail of arrows to pin down your foes!
-attack	volley		228		group=weapon	An arrow finds its mark!  (?<target>.+?) is hit!
-attack	volley		229		group=weapon	An arrow pierces (?<target>[^!]+)!
-attack	volley		230		group=weapon	An arrow skewers (?<target>[^!]+)!
-attack	volley		231		group=weapon	(?<target>.+?) is struck by a falling arrow!
-attack	volley		232		group=weapon	(?<target>.+?) is transfixed by an arrow's descent!
+attack	volley		228		group=weapon	An? (?:arrow|bolt) finds its mark!  (?<target>.+?) is hit!
+attack	volley		229		group=weapon	An? (?:arrow|bolt) pierces (?<target>[^!]+)!
+attack	volley		230		group=weapon	An? (?:arrow|bolt) skewers (?<target>[^!]+)!
+attack	volley		231		group=weapon	(?<target>.+?) is struck by a falling (?:arrow|bolt)!
+attack	volley		232		group=weapon	(?<target>.+?) is transfixed by an? (?:arrow|bolt)'s descent!
 attack	shield_throw		233		group=shield	Your (?<weapon>.+?) ricochets off .+? and flashes toward (?<target>[^!]+)!
 attack	shield_throw		234		group=shield	Your (?<weapon>.+?) flashes toward (?<target>[^!]+)!
 attack	companion		235		group=companion	(?<companion>.+?) pounces on (?<target>[^,]+), knocking the .+? painfully to the ground!
@@ -377,6 +377,8 @@ attack_class	sigil	room_targeted	13
 attack_class	area_cast	room_targeted	14			
 attack_class	hidden_fire	anothers	15			
 coup_kill	neck		1			You stiffen your fingers and drive them into .+? neck, tearing out a handful of dripping trachea!
+coup_kill	neck		2			.+? jams (?:his|her) stiffened fingers into .+?'s neck, tearing out a handful of dripping trachea!
+coup_kill	body		3			.+? jams (?:his|her) stiffened fingers into .+?'s body, 
 ambush_prefix	ambush		1			\AYou leap from hiding to (?:attack|strike)!
 ambush_prefix	ambush		2			\AYou quickly leap from hiding to deliver your attack!
 ambush_prefix	ambush		3			\AYou step from hiding and attack!
@@ -403,7 +405,16 @@ attack	cast		378		group=third_person_spell	(?<attacker>.+?) raises a glowing pal
 attack	cast		379		group=third_person_spell	(?<attacker>.+?) brings (?:his|her|its) fists together in a martial gesture toward (?<target>[^!]+)!
 attack	area_cast		380		group=third_person_spell	(?<attacker>.+?) turns both palms skyward, the glow about (?:him|her|it) almost blinding!
 attack	area_cast		381		group=third_person_spell	(?<attacker>.+?) releases an ululating note!
-attack	hidden_fire		382		group=third_person	An? .+? arrow flies out of the shadows toward (?<target>[^!]+)!
+attack	hidden_fire		382		group=third_person	An? .+? (?:arrow|bolt) flies out of the shadows toward (?<target>[^!]+)!
 attack	divine_wrath		383		group=spell	A shadowy figure briefly materializes behind (?<target>[^,]+), and .+? silently shudders\.
 attack	grasp_of_the_grave		384		group=spell	The (?:arms?|appendages?|claws?|limbs?|palpus|palpi|pincers?|tentacles?) snatch(?:es)? viciously at (?<target>.+?)(?: and (?:pin|drag) |, but )
 attack	grasp_of_the_grave		385		group=spell	^An? .*?(?:arms?|appendages?|claws?|limbs?|palpus|palpi|pincers?|tentacles?) quickly snatch(?:es)? at (?<target>[^,]+), (?:holding|dragging) .+? down before retreating into
+attack	coup_de_grace		386		group=third_person	(?<attacker>.+?) lunges towards (?<target>.+?), most likely intending to finish (?:him|her|it) off!
+attack	wall_of_wind		387		group=third_person	A wall of wind connects with (?<target>you|.+?) in a bone-crushing collision!
+attack	fire		388		group=third_person	Nocking another arrow to (?:his|her|its) bowstring, (?<attacker>.+?) swiftly draws back and looses again!
+attack	attack		389		group=third_person	Flowing with deadly grace, (?<attacker>.+?) smoothly reverses the direction of (?:his|her|its) blade and slashes again!
+attack	thorn_release		390		group=third_person	As (?<attacker>\S+?)'s .+? leaves (?:his|her) (?:left|right) hand, the thorns embedded in (?:his|her) skin painfully rip away
+attack	thorn_recoil		391		group=third_person	As your .+? leaves your (?:left|right) hand, the thorns embedded in your skin painfully rip away
+attack	mug		392		group=third_person	(?<attacker>.+?) boldly accosts (?<target>.+?)!
+attack	natural		393		group=third_person	(?<attacker>.+?) tucks its wings and crashes down toward (?<target>you|.+?) in a devastating aerial charge!
+attack	natural		394		group=third_person	Leading with one shoulder, (?<attacker>.+?) hurtles toward (?<target>you|.+?) in a devastating charge!

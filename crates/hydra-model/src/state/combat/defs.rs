@@ -165,8 +165,8 @@ pub enum Role {
     SelfInflicted,
     /// `attack_class`: a creature maneuver aimed at the whole room.
     RoomTargeted,
-    /// `attack_class`: another player's attack told without naming them
-    /// (a shot from hiding): never ours, never at us.
+    /// `attack_class`: a shot from hiding, told without naming who: another
+    /// player's when it flies at a creature, a creature's when at a player.
     Anothers,
 }
 

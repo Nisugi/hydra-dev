@@ -59,6 +59,7 @@ pub fn supervised_with(
         session = session.with_crit_tables(crit);
     }
     session = session.with_stream_rules(rules.clone());
+    session = session.with_shots(shots(), &login.character);
     if hydra_board::keeps_player_log(&data) {
         let roster_name = format!("{}:{}", login.game_code, login.character);
         let settings = crate::pages::log_settings(&data, &roster_name);
@@ -156,6 +157,12 @@ fn player_log(character: &str, settings: &LogSettings) -> PlayerLog {
         }
     });
     log
+}
+
+/// The shots from hiding every character here shares.
+fn shots() -> hydra_session::shots::Shots {
+    static SHOTS: std::sync::OnceLock<hydra_session::shots::Shots> = std::sync::OnceLock::new();
+    SHOTS.get_or_init(Default::default).clone()
 }
 
 /// The crit tables, for the combat-line parser: ~2,400 patterns, built once

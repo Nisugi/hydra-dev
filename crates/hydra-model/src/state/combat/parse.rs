@@ -123,12 +123,6 @@ pub(super) fn parse_chunk(
         c.resume(id);
         c.seeking_damage = true;
     }
-    // Pre-flares held over: re-seeded so this chunk's swing claims them.
-    let mut held_flares = std::mem::take(&mut c.tracker.held_pre_flares);
-    for f in &mut held_flares {
-        f.held = true;
-    }
-    c.pending_flares.append(&mut held_flares);
 
     // Who the chunk links, for a line that names one without a link.
     c.linked = lines
@@ -267,12 +261,20 @@ impl Cursor<'_> {
 }
 
 /// The line that looses a volley: its hails fall over the rounds after.
-const VOLLEY_LOOSED: &str =
-    "you loose arrow after arrow as fast as you can, filling the sky with a volley";
+const VOLLEY_LOOSED: [&str; 2] = [
+    "you loose arrow after arrow as fast as you can, filling the sky with a volley",
+    "you loose bolt after bolt as fast as you can, filling the sky with a volley",
+];
 /// One hail of the volley: a round.
-const VOLLEY_HAIL: &str = "hail of arrows arcs down from above";
+const VOLLEY_HAIL: [&str; 2] = [
+    "hail of arrows arcs down from above",
+    "hail of bolts arcs down from above",
+];
 /// The volley is spent.
-const VOLLEY_ABATES: &str = "The air clears as the deadly volley of arrows abates";
+const VOLLEY_ABATES: [&str; 2] = [
+    "The air clears as the deadly volley of arrows abates",
+    "The air clears as the deadly volley of bolts abates",
+];
 /// The gauntlets' tell: said before the flare they lend, and it costs stamina.
 const GLOVES_TELL: &str = "You feel drained.";
 
@@ -293,12 +295,12 @@ impl Cursor<'_> {
     /// for the flare that follows it.
     fn note_volley_and_gloves(&mut self, text: &str) {
         let text = text.trim();
-        if text.contains(VOLLEY_LOOSED) {
+        if VOLLEY_LOOSED.iter().any(|said| text.contains(said)) {
             self.tracker.volley_round = Some(0);
-        } else if text.contains(VOLLEY_HAIL) {
+        } else if VOLLEY_HAIL.iter().any(|said| text.contains(said)) {
             self.tracker.volley_round =
                 Some(self.tracker.volley_round.unwrap_or(0).saturating_add(1));
-        } else if text.contains(VOLLEY_ABATES) {
+        } else if VOLLEY_ABATES.iter().any(|said| text.contains(said)) {
             self.tracker.volley_round = None;
         } else if text == GLOVES_TELL {
             self.gloves_tell = true;

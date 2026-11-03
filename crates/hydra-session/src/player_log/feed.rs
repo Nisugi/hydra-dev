@@ -532,6 +532,18 @@ impl Feed {
         crate::brief::Brief::of(&lines, facts)
     }
 
+    /// The chunk under way, when it only prepares a spell, told as nothing.
+    #[must_use]
+    pub fn brief_prep(&self) -> Option<crate::brief::Brief> {
+        let lines: Vec<(&str, &[LogLink])> = self
+            .held
+            .iter()
+            .filter(|line| line.feed == MAIN && !line.text.trim().is_empty())
+            .map(|line| (line.text.as_str(), line.links.as_slice()))
+            .collect();
+        crate::brief::Brief::of_prep(&lines)
+    }
+
     /// What `held`, a chunk's lines, answered ([`Cause`]): the oldest
     /// command still waiting, taken, when the chunk said anything in the
     /// main window and its attacks, if any, are not only others'. An attack

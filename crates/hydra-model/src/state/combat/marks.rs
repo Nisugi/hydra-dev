@@ -51,14 +51,10 @@ pub(super) fn line_marks(
         found.entry(line).or_insert(kind);
     };
     // An event held over from the chunk before -- a bare gesture re-opened
-    // here -- keeps that chunk's lines with what it had then; so does a
-    // flare held over on its own. Their crits are not this chunk's.
+    // here -- keeps that chunk's lines with what it had then. Its crits are not
+    // this chunk's.
     for event in events.iter().filter(|event| !event.held) {
-        let flares_hits = event
-            .flares
-            .iter()
-            .filter(|flare| !flare.held)
-            .flat_map(|flare| flare.hits.iter());
+        let flares_hits = event.flares.iter().flat_map(|flare| flare.hits.iter());
         for hit in event.hits.iter().chain(flares_hits) {
             if let Some(crit) = hit.crit.as_ref().filter(|crit| crit.fatal) {
                 mark(crit.line, MarkKind::Fatal);

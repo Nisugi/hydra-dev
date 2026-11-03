@@ -2,7 +2,7 @@
 //!
 //! Runs in both states -- a new attack while seeking damage closes the
 //! previous event -- and is where every modifier armed by an earlier line
-//! (ambush, redirect, nock, held pre-flares, held rolls) is claimed. One
+//! (ambush, redirect, nock, pre-flares, held rolls) is claimed. One
 //! branch, in phases.
 
 use crate::state::combat::attack::{AttackLine, TargetKind, attackerless_line, swing_weapon};
@@ -23,6 +23,10 @@ const FOREIGN_SPELL_SECONDS: u32 = 60;
 /// each is, is whose gesture came before it appeared.
 const ROOM_SPELLS: [&str; 2] = ["grasp_of_the_grave", "tangleweed"];
 
+/// A volley's arrows, which name nobody and fall for rounds after the line
+/// that looses them, which says whose they are.
+const VOLLEY: &str = "volley";
+
 /// How long a room spell stays its caster's after it was last seen.
 const ROOM_SPELL_SECONDS: u32 = 180;
 
@@ -36,6 +40,15 @@ struct Lineage {
     root: Option<EvId>,
     parent: Option<EvId>,
     confidence: Option<Confidence>,
+}
+
+/// The other player whose volley a line looses.
+fn volley_archer(text: &str) -> Option<Actor> {
+    let (before, _) = text
+        .split_once(" looses arrow after arrow ")
+        .or_else(|| text.split_once(" looses bolt after bolt "))?;
+    let archer = before.rsplit(", ").next().unwrap_or(before).trim();
+    Some(Actor::unlinked(archer))
 }
 
 impl Cursor<'_> {
@@ -113,8 +126,17 @@ impl Cursor<'_> {
         if let Some(o) = ctx.same_line_outcome {
             self.ev_mut(id).outcomes.push(o);
         }
+        // The arms' one line says how it ended: pinned, or avoided.
+        if self.ev(id).name == "grasp_of_the_grave" {
+            let ended = if ctx.text.contains(", but ") {
+                crate::state::combat::outcome::OutcomeKind::Evade
+            } else {
+                crate::state::combat::outcome::OutcomeKind::Hit
+            };
+            self.ev_mut(id).outcomes.push(ended);
+        }
 
-        // A new swing claims held pre-flares and held rolls. An inbound
+        // A new swing claims pre-flares and held rolls. An inbound
         // attack claims neither: both were produced by OUR weapon. It does
         // claim its own line's reactive flare (the bark's absorb written on
         // the attack's line): that flare is this attack's, not a later
@@ -619,6 +641,14 @@ impl Cursor<'_> {
             }
             return (eff_foreign, None, false);
         }
+        if atk.name == VOLLEY && atk.attacker.is_none() {
+            let key = (self.tracker.rooms.room.clone(), VOLLEY.to_owned());
+            return match self.tracker.rooms.spells.get(&key) {
+                Some((None, _)) => (false, None, false),
+                Some((Some(archer), _)) => (true, Some(archer.clone()), false),
+                None => (false, None, true),
+            };
+        }
         let spell_round =
             atk.group.contains("spell") && atk.attacker.is_none() && !starts_you(text);
         if !spell_round {
@@ -717,6 +747,14 @@ impl Cursor<'_> {
     /// ours for a while, whoever gestured nearby.
     pub fn handle_foreign_spell(&mut self, line: &ChunkLine) {
         let text = line.text();
+        let archer = volley_archer(&text);
+        if archer.is_some()
+            || text.contains(" you loose arrow after arrow ")
+            || text.contains(" you loose bolt after bolt ")
+        {
+            let key = (self.tracker.rooms.room.clone(), VOLLEY.to_owned());
+            self.tracker.rooms.spells.insert(key, (archer, self.at));
+        }
         if text.contains(" suddenly sprouts from the ") {
             self.room_spell_appears("tangleweed");
         }

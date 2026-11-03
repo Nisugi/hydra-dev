@@ -484,6 +484,46 @@ mod tests {
         assert_eq!(text(&players(&state.room, [1, 2, 3])), "Also here: Maravel");
     }
 
+    /// Words and links mixed: only a creature that has a tag gets one, and
+    /// the words around it stay as they were.
+    #[test]
+    fn a_tag_goes_after_its_creature_among_other_words() {
+        let state = crate::fixture::snapshot().state;
+        let link = |exist: &str, words: &str| StyledRun {
+            text: words.to_owned(),
+            link: Some(RunLink::Object {
+                exist: exist.to_owned(),
+                noun: "thing".to_owned(),
+                coord: None,
+            }),
+            ..StyledRun::default()
+        };
+        let style = hydra_model::targetid::Style::default();
+        let (exist, marked) = state
+            .creatures()
+            .in_room()
+            .find_map(|creature| {
+                let exist = creature.id.to_string();
+                tag(&state, &exist, Some(style)).map(|marked| (exist, marked))
+            })
+            .expect("a creature with a tag");
+        let mut runs = vec![
+            StyledRun::plain("You see "),
+            link(&exist, "a kobold"),
+            StyledRun::plain(" and "),
+            link("999", "a chest"),
+            StyledRun::plain("."),
+        ];
+        let before = runs.clone();
+        tag_prose(&mut runs, &state, None);
+        assert_eq!(runs, before, "tags off");
+        tag_prose(&mut runs, &state, Some(style));
+        assert_eq!(
+            text(&runs),
+            format!("You see a kobold ({marked}) and a chest.")
+        );
+    }
+
     /// Ways out the model holds with no line of the game's are links; none
     /// says so.
     #[test]

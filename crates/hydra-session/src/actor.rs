@@ -140,6 +140,8 @@ pub struct SessionActor<S: ByteSource> {
     /// The player's Lich, the session's and not this connection's
     /// (`crate::lich`).
     lich: crate::lich::Shared,
+    /// The characters' shots from hiding, and this one's name among them.
+    shots: Option<(crate::shots::Shots, String)>,
     /// A question asked quietly, while its answer is kept out of the story.
     quiet: Option<Hushed>,
 }
@@ -203,7 +205,51 @@ impl<S: ByteSource> SessionActor<S> {
             persistence: Box::default(),
             saves: Saves::default(),
             lich: crate::lich::Shared::default(),
+            shots: None,
             quiet: None,
+        }
+    }
+
+    /// Share this character's shots from hiding with Hydra's others.
+    #[must_use]
+    pub(crate) fn with_shots(mut self, shots: Option<(crate::shots::Shots, String)>) -> Self {
+        self.shots = shots;
+        self
+    }
+
+    /// Note a shot `line` sends while hidden, for the others to name it by.
+    fn note_shot(&self, line: &str) {
+        let Some((shots, name)) = &self.shots else {
+            return;
+        };
+        if !self.state.status.get("hidden") {
+            return;
+        }
+        if let (Some(target), Some(room), Some(at)) = (
+            crate::shots::fired_at(line),
+            &self.state.room.id,
+            self.state.game_time_now(),
+        ) {
+            shots.sent(name, target, room, at);
+        }
+    }
+
+    /// Name the character behind a shot from hiding `brief` tells of, when
+    /// it was one of Hydra's.
+    fn name_shooter(&self, brief: &mut crate::brief::Brief) {
+        let Some((shots, name)) = &self.shots else {
+            return;
+        };
+        let shooter = match (
+            brief.unnamed_shot_at(),
+            &self.state.room.id,
+            self.state.game_time_now(),
+        ) {
+            (Some(target), Some(room), Some(at)) => shots.shooter(name, target, room, at),
+            _ => None,
+        };
+        if let Some(shooter) = shooter {
+            brief.name_shooter(&shooter);
         }
     }
 
@@ -515,8 +561,13 @@ impl<S: ByteSource> SessionActor<S> {
                         .any(hydra_model::state::loot::LootEvent::is_search_or_skin),
                     ours: crate::stream_rules::ours(&facts),
                 };
-                let brief = self.feed.brief(&facts);
-                if let Some(brief) = &brief {
+                // A spell prepared in a fight says nothing until it is cast.
+                let mut brief = self
+                    .feed
+                    .brief(&facts)
+                    .or_else(|| chunk.hostile.then(|| self.feed.brief_prep()).flatten());
+                if let Some(brief) = &mut brief {
+                    self.name_shooter(brief);
                     self.feed.left_over(&brief.left_over);
                 }
                 self.feed.close(chunk, &marks);
@@ -748,6 +799,7 @@ impl<S: ByteSource> SessionActor<S> {
         let mut message = Vec::with_capacity(line.len() + 1);
         message.extend_from_slice(line.as_bytes());
         message.push(b'\n');
+        self.note_shot(line);
         // Anything the player sends answers the game's idle warning.
         self.state.answer_idle_warning();
         let wrote = tokio::select! {

@@ -380,7 +380,11 @@ mod hunt_log_defs {
 
     #[test]
     fn names_a_missed_first_volley_arrow_volley_and_roots_the_round_on_it() {
-        let f = parse(&fsm_harness::raw_fixture("volley_miss_first"));
+        let mut lines = vec![
+            "Raising your ruic longbow high, you loose arrow after arrow as fast as you can, filling the sky with a volley of deadly projectiles!",
+        ];
+        lines.extend(fsm_harness::raw_fixture("volley_miss_first"));
+        let f = parse(&lines);
         let mut n = names(&f);
         n.dedup();
         assert_eq!(n, ["volley"]);
@@ -456,64 +460,6 @@ mod hunt_log_defs {
             one(&f).attacker.as_ref().map(|a| a.name.as_str()),
             Some("halfling cannibal")
         );
-    }
-
-    #[test]
-    fn holds_a_dispel_on_nock_pre_flare_across_the_chunk_boundary_so_the_next_shot_claims_it() {
-        let mut state = GameState::default();
-        let first = run(
-            &mut state,
-            &[
-                "You nock a faewood <a exist=\"127300001\" noun=\"arrow\">arrow</a> fletched with plain white feathers in your <a exist=\"125479289\" noun=\"bow\">glowbark long bow</a>.",
-                "You feel drained.",
-                &format!(
-                    " ** Your <a exist=\"125479289\" noun=\"bow\">glowbark long bow</a> glows brightly for a moment, consuming the magical energies around the {}! **",
-                    bolded(123_956_079, "mastodon", "armored battle mastodon")
-                ),
-                " <pushBold/>[SMR result: 225 (Open d100: 40, Bonus: 110)]<popBold/>",
-                "   ... 20 points of damage!",
-                &format!(
-                    "   The {}'s neck bones snap.",
-                    bolded(123_956_079, "mastodon", "armored battle mastodon")
-                ),
-                "   Head looks precariously balanced now.",
-            ],
-        );
-        assert!(first.events.is_empty());
-        assert_eq!(state.combat().held_pre_flare_count(), 1);
-        let f = run(
-            &mut state,
-            &[
-                &format!("You fire a faewood arrow at {}!", masto()),
-                "  AS: +644 vs DS: +301 with AvD: +20 + d100 roll: +90 = +453",
-                "   ... and hit for 88 points of damage!",
-                &format!(
-                    "   Quick, powerful slash to the {}'s left knee!",
-                    bolded(123_956_079, "mastodon", "armored battle mastodon")
-                ),
-            ],
-        );
-        assert_eq!(names(&f), ["fire"]);
-        let dispel = f.events[0]
-            .flares
-            .iter()
-            .find(|x| x.name == "dispel")
-            .expect("dispel");
-        assert!(dispel.pre);
-        assert_eq!(
-            dispel.hits.iter().map(|h| h.damage).collect::<Vec<_>>(),
-            [20]
-        );
-        assert_eq!(
-            dispel
-                .resolutions
-                .iter()
-                .map(|r| r.result)
-                .collect::<Vec<_>>(),
-            [Some(225)]
-        );
-        assert_eq!(dmg(&f.events[0]), [88]);
-        assert_eq!(state.combat().held_pre_flare_count(), 0);
     }
 
     #[test]
@@ -697,6 +643,44 @@ mod foreign_divine_wrath {
         enter(&mut state, "1");
         let back = run(&mut state, &refs(&lash()));
         assert!(back.events[0].is_ours(), "back in its room");
+    }
+
+    /// A volley's arrows name nobody: they are whoever loosed them.
+    #[test]
+    fn a_volleys_arrows_are_their_archers() {
+        let arrow = || [format!("{} is struck by a falling arrow!", masto())];
+        let after = |loosed: &str| {
+            let mut state = GameState::default();
+            run(&mut state, &refs(&[loosed.to_owned()]));
+            let f = run(&mut state, &refs(&arrow()));
+            f.events
+                .iter()
+                .find(|e| e.name == "volley")
+                .cloned()
+                .unwrap_or_else(|| panic!("an arrow, got {:?}", names(&f)))
+        };
+        let ours = after(
+            "Raising your ruic longbow high, you loose arrow after arrow as fast as you can, filling the sky with a volley of deadly projectiles!",
+        );
+        assert!(ours.is_ours());
+        let theirs = after(
+            "Raising his ruic longbow high, Nisugi looses arrow after arrow as fast as he can, filling the sky with a volley of deadly projectiles!",
+        );
+        assert!(!theirs.is_ours());
+        assert_eq!(theirs.attacker.map(|a| a.name).as_deref(), Some("Nisugi"));
+        let mut state = GameState::default();
+        let f = run(&mut state, &refs(&arrow()));
+        assert!(!f.events[0].is_ours(), "no archer seen");
+        let mut state = GameState::default();
+        let loosed = ["Raising her ivory hand crossbow high, Yndrael looses bolt after bolt as fast as she can, filling the sky with a volley of deadly projectiles!".to_owned()];
+        run(&mut state, &refs(&loosed));
+        let bolt = [format!("{} is struck by a falling bolt!", masto())];
+        let f = run(&mut state, &refs(&bolt));
+        assert_eq!(f.events[0].name, "volley");
+        assert_eq!(
+            f.events[0].attacker.as_ref().map(|a| a.name.as_str()),
+            Some("Yndrael")
+        );
     }
 
     /// The arms' later grabs name nobody: each is whoever cast them.

@@ -173,9 +173,12 @@ impl AttackLine {
             ),
             None => TargetKind::None,
         };
-        // A companion's shot from hiding names nobody: another's all the
-        // same, or its roll would land on a swing of ours.
-        let anothers = table.attack_class(Role::Anothers).any(|n| n == name);
+        // A shot from hiding names nobody. At a creature it is another
+        // player's, or its roll would land on a swing of ours; at a player
+        // it is a creature's, a sniper's.
+        let hidden = table.attack_class(Role::Anothers).any(|n| n == name);
+        let anothers = hidden && matches!(target, TargetKind::Creature(_));
+        let at_you = hidden && matches!(&target, TargetKind::Foreign(who) if who == "you");
         let foreign_caster = anothers
             || attacker
                 .as_ref()
@@ -185,7 +188,7 @@ impl AttackLine {
             name,
             group,
             target,
-            inbound: false,
+            inbound: at_you,
             attacker,
             foreign_caster,
             weapon: caps.name("weapon").map(|m| m.as_str().trim().to_owned()),

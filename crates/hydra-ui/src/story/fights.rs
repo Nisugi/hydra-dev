@@ -273,12 +273,32 @@ impl Fights {
                     ]
                 }
             };
+            if place == brief.first
+                && let Some(shooter) = &brief.shooter
+            {
+                from_hiding(&mut runs, shooter);
+            }
             if place == brief.first && brief.others > 0 {
                 others(&mut runs, brief.others);
             }
             block.push(runs);
         }
         block
+    }
+}
+
+/// `runs`, a shot from hiding's first line, naming the one who made it:
+/// `Nisugi fires a faewood arrow from hiding at a troll!`.
+fn from_hiding(runs: &mut [StyledRun], shooter: &str) {
+    for run in runs {
+        if let Some((shot, rest)) = run.text.split_once(" flies out of the shadows toward ") {
+            let shot = shot.strip_prefix("A ").map_or_else(
+                || shot.replacen("An ", "an ", 1),
+                |shot| format!("a {shot}"),
+            );
+            run.text = format!("{shooter} fires {shot} from hiding at {rest}");
+            return;
+        }
     }
 }
 
@@ -305,6 +325,15 @@ fn others(runs: &mut Vec<StyledRun>, others: usize) {
     runs.push(StyledRun::plain(&said));
 }
 
+/// `a` or `an`, as `name` begins.
+fn article<'a>(name: &str, a: &'a str, an: &'a str) -> &'a str {
+    if name.starts_with(|c: char| "aeiouAEIOU".contains(c)) {
+        an
+    } else {
+        a
+    }
+}
+
 /// `brief`'s attacks, each on one line: a linked target, the die and the
 /// endroll, how it resolved, the damage and the worst crit.
 #[must_use]
@@ -322,29 +351,36 @@ pub fn one_line(brief: &Brief) -> Vec<Vec<StyledRun>> {
             };
             let mut runs = Vec::new();
             match &told.who {
-                None => runs.push(StyledRun::plain("You")),
-                Some(who) => runs.push(StyledRun {
-                    text: who.name.clone(),
-                    link: who
-                        .id
-                        .and_then(|id| link(id.to_string(), who.noun.clone().unwrap_or_default())),
-                    ..StyledRun::default()
-                }),
+                _ if told.ours => runs.push(StyledRun::plain("You ")),
+                Some(who) => {
+                    // A creature's name wants its article; a player's does not.
+                    if who.id.is_some_and(|id| id >= 0) {
+                        runs.push(StyledRun::plain(article(&who.name, "A ", "An ")));
+                    }
+                    runs.push(StyledRun {
+                        text: who.name.clone(),
+                        link: who.id.and_then(|id| {
+                            link(id.to_string(), who.noun.clone().unwrap_or_default())
+                        }),
+                        ..StyledRun::default()
+                    });
+                    runs.push(StyledRun::plain(" "));
+                }
+                None => {}
             }
-            runs.push(StyledRun::plain(&format!(" {} ", told.doing)));
+            runs.push(StyledRun::plain(&format!("{} ", told.doing)));
             if let Some(target) = &told.target {
-                let article = if target.name.starts_with(|c: char| "aeiouAEIOU".contains(c)) {
-                    "an "
-                } else {
-                    "a "
-                };
-                runs.push(StyledRun::plain(article));
+                runs.push(StyledRun::plain(article(&target.name, "a ", "an ")));
                 runs.push(StyledRun {
                     text: target.name.clone(),
                     bold: true,
                     link: link(target.exist.clone(), target.noun.clone()),
                     ..StyledRun::default()
                 });
+            } else if let Some(at) = &told.at {
+                runs.push(StyledRun::plain(at));
+            } else if told.inbound {
+                runs.push(StyledRun::plain("you"));
             }
             let mut said = Vec::new();
             if let Some((die, result)) = told.roll {
@@ -467,6 +503,7 @@ mod tests {
             first: 0,
             others: 2,
             left_over: Vec::new(),
+            shooter: None,
             told: Vec::new(),
         };
         let lines: Vec<Vec<StyledRun>> = brief

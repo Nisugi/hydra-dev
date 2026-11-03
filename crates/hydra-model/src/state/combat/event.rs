@@ -257,8 +257,6 @@ pub struct FlareEvent {
     pub pre: bool,
     /// The line it announced on.
     pub line: usize,
-    /// Carried over from the previous chunk unclaimed.
-    pub(super) held: bool,
     /// A spell-releasing flare whose one spell has been claimed.
     pub(super) release_claimed: bool,
 }

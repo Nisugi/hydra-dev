@@ -701,6 +701,7 @@ fn fights_brief() {
         first: 0,
         others: 0,
         left_over: Vec::new(),
+        shooter: None,
         told: Vec::new(),
     })));
     story.hear(&Event::ChunkDone);

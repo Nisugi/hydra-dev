@@ -486,6 +486,102 @@ fn a_creatures_cast_is_one_attack_and_its_result_may_come_after_the_prompt() {
     assert_eq!(inbound[0].outcomes, [OutcomeKind::Fumble]);
 }
 
+/// Lines read at last: another's coup de grace, the wall of wind, and a
+/// dodge told of another.
+#[test]
+fn anothers_coup_the_wall_of_wind_and_anothers_dodge() {
+    let warden = bolded(55, "warden", "the triton warden");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!("Nisugi lunges towards {warden}, most likely intending to finish her off!"),
+            "[SMR result: 244 (Open d100: 54, Bonus: 105)]",
+        ],
+    );
+    assert_eq!(facts.events[0].name, "coup_de_grace", "{facts:#?}");
+    assert!(!facts.events[0].is_ours(), "{facts:#?}");
+
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            "A wall of wind connects with you in a bone-crushing collision!",
+            "   ... 15 points of damage!",
+        ],
+    );
+    assert_eq!(facts.events[0].name, "wall_of_wind", "{facts:#?}");
+    assert_eq!(facts.events[0].total_damage(), 15, "{facts:#?}");
+    assert!(!facts.events[0].is_ours(), "{facts:#?}");
+
+    let bash = bolded(56, "shield-maiden", "a brawny gigas shield-maiden");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!(
+                "{bash} lunges forward at Dicate with her golden targe and attempts a shield bash!"
+            ),
+            "Dicate avoids the bash!",
+        ],
+    );
+    assert_eq!(facts.events[0].outcomes, [OutcomeKind::Evade], "{facts:#?}");
+}
+
+/// A shot from hiding at the character is a sniper's, at us; at another
+/// player it is no one's of ours and no player's.
+#[test]
+fn a_shot_from_hiding_at_a_player_is_a_creatures() {
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            "A brackish green arrow flies out of the shadows toward you!",
+            "  AS: +400 vs DS: +300 with AvD: +32 + d100 roll: +50 = +182",
+            "   ... and hits for 40 points of damage!",
+        ],
+    );
+    assert_eq!(facts.events.len(), 1, "{facts:#?}");
+    assert!(facts.events[0].inbound, "{facts:#?}");
+    assert!(!facts.events[0].foreign_caster, "{facts:#?}");
+
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            "A brackish green arrow flies out of the shadows toward Sprockit!",
+            "  AS: +400 vs DS: +300 with AvD: +32 + d100 roll: +50 = +182",
+            "   ... and hits for 40 points of damage!",
+        ],
+    );
+    assert_eq!(facts.events.len(), 1, "{facts:#?}");
+    assert!(!facts.events[0].foreign_caster, "{facts:#?}");
+    assert!(!facts.events[0].is_ours(), "{facts:#?}");
+}
+
+/// A dispel on the nock that kills its target leaves no shot: the flare is
+/// told in its own chunk, and nothing of it reaches the next.
+#[test]
+fn a_dispel_that_kills_on_the_nock_stays_in_its_chunk() {
+    let mastodon = bolded(702_836_362, "mastodon", "the armored battle mastodon");
+    let mut state = GameState::default();
+    let facts = run(
+        &mut state,
+        &[
+            "You nock a faewood arrow in your glowbark long bow.",
+            &format!(
+                " ** Your glowbark long bow glows brightly for a moment, consuming the magical energies around {mastodon}! **"
+            ),
+            " [SMR result: 199 (Open d100: 30, Bonus: 96)]",
+            "   ... 30 points of damage!",
+            "The arrow streaks off into the distance!",
+        ],
+    );
+    let damage: u32 = facts
+        .events
+        .iter()
+        .map(hydra_model::state::combat::AttackEvent::total_damage)
+        .sum();
+    assert_eq!(damage, 30, "{facts:#?}");
+    let next = run(&mut state, &["You are now in a defensive stance."]);
+    assert!(next.events.is_empty(), "{next:#?}");
+}
+
 /// A companion's arrow from hiding is another's attack, never a swing of
 /// ours; the plunderer's flourished swing is an attack the bark can take,
 /// and the thorns' block after it is the second swing; a room maneuver is

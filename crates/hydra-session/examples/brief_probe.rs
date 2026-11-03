@@ -137,7 +137,7 @@ fn wording(line: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_digit() { '#' } else { c })
         .collect();
-    plain.chars().take(90).collect()
+    plain.chars().take(200).collect()
 }
 
 fn audit_rows(chunk: u32, brief: &hydra_session::brief::Brief, said: u32, reader: u32) {
@@ -159,13 +159,16 @@ fn audit_rows(chunk: u32, brief: &hydra_session::brief::Brief, said: u32, reader
         Attacker::Player(_) => "player",
         Attacker::Creature => "creature",
     };
+    let defs = hydra_model::state::combat::defs::defs();
     let attack = |t: &str| {
         t.contains(" gestures at ")
             || t.starts_with("You gesture at ")
-            || (t.starts_with("You ") && (t.contains(" at ") || t.ends_with('!')))
+            || defs.any_match("attack", t)
     };
+    // A later attack in a chunk may merge into the first; lost is an attack
+    // when nothing at all is told of the chunk.
     for (at, line) in brief.lines.iter().enumerate() {
-        if attack(line) && !kept.contains(&at) {
+        if attack(line) && !kept.contains(&at) && brief.told.is_empty() && reader > 0 {
             println!("lost_attack	{who}	{chunk}	{}", wording(line));
         }
     }
@@ -174,12 +177,50 @@ fn audit_rows(chunk: u32, brief: &hydra_session::brief::Brief, said: u32, reader
         _ => None,
     });
     if let Some(at) = opener {
-        if at != 0 && !attack(&brief.lines[at]) {
+        let line = &brief.lines[at];
+        let opens = attack(line)
+            || defs.any_match("flare", line)
+            || defs.any_match("outcome", line)
+            || line.contains(" arrow after arrow ");
+        if at != 0 && !opens {
             println!("odd_opener	{who}	{chunk}	{}", wording(&brief.lines[at]));
         }
     }
     if said != reader {
         println!("damage_off	{who}	{chunk}	brief {said} reader {reader}");
+    }
+    let told: u32 = brief.told.iter().map(|t| t.damage).sum();
+    if told != reader {
+        println!("oneline_damage	{who}	{chunk}	told {told} reader {reader}");
+    }
+    if brief.told.is_empty() && reader > 0 {
+        println!(
+            "oneline_empty	{who}	{chunk}	{}",
+            wording(brief.lines.first().map_or("", String::as_str))
+        );
+    }
+    if brief.told.len() > brief.lines.len() {
+        println!(
+            "oneline_longer	{who}	{chunk}	{} for {}",
+            brief.told.len(),
+            brief.lines.len()
+        );
+    }
+    for t in &brief.told {
+        let doing = t.doing.as_str();
+        println!("oneline_doing	{who}	{chunk}	{doing}");
+        if t.target.is_none() && t.at.is_none() && !t.inbound && !doing.contains("thorns") {
+            println!("oneline_no_target	{who}	{chunk}	{doing}");
+        }
+        // A gesture with nothing after it is all the game showed.
+        let bare_gesture =
+            (doing.starts_with("cast") && !doing.contains("Grasp")) && t.roll.is_none();
+        if t.roll.is_none() && t.damage == 0 && t.outcome.is_none() && !bare_gesture && !t.killed {
+            println!("oneline_says_nothing	{who}	{chunk}	{doing}");
+        }
+        if t.ours && who != "you" {
+            println!("oneline_you_in_others	{who}	{chunk}	{doing}");
+        }
     }
     for line in &brief.left_over {
         println!("left_over	{who}	{chunk}	{}", wording(line));

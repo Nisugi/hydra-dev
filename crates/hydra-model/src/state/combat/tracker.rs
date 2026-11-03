@@ -5,12 +5,11 @@
 //! settings stores are plumbing the chunk mechanism and the session already
 //! own.
 //!
-//! # Three facts cross a chunk boundary
+//! # Two facts cross a chunk boundary
 //!
 //! | Field | Why it must survive the prompt |
 //! |---|---|
 //! | `held_cast` | *"You gesture at X."* ends a chunk; the spell's result opens the next. Held for ONE chunk, then superseded or emitted as itself. |
-//! | `held_pre_flares` | A bow's dispel fires on the NOCK and resolves before *"You fire"* prints -- in the next chunk. |
 //! | [`active_assault`](CombatTracker::active_assault) | A flurry's rounds arrive over several chunks; the opener named the only target they can strike. |
 //!
 //! The death watch (a creature an event touched, watched until a room
@@ -37,7 +36,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use super::bracket::AssaultName;
-use super::event::{AttackEvent, ChunkFacts, FlareEvent};
+use super::event::{AttackEvent, ChunkFacts};
 use super::target::Actor;
 use crate::crit::CritTables;
 use crate::state::lines::Chunk;
@@ -94,8 +93,6 @@ pub struct CombatTracker {
     pub(super) linked_names: std::collections::HashMap<String, super::target::Actor>,
     /// A bare `cast` gesture whose spell result has not arrived yet.
     pub(super) held_cast: Option<AttackEvent>,
-    /// Pre-flares no swing claimed, held for the next chunk's first swing.
-    pub(super) held_pre_flares: Vec<FlareEvent>,
     /// The open single-target multi-round attack.
     pub(super) active_assault: Option<ActiveAssault>,
     /// The volley under way: how many hails have fallen since it was
@@ -131,7 +128,6 @@ impl std::fmt::Debug for CombatTracker {
         f.debug_struct("CombatTracker")
             .field("linked_names", &self.linked_names.len())
             .field("held_cast", &self.held_cast)
-            .field("held_pre_flares", &self.held_pre_flares)
             .field("active_assault", &self.active_assault)
             .field("volley_round", &self.volley_round)
             .field("tremors", &self.tremors)
@@ -152,7 +148,6 @@ impl PartialEq for CombatTracker {
     /// this, and no `f64` here comes from anywhere but parsed digits.
     fn eq(&self, other: &Self) -> bool {
         self.held_cast == other.held_cast
-            && self.held_pre_flares == other.held_pre_flares
             && self.active_assault == other.active_assault
             && self.crit.is_some() == other.crit.is_some()
             && self.pending == other.pending
@@ -188,12 +183,6 @@ impl CombatTracker {
     #[must_use]
     pub const fn holds_a_cast(&self) -> bool {
         self.held_cast.is_some()
-    }
-
-    /// How many pre-flares are held for the next chunk.
-    #[must_use]
-    pub fn held_pre_flare_count(&self) -> usize {
-        self.held_pre_flares.len()
     }
 
     /// Chunks consumed so far.
@@ -258,13 +247,12 @@ impl CombatTracker {
 
     /// Forget everything a new connection has not re-taught.
     ///
-    /// A held cast or pre-flare belongs to a chunk the old connection never
+    /// A held cast belongs to a chunk the old connection never
     /// finished; an assault bracket cannot outlive the fight it was in.
     /// The model's own reconnect invalidation, run on the session's
     /// reconnect, calls this.
     pub fn invalidate_for_reconnect(&mut self) {
         self.held_cast = None;
-        self.held_pre_flares.clear();
         self.active_assault = None;
         self.volley_round = None;
         self.tremors = None;

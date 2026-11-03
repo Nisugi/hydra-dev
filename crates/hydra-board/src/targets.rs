@@ -651,7 +651,7 @@ mod tests {
                     status: "stunned".to_owned(),
                     shown: Some("STN".to_owned()),
                     color: Some([255, 0, 0]),
-                    background: None,
+                    background: Some([0, 0, 64]),
                 },
                 StatusLook {
                     status: "prone".to_owned(),
@@ -675,6 +675,8 @@ mod tests {
         ]);
         let words: Vec<&str> = shown.iter().map(|status| status.words.as_str()).collect();
         assert_eq!(words, ["STN", "prone", "webbed"]);
+        assert_eq!(shown[0].background, Some([0, 0, 64]));
+        assert_eq!(shown[1].background, None);
         look.shown = 2;
         assert_eq!(
             look.statuses_shown(vec![

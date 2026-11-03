@@ -22,6 +22,7 @@ pub mod player_log;
 mod queue;
 mod saves;
 pub mod settings_store;
+pub mod shots;
 pub mod steps;
 pub mod store;
 pub mod stream_rules;

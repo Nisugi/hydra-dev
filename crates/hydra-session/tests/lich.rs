@@ -102,6 +102,23 @@ async fn a_lich_started_first_sees_the_login_as_it_came() {
     running.abort();
 }
 
+/// Hydra's creature tags are for the story alone: Lich's copy of a line
+/// naming a creature is the game's, byte for byte.
+#[tokio::test(start_paused = true)]
+async fn lich_sees_nothing_of_the_creature_tags() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let mut lich = handle.lich_door().attach().expect("a Lich");
+    let running = tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let said: &[u8] = b"<crtrStatus exist=\"123\" health=\"50\" maxhealth=\"100\" hostile=\"1\"/>You see <a exist=\"123\" noun=\"troll\">a troll</a> here.\n";
+    game.say(said);
+    let first = lich.wire.next().await.expect("the game's bytes");
+    assert_eq!(first, said);
+    running.abort();
+}
+
 /// Once the session has ended, Lich's lines are lost, not held for a
 /// connection that will never come, and its copy of the game ends.
 #[tokio::test(start_paused = true)]

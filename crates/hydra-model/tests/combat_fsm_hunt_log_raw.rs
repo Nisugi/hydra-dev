@@ -511,7 +511,7 @@ mod hunt_log_defs {
     }
 
     #[test]
-    fn wraps_a_held_pre_flare_as_its_own_event_when_no_swing_follows_in_the_next_chunk() {
+    fn a_pre_flare_no_swing_follows_is_its_own_event_in_its_own_chunk() {
         let mut state = GameState::default();
         let first = run(
             &mut state,
@@ -523,9 +523,13 @@ mod hunt_log_defs {
                 "   ... 20 points of damage!",
             ],
         );
-        assert!(first.events.is_empty());
-        let f = run(&mut state, &["You are now in a defensive stance."]);
-        let got: Vec<_> = f.events.iter().map(|e| (e.name.as_str(), tid(e))).collect();
+        let got: Vec<_> = first
+            .events
+            .iter()
+            .map(|e| (e.name.as_str(), tid(e)))
+            .collect();
         assert_eq!(got, [("dispel", Some(123_956_079))]);
+        let f = run(&mut state, &["You are now in a defensive stance."]);
+        assert!(f.events.is_empty());
     }
 }

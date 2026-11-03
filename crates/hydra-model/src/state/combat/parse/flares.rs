@@ -60,7 +60,6 @@ impl Cursor<'_> {
             gloves: ours && std::mem::take(&mut self.gloves_tell),
             pre: false,
             line: ctx.index,
-            held: false,
             release_claimed: false,
         };
         // arm spell_loss cause attribution for the rest of the chunk

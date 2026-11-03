@@ -32,6 +32,9 @@ use regex::Regex;
 
 use crate::player_log::{Does, LogLink};
 
+/// The name of a player the game does not name.
+const SOMEONE: &str = "Someone";
+
 /// Who made a fight's attacks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Attacker {
@@ -97,12 +100,19 @@ pub enum BriefLine {
 /// R8 chest`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Told {
-    /// Who attacked; `None` the character.
+    /// Who attacked, when another did and the game says who.
     pub who: Option<Actor>,
-    /// What they did, up to the target: `fires at`, `casts Bane at`.
+    /// The character did.
+    pub ours: bool,
+    /// It was aimed at the character.
+    pub inbound: bool,
+    /// What they did, up to the target: `fires at`, `casts Bane at`; with
+    /// no one to say it of, what it was: `Bleed on`.
     pub doing: String,
     /// The creature; `None` when the attack names none.
     pub target: Option<Target>,
+    /// The player it was aimed at, when another.
+    pub at: Option<String>,
     /// The die and the endroll.
     pub roll: Option<(i64, i64)>,
     /// How it resolved, when that is more than the damage says.
@@ -135,6 +145,9 @@ pub struct Brief {
     pub left_over: Vec<String>,
     /// Each attack on each target, for a fight told in one line each.
     pub told: Vec<Told>,
+    /// The character known to have made a shot from hiding the game names
+    /// no one for.
+    pub shooter: Option<String>,
 }
 
 impl Brief {
@@ -204,7 +217,8 @@ impl Brief {
         };
         // The attack's first line may name its target.
         let (opening, opening_links) = lines.get(start)?;
-        if let Some((exist, noun)) = named_in(opening, opening_links, None) {
+        let first_named = named_in(opening, opening_links, None);
+        if let Some((exist, noun)) = first_named.clone() {
             builder.turn_to(&exist, &noun, start, lines[start].0);
         }
         // The opening line may state damage of its own.
@@ -232,6 +246,12 @@ impl Brief {
             turn.tell(lines, start, (&dead, &names), &mut block);
         }
         name_spells(&mut block, &builder.turns, facts);
+        // The line that looses a volley is the only one to say whose it is.
+        if let Some(at) = lines.iter().position(|(text, _)| {
+            text.contains(" arrow after arrow ") || text.contains(" bolt after bolt ")
+        }) {
+            block.insert(0, BriefLine::Line(at));
+        }
         block.extend(builder.bounty.map(BriefLine::Line));
         block.extend(builder.roundtimes.iter().copied().map(BriefLine::Roundtime));
         let left_over = left_over(lines, &builder.read, &block);
@@ -248,8 +268,61 @@ impl Brief {
             first: 0,
             others: targets,
             left_over,
-            told: told(facts, &dead),
+            told: told_of(facts, &dead, first_named),
+            shooter: None,
         })
+    }
+
+    /// A chunk that only prepares a spell, told as nothing: the cast is in
+    /// the next chunk. `None` when any line says more.
+    #[must_use]
+    pub fn of_prep(lines: &[(&str, &[LogLink])]) -> Option<Self> {
+        let (mut prep, mut attacker) = (false, None);
+        for (text, _) in lines {
+            if text.trim() == "Your spell is ready." {
+                continue;
+            }
+            if !prepares(text) {
+                return None;
+            }
+            prep = true;
+            attacker.get_or_insert_with(|| preparer(text));
+        }
+        prep.then(|| Self {
+            attacker: attacker.unwrap_or(Attacker::You),
+            lines: lines.iter().map(|(text, _)| (*text).to_owned()).collect(),
+            block: Vec::new(),
+            first: 0,
+            others: 0,
+            left_over: Vec::new(),
+            told: Vec::new(),
+            shooter: None,
+        })
+    }
+
+    /// The creature a shot from hiding was aimed at, when the fight is one
+    /// the game names no one for.
+    #[must_use]
+    pub fn unnamed_shot_at(&self) -> Option<&str> {
+        if !matches!(&self.attacker, Attacker::Player(name) if name == SOMEONE) {
+            return None;
+        }
+        self.told
+            .iter()
+            .find(|told| told.who.as_ref().is_some_and(|who| who.name == SOMEONE))
+            .and_then(|told| told.target.as_ref())
+            .map(|target| target.exist.as_str())
+    }
+
+    /// `name` made the shot from hiding this fight names no one for.
+    pub fn name_shooter(&mut self, name: &str) {
+        self.attacker = Attacker::Player(name.to_owned());
+        for who in self.told.iter_mut().filter_map(|told| told.who.as_mut()) {
+            if who.name == SOMEONE {
+                name.clone_into(&mut who.name);
+            }
+        }
+        self.shooter = Some(name.to_owned());
     }
 }
 
@@ -283,7 +356,16 @@ fn told(facts: &[ChunkFacts], dead: &[String]) -> Vec<Told> {
     facts
         .iter()
         .flat_map(|chunk| chunk.events.iter())
-        .filter(|event| event.total_damage() > 0 || !event.resolutions.is_empty())
+        .filter(|event| {
+            // A stray roll with no attack to it says nothing.
+            if event.orphan && event.total_damage() == 0 {
+                return false;
+            }
+            // A gesture at no one, a self-cast, is no attack to tell.
+            event.target.id().is_some_and(|_| event.name != "unknown")
+                || event.total_damage() > 0
+                || !event.resolutions.is_empty()
+        })
         .map(|event| {
             let ours = event.is_ours();
             let target = match &event.target {
@@ -298,19 +380,44 @@ fn told(facts: &[ChunkFacts], dead: &[String]) -> Vec<Told> {
                 .all_hits()
                 .filter_map(|hit| hit.crit.as_ref())
                 .max_by_key(|crit| crit.rank);
+            // A tick with no attacker has these for a name.
+            let who = event
+                .attacker
+                .clone()
+                .filter(|actor| !ours && !matches!(actor.name.as_str(), "environment" | "self"))
+                .or_else(|| {
+                    (event.foreign_caster && !event.inbound).then(|| Actor::unlinked(SOMEONE))
+                });
+            let form = if ours {
+                Form::You
+            } else if who.is_some() || event.foreign_caster {
+                Form::They
+            } else {
+                Form::Nobody
+            };
             Told {
-                who: if ours { None } else { event.attacker.clone() },
-                doing: doing(&event.name, ours),
+                who,
+                ours,
+                inbound: event.inbound,
+                doing: doing(&event.name, form),
+                at: match &event.target {
+                    EventTarget::Foreign(name) if name != "you" => Some(name.clone()),
+                    _ => None,
+                },
                 killed: target.as_ref().is_some_and(|t| dead.contains(&t.exist)),
                 target,
                 roll: event
                     .resolutions
                     .last()
                     .and_then(|roll| roll.roll.zip(roll.result)),
-                outcome: event
-                    .outcomes
-                    .iter()
-                    .find_map(|outcome| outcome_word(*outcome)),
+                outcome: event.outcomes.iter().find_map(|outcome| {
+                    // The arms hold; they strike no blow.
+                    if event.name == "grasp_of_the_grave" && *outcome == OutcomeKind::Hit {
+                        Some("pinned")
+                    } else {
+                        outcome_word(*outcome)
+                    }
+                }),
                 damage: event.total_damage(),
                 crit: worst.map(|crit| {
                     let kind = crit
@@ -325,20 +432,103 @@ fn told(facts: &[ChunkFacts], dead: &[String]) -> Vec<Told> {
         .collect()
 }
 
-/// What an attack the reader named `name` is called, by the character when
-/// `ours`.
-fn doing(name: &str, ours: bool) -> String {
-    let says = |you: &str, they: &str| if ours { you } else { they }.to_owned();
+/// Each attack of `facts` told in one line, `named` the creature its first line names.
+fn told_of(facts: &[ChunkFacts], dead: &[String], named: Option<(String, String)>) -> Vec<Told> {
+    named_by_the_line(without_the_silent(&told(facts, dead)), named)
+}
+
+/// `told` with an attack that names no one aimed at the creature its
+/// fight's first line names: a tick the reader has no target for.
+fn named_by_the_line(mut told: Vec<Told>, named: Option<(String, String)>) -> Vec<Told> {
+    if let Some((exist, noun)) = named {
+        for one in told.iter_mut().filter(|one| {
+            one.target.is_none() && one.at.is_none() && !one.inbound && one.who.is_none()
+        }) {
+            one.target = Some(Target {
+                exist: exist.clone(),
+                name: noun.clone(),
+                noun: noun.clone(),
+            });
+        }
+    }
+    told
+}
+
+/// `told` less each attack that says nothing of a target another attack
+/// tells of: a mug's words around the jab that did the work.
+fn without_the_silent(told: &[Told]) -> Vec<Told> {
+    let says = |one: &Told| one.roll.is_some() || one.damage > 0 || one.outcome.is_some();
+    let spoken: Vec<Option<String>> = told
+        .iter()
+        .filter(|one| says(one))
+        .map(|one| one.target.as_ref().map(|target| target.exist.clone()))
+        .collect();
+    told.iter()
+        .filter(|one| {
+            says(one)
+                || one.killed
+                || one.target.is_none()
+                || !spoken.contains(&one.target.as_ref().map(|target| target.exist.clone()))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Who an attack is told of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// The character.
+    You,
+    /// Another.
+    They,
+    /// No one: a lasting effect.
+    Nobody,
+}
+
+/// What an attack the reader named `name` is called, told of `form`.
+fn doing(name: &str, form: Form) -> String {
+    let says = |you: &str, they: &str, nobody: &str| {
+        match form {
+            Form::You => you,
+            Form::They => they,
+            Form::Nobody => nobody,
+        }
+        .to_owned()
+    };
     if let Some(spell) = spell_of(name) {
-        return format!("{} {spell} at", if ours { "cast" } else { "casts" });
+        return match form {
+            Form::You => format!("cast {spell} at"),
+            Form::They => format!("casts {spell} at"),
+            Form::Nobody => format!("{spell} on"),
+        };
     }
     match name {
-        "fire" | "hidden_fire" | "volley" => says("fire at", "fires at"),
-        "cast" => says("cast at", "casts at"),
-        "attack" | "uac" | "thrust" | "unknown" => says("attack", "attacks"),
+        "fire" | "hidden_fire" | "volley" => says("fire at", "fires at", "Shot at"),
+        "thorn_release" => says("tear away thorns", "tears away thorns", "Thorns"),
+        "cast" | "creature_spell" => says("cast at", "casts at", "Spell at"),
+        "attack" | "uac" | "thrust" | "unknown" | "natural" | "companion" => {
+            says("attack", "attacks", "Attack on")
+        }
+        "jab" => says("jab", "jabs", "Jab at"),
+        "punch" => says("punch", "punches", "Punch at"),
+        "kick" => says("kick", "kicks", "Kick at"),
+        "grapple" => says("grapple", "grapples", "Grapple on"),
+        "mug" => says("mug", "mugs", "Mugging of"),
         other => {
             let words = other.replace('_', " ");
-            format!("{} {words} on", if ours { "use" } else { "uses" })
+            match form {
+                Form::You => format!("use {words} on"),
+                Form::They => format!("uses {words} on"),
+                Form::Nobody => {
+                    let mut letters = words.chars();
+                    let first = letters.next().map(|c| c.to_ascii_uppercase());
+                    format!(
+                        "{}{} on",
+                        first.map(String::from).unwrap_or_default(),
+                        letters.as_str()
+                    )
+                }
+            }
         }
     }
 }
@@ -381,9 +571,86 @@ fn left_over(lines: &[(&str, &[LogLink])], read: &[usize], block: &[BriefLine]) 
     lines
         .iter()
         .enumerate()
-        .filter(|(at, _)| !read.contains(at) && !in_block(*at))
+        .filter(|(at, (text, _))| !read.contains(at) && !in_block(*at) && unknown_attack(text))
         .map(|(_, (text, _))| (*text).to_owned())
         .collect()
+}
+
+/// Whether `text` is a spell being prepared, not yet cast.
+fn prepares(text: &str) -> bool {
+    static PREPARES: OnceLock<Option<Regex>> = OnceLock::new();
+    finds(
+        &PREPARES,
+        r"(?x)
+          \ as\ (?:he|she|you)\ prepares?\  | \ gestures\ while\ calling\ upon
+        | \ brings\ a\ hand\ up\ to\ \w+\ lips | \ raises\ a\ hand\ while\ murmuring
+        | \ makes\ a\ (?:quick\ gesture|nearly\ imperceptible\ motion)\ while
+        | ^Ephemeral\ twists\ of\ silver-hazed\ mist | \ traces\ a\ sign\ while\ petitioning
+        | \ traces\ a\ simple\ symbol\ as | silkily\ whispers\ a\ few\ magic\ words
+        | \ murmurs\ a\ chant\ as\ a\ shadowy\ film | \ recites\ a\ series\ of\ mystical\ phrases
+        | \ whispers\ arcane\ incantations | \ grunts\ a\ short\ phrase
+        | \ folds\ \w+\ hands\ and\ deeply\ intones | \ chants\ a\ reverent\ litany
+        | \ skin\ is\ suffused\ with\ a\ subtle\ gold\ glow\ as | ^A\ faint\ blue\ glow\ surrounds
+        | ^A\ strange\ cracking\ noise\ cuts | \ as\ (?:he|she|you)\ commands?\ the\ spirits
+        | \ glowers\ and\ chants | \ clenches\ \w+\ fist\ as\ \w+\ knuckles
+        | ^Spreading\ \w+\ fingers\ wide | \ invokes\ the\ virtues\ of\ the\ stars
+        | ^You\ feel\ your\ skin\ tense
+        ",
+        text,
+    )
+}
+
+/// Who a prepare line `text` is of: the character, or the first name in it
+/// past the line's opening word.
+fn preparer(text: &str) -> Attacker {
+    if text.contains(" you ") || text.starts_with("You ") {
+        return Attacker::You;
+    }
+    let opening = text.split(' ').next().unwrap_or_default();
+    let starts_named = !matches!(
+        opening,
+        "A" | "An" | "The" | "Ephemeral" | "Delivering" | "Spreading" | "Wisps"
+    );
+    text.split(' ')
+        .skip(usize::from(!starts_named))
+        .find(|word| word.starts_with(|c: char| c.is_ascii_uppercase()))
+        .map_or_else(
+            || Attacker::Player(SOMEONE.to_owned()),
+            |word| {
+                let name = word.trim_end_matches("'s").trim_end_matches([',', '.']);
+                Attacker::Player(name.to_owned())
+            },
+        )
+}
+
+/// Whether `text` reads like a blow or how one ended, in words the combat
+/// reader has no line for. Every other line of a fight just goes.
+fn unknown_attack(text: &str) -> bool {
+    static SHAPED: OnceLock<Option<Regex>> = OnceLock::new();
+    let shaped = finds(
+        &SHAPED,
+        r"(?ix)\b(?:
+          thrusts? | swings? | slash(?:es)? | lunges? | strikes?\ (?:at|out) | hurls? | fires?
+        | snatch(?:es)? | jams? | attacks? | bites? | claws? | charges? | stabs? | kicks?
+        | punch(?:es)? | jabs? | avoids? | evades? | dodges? | misses | lash(?:es)?\ out
+        | gestures?\ at | tackles? | bash(?:es)? | damage | goes\ wide | connects
+        )\b",
+        text,
+    );
+    let defs = hydra_model::state::combat::defs::defs();
+    shaped
+        && ![
+            "attack",
+            "outcome",
+            "flare",
+            "flare_mirror",
+            "status",
+            "foreign_spell",
+            "coup_kill",
+            "redirect_prefix",
+        ]
+        .iter()
+        .any(|family| defs.any_match(family, text))
 }
 
 /// Who made the attacks `facts` tell of: the character, when any is its
@@ -404,9 +671,18 @@ fn attacker(facts: &[ChunkFacts]) -> Option<Attacker> {
             .filter(|actor| actor.is_player() || event.foreign_caster)
             .filter(|_| !event.inbound)
     });
-    Some(player.map_or(Attacker::Creature, |actor| {
-        Attacker::Player(actor.name.clone())
-    }))
+    if let Some(actor) = player {
+        return Some(Attacker::Player(actor.name.clone()));
+    }
+    // A shot from hiding at a creature is a player's, though nothing says
+    // whose.
+    if events
+        .iter()
+        .any(|event| event.foreign_caster && !event.inbound)
+    {
+        return Some(Attacker::Player(SOMEONE.to_owned()));
+    }
+    Some(Attacker::Creature)
 }
 
 /// The creatures `facts` say died, by id.
@@ -793,7 +1069,12 @@ fn passing(text: &str) -> bool {
     finds(
         &PASSING,
         r"(?x)
-          reverent\ litany | forms?\ a\ sign | ^\S+\ traces?\  | ^You\ trace\  | \bnocks?\ a
+          ^Your\ attack\ is\ hindered | \ raises\ (?:her|his|its)\ .+\ and\ throws\ | ^Several\ of\
+        | desperate\ windmilling | ^Dark\ tendrils\ lash | \ hangs\ back\ for\ a\ moment
+        | ^One\ of\ the\ vines\ surrounding | \ snatches\ up\  | ^The\ lustrous\ sphere | seems\ to\ intensify\ the
+        | ^(?:Light,\ bruising|Quick,\ powerful)\ slash | ^The\ residual\ psychic | intensifies\ the\ attack
+        | ^You\ could\ use\ this\ opportunity | bash\ connects!$ | more\ vulnerable\ to\ the\ attack
+        | reverent\ litany | forms?\ a\ sign | ^\S+\ traces?\  | ^You\ trace\  | \bnocks?\ a
         | ^The\ arrow\ breaks | ^As\ the\ figure\ vanishes
         | ^Numerous\ grotesque\ limbs | ^Your\ spell\ is\ ready | \ is\ blinded!$ | ^You\ blinded\  | ^A\ glint\ shimmers
         | ^The\ arrow\ (?:sticks|streaks) | \ glow\ rushes\ away | ^Shadows\ flit
@@ -809,6 +1090,11 @@ fn passing(text: &str) -> bool {
         | ^Thin\ tendrils\ of | ^A\ briar\ runner | necrotic\ power\ wane
         | ^\S+\ veins\ stand\ out | ^You\ feel\ drained | draw\ the\ attention\ of\ the
         | ^A\ shadowy\ figure | ^The\ violet\ haze | ^A\ sickly,\ violet\ haze
+        | shivers\ as\ the\ cold | ^You\ rifle | soft\ tinkle\ of\ rolling\ dice
+        | hasty\ search | roughly\ pats | divine\ insight | revealed\ from\ hiding
+        | considerably\ more\ powerful | moving\ light-footedly | gaze\ refocuses
+        | beginning\ to\ feel\ a\ little\ fatigued | secures\ his | ebony\ orbs
+        | layer\ of\ bark | throws\ herself\ be | ^Blood\ sprays\ from
         | ^You\ (?:evade|dodge|barely\ dodge|gracefully\ avoid|skillfully\ dodge
             |move\ slightly|move\ at\ the\ last)
         ",
