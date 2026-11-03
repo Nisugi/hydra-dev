@@ -1,0 +1,716 @@
+# An item's type, one word, from its name and noun. Three sections, read in
+# order; the first rule that fits wins, so a name the rules know outranks
+# its noun. Each entry is the type, a tab, then the name, the words or the
+# noun. Nothing fits: other.
+#
+# [names]: the whole name, as the game writes it.
+# [words]: words that appear whole and in order in the name.
+# [nouns]: the noun itself.
+#
+# Types: gem, valuable, wand, jewelry, magic, weapon, armor, skin, clothing,
+# scroll, collectible, lockpick, scarab, reagent, food, jar, boon, key, note,
+# ingot, box, junk, other.
+
+[names]
+other	slender wooden rod
+magic	dull gold coin
+magic	white flask
+magic	crystal amulet
+magic	ruby amulet
+magic	small statue
+magic	heavy quartz orb
+magic	pure potion
+magic	impure potion
+magic	small totem head
+magic	handful of fine firestone dust
+magic	gold-framed clear crystal lens
+magic	small glowing vial
+collectible	polished stone
+collectible	piece of cloudy glass
+collectible	shard of cloudy soulstone
+collectible	golden piece of eight
+collectible	ethereal chain
+collectible	ethereal pendant
+collectible	tiny ethereal orb
+collectible	marbled blue marble pestle
+collectible	small blue clay mortar
+collectible	blood-stained bandana
+collectible	antique lockpick
+collectible	sliver of rough moonstone
+collectible	fossilized shell
+collectible	meteorite chipping
+collectible	ruby shard
+collectible	luminescent sandstone chunk
+collectible	whisper of divine essence
+collectible	some grey-colored powder
+collectible	thin-lipped clear glass bottle
+collectible	Elanthian Guilds Council token
+collectible	miniature warrior figurine
+collectible	miniature rogue figurine
+collectible	miniature wizard figurine
+collectible	miniature cleric figurine
+collectible	miniature empath figurine
+collectible	miniature sorcerer figurine
+collectible	miniature ranger figurine
+collectible	miniature bard figurine
+collectible	miniature monk figurine
+collectible	miniature paladin figurine
+collectible	threaded pink pearl
+collectible	threaded grey pearl
+collectible	threaded white pearl
+collectible	threaded black pearl
+collectible	threaded green pearl
+reagent	ayanad crystal
+reagent	s'ayanad crystal
+reagent	t'ayanad crystal
+reagent	n'ayanad crystal
+reagent	small troll tooth
+reagent	large troll tooth
+reagent	elemental core
+reagent	crystal core
+reagent	crystalline globe
+valuable	petrified mammoth tusk
+valuable	petrified tiger tooth
+valuable	fossilized rolton tooth
+valuable	petrified warg fang
+valuable	disk of petrified spruce
+valuable	pinch of platinum dust
+valuable	pinch of gold dust
+valuable	pinch of electrum dust
+valuable	handful of gold dust
+valuable	dram of gold dust
+valuable	polished shark tooth
+valuable	rough slab of silver
+valuable	iron fang
+valuable	silver fang
+valuable	steel fang
+valuable	copper fang
+valuable	bronze fang
+valuable	mithril fang
+valuable	platinum fang
+valuable	gold fang
+valuable	small crystal-spoked wheel
+valuable	dark-spoked crystalline wheel
+gem	blue-green glacial core
+gem	shard of tigerfang crystal
+gem	shard of dragonmist crystal
+gem	splinter of pale dragonmist crystal
+gem	shimmertine shard
+gem	rock crystal
+gem	quartz crystal
+gem	tangerine wulfenite crystal
+gem	copper-chased azurite chunk
+gem	milky quartz eye
+gem	obsidian eye
+gem	black-cored emerald orb
+gem	small copper nugget
+gem	fossilized thrak tooth
+gem	petrified aivren egg
+gem	wickedly curved diamond fang
+
+[words]
+ingot	ingot
+gem	azurite crystal
+gem	wulfenite crystal
+gem	salt crystal
+gem	sky blue crystal
+gem	glacial core
+gem	ammolite shard
+gem	cinnabar shard
+gem	nephrite shard
+gem	alexandrite shard
+gem	everfrost shard
+magic	gold ring
+collectible	smooth stone
+collectible	cotton swathe
+skin	bundle of
+skin	mastodon trunk
+weapon	composite bow
+weapon	long bow
+weapon	short bow
+weapon	elemental bow
+weapon	morning star
+weapon	military pick
+weapon	ball and chain
+weapon	holy water sprinkler
+armor	full plate
+armor	half plate
+armor	double chain
+armor	chain mail
+armor	augmented chain
+armor	brigandine
+note	promissory note
+note	bond note
+note	mining chit
+note	Mining Company scrip
+other	voucher pack
+other	day pass
+collectible	ornate Charl statuette
+collectible	ornate Cholen statuette
+collectible	ornate Eonak statuette
+collectible	ornate Imaera statuette
+collectible	ornate Jastev statuette
+collectible	ornate Kai statuette
+collectible	ornate Koar statuette
+collectible	ornate Lorminstra statuette
+collectible	ornate Lumnis statuette
+collectible	ornate Oleani statuette
+collectible	ornate Phoen statuette
+collectible	ornate Ronan statuette
+collectible	ornate Tonis statuette
+collectible	ornate Andelas statuette
+collectible	ornate Eorgina statuette
+collectible	ornate Fash'lo'nae statuette
+collectible	ornate Ivas statuette
+collectible	ornate Luukos statuette
+collectible	ornate Marlu statuette
+collectible	ornate Mularos statuette
+collectible	ornate Sheru statuette
+collectible	ornate V'tull statuette
+collectible	ornate Gosaena statuette
+collectible	ornate Zelia statuette
+collectible	ornate Huntress statuette
+collectible	ornate Leya statuette
+collectible	ornate Onar statuette
+collectible	ornate Voln statuette
+collectible	ornate Aeia statuette
+collectible	ornate Jaston statuette
+collectible	ornate Kuon statuette
+collectible	ornate Laethe statuette
+collectible	ornate Niima statuette
+collectible	ornate Tilamaire statuette
+collectible	ornate Khaarne statuette
+collectible	ornate Amasalen statuette
+collectible	ornate Arachne statuette
+collectible	ornate Voaris statuette
+
+[nouns]
+box	box
+box	trunk
+box	coffer
+box	chest
+box	strongbox
+box	casket
+box	lockbox
+box	crate
+box	case
+box	reliquary
+wand	wand
+wand	rod
+wand	baton
+lockpick	lockpick
+scarab	scarab
+key	key
+key	lock
+note	note
+note	chit
+scroll	scroll
+scroll	palimpsest
+scroll	parchment
+scroll	paper
+scroll	papyrus
+scroll	vellum
+jar	jar
+jar	bottle
+jar	beaker
+valuable	nugget
+valuable	tusk
+valuable	shell
+valuable	plinite
+gem	mithril-bloom
+gem	faenor-bloom
+gem	rhimar-bloom
+gem	ora-bloom
+gem	vultite-bloom
+gem	razern-bloom
+gem	aranthium-bloom
+gem	thunderstone
+gem	doomstone
+gem	riftshard
+gem	geode
+gem	rosepar
+gem	firestone
+gem	bloodjewel
+gem	pearl
+gem	corestone
+gem	sard
+gem	sphene
+gem	jasper
+gem	marble
+gem	eostone
+gem	maoral
+gem	agate
+gem	amber
+gem	amethyst
+gem	blazestar
+gem	carbuncle
+gem	chalcedony
+gem	coral
+gem	despanal
+gem	diamond
+gem	emerald
+gem	feystone
+gem	garnet
+gem	gem
+gem	mica
+gem	thanot
+gem	glimaerstone
+gem	heliodor
+gem	hyacinth
+gem	jacinth
+gem	moonstone
+gem	onyx
+gem	quartz
+gem	ruby
+gem	sapphire
+gem	spinel
+gem	topaz
+gem	tourmaline
+gem	turquoise
+gem	zircon
+gem	peridot
+gem	starstone
+gem	dreamstone
+gem	deathstone
+gem	sunstone
+gem	sandsilver
+gem	bluerock
+gem	diopside
+gem	ivory
+gem	jade
+gem	bloodstone
+gem	cordierite
+gem	sardonyx
+gem	opal
+gem	stone
+gem	lapis
+gem	obsidian
+gem	beryl
+gem	azurite
+gem	spherine
+gem	wyrdshard
+gem	riftstone
+gem	aetherstone
+gem	pyrite
+gem	hematite
+gem	saewehna
+gem	wraithaline
+gem	smoldereye
+gem	mekret
+gem	roestone
+gem	auboraline
+gem	waterweb
+gem	gypsum
+gem	feldspar
+gem	nephrite
+gem	pumice
+gem	rivertear
+gem	tanzanite
+gem	idocrase
+gem	cinderstone
+gem	sandruby
+gem	bismuth
+gem	fluorite
+gem	chrysoprase
+gem	prehnite
+gem	heliotrope
+gem	viridine
+gem	crescent
+gem	duskjewel
+gem	snowstone
+gem	nightstone
+gem	hoarstone
+gem	kornerupine
+gem	glacialite
+gem	titanite
+gem	labradorite
+gem	carnelian
+gem	galena
+gem	lichstone
+gem	snowdrop
+gem	seaglass
+gem	zoisite
+gem	teardrop
+gem	oligoclase
+gem	citrine
+gem	spectrolite
+gem	chrysoberyl
+gem	bauxite
+gem	mournstone
+gem	firedrop
+gem	shard
+gem	chunk
+gem	core
+jewelry	pin
+jewelry	necklace
+jewelry	crown
+jewelry	talisman
+jewelry	pendant
+jewelry	ring
+jewelry	tiara
+jewelry	anklet
+jewelry	earring
+jewelry	earrings
+jewelry	clasp
+jewelry	bracelet
+jewelry	medallion
+jewelry	amulet
+jewelry	chalice
+jewelry	stickpin
+jewelry	brooch
+jewelry	badge
+jewelry	circlet
+jewelry	buckle
+jewelry	neckchain
+jewelry	band
+jewelry	earcuff
+jewelry	bracer
+jewelry	bracers
+jewelry	bowl
+jewelry	torc
+jewelry	ewer
+jewelry	barrette
+jewelry	flagon
+jewelry	urn
+jewelry	tray
+jewelry	cup
+jewelry	platter
+jewelry	stein
+jewelry	goblet
+jewelry	headband
+jewelry	flask
+jewelry	jug
+jewelry	pitcher
+jewelry	scepter
+jewelry	sceptre
+jewelry	armband
+jewelry	armbands
+jewelry	armlet
+jewelry	armlets
+jewelry	bangle
+jewelry	bead
+jewelry	beads
+jewelry	boutonniere
+jewelry	carcanet
+jewelry	chaplet
+jewelry	collar
+jewelry	comb
+jewelry	corsage
+jewelry	choker
+jewelry	fibula
+jewelry	fichu
+jewelry	garland
+jewelry	hairclip
+jewelry	hairpin
+jewelry	hairstick
+jewelry	hairsticks
+jewelry	leine
+jewelry	locket
+jewelry	necklet
+jewelry	pectoral
+jewelry	sautoir
+jewelry	stud
+jewelry	studs
+jewelry	trinket
+jewelry	wristlet
+jewelry	periapt
+jewelry	plate
+magic	crystal
+magic	statue
+magic	filings
+magic	triangle
+magic	granules
+magic	square
+magic	cube
+magic	sculpture
+magic	figurine
+magic	prism
+magic	statuette
+magic	orb
+magic	miniature
+magic	coin
+magic	globe
+collectible	flakes
+collectible	swathe
+collectible	glass
+skin	pelt
+skin	hide
+skin	mane
+skin	scales
+skin	skin
+skin	fur
+skin	claw
+skin	talon
+skin	tail
+skin	wing
+skin	feather
+skin	quill
+skin	paw
+skin	snout
+skin	carapace
+skin	stinger
+skin	horn
+skin	antlers
+skin	tooth
+skin	fang
+skin	ear
+skin	crest
+skin	gizzard
+skin	larva
+skin	pincer
+skin	toe
+skin	jawbone
+skin	finger
+skin	nail
+skin	scrap
+skin	spine
+skin	tentacle
+skin	plume
+skin	beak
+skin	scalp
+skin	tongue
+skin	heart
+skin	eyestalk
+skin	hoof
+skin	hooves
+skin	whisker
+skin	whiskers
+skin	shard-tail
+weapon	adze
+weapon	awl-pike
+weapon	axe
+weapon	kris
+weapon	limb-cleaver
+weapon	field-axe
+weapon	half-moon
+weapon	poignard
+weapon	shamshir
+weapon	pole-axe
+weapon	sabre
+weapon	wakizashi
+weapon	machete
+weapon	bardiche
+weapon	glaive
+weapon	scythe
+weapon	backsword
+weapon	battlesword
+weapon	blackjack
+weapon	bludgeon
+weapon	bola
+weapon	broadsword
+weapon	cestus
+weapon	claidhmore
+weapon	club
+weapon	crook
+weapon	crossbow
+weapon	crowbill
+weapon	cudgel
+weapon	dagger
+weapon	dart
+weapon	discus
+weapon	epee
+weapon	espadon
+weapon	estoc
+weapon	falchion
+weapon	fist-scythe
+weapon	flail
+weapon	flamberge
+weapon	gauche
+weapon	greataxe
+weapon	greatsword
+weapon	halberd
+weapon	hammer
+weapon	handaxe
+weapon	harpoon
+weapon	hatchet
+weapon	hook-knife
+weapon	jackblade
+weapon	javelin
+weapon	jeddart-axe
+weapon	kaskara
+weapon	katana
+weapon	katar
+weapon	khopesh
+weapon	knife
+weapon	knuckle-blade
+weapon	knuckle-duster
+weapon	lance
+weapon	langsax
+weapon	longsword
+weapon	mace
+weapon	mattock
+weapon	maul
+weapon	naginata
+weapon	net
+weapon	paingrip
+weapon	pilum
+weapon	pitchfork
+weapon	quarterstaff
+weapon	short-staff
+weapon	quoit
+weapon	rapier
+weapon	razorpaw
+weapon	runestaff
+weapon	sai
+weapon	scimitar
+weapon	sledgehammer
+weapon	spear
+weapon	spikestar
+weapon	staff
+weapon	sword
+weapon	tiger-claw
+weapon	trident
+weapon	troll-claw
+weapon	voulge
+weapon	waraxe
+weapon	warblade
+weapon	whip
+weapon	whip-blade
+weapon	yierka-spur
+weapon	yumi
+weapon	foil
+weapon	bulawa
+weapon	cleaver
+weapon	yataghan
+weapon	sapara
+weapon	scramasax
+weapon	warlance
+weapon	ahlspiess
+weapon	misericord
+weapon	star
+weapon	arrow
+weapon	arrows
+weapon	bolt
+weapon	bolts
+armor	mantlet
+armor	doublet
+armor	greathelm
+armor	greaves
+armor	aegis
+armor	shield
+armor	buckler
+armor	greatshield
+armor	armor
+armor	leather
+armor	leathers
+armor	helm
+armor	helmet
+armor	robes
+armor	hauberk
+armor	aventail
+armor	breastplate
+armor	cuirass
+armor	vambraces
+armor	gauntlets
+armor	pauldrons
+armor	chain
+clothing	breeches
+clothing	kerchief
+clothing	scarf
+clothing	skirt
+clothing	robe
+clothing	overcoat
+clothing	mantle
+clothing	bow
+clothing	dress
+clothing	sash
+clothing	belt
+clothing	gown
+clothing	bag
+clothing	bonnet
+clothing	shirt
+clothing	tunic
+clothing	hat
+clothing	kilt
+clothing	shoes
+clothing	hood
+clothing	chemise
+clothing	baldric
+clothing	bandolier
+clothing	beret
+clothing	bliaut
+clothing	bowtie
+clothing	cravat
+clothing	breechcloth
+clothing	burnoose
+clothing	capelet
+clothing	carryall
+clothing	cincher
+clothing	corset
+clothing	cloak
+clothing	cape
+clothing	greatcloak
+clothing	coat
+clothing	longcoat
+clothing	jacket
+clothing	vest
+clothing	bodice
+clothing	kirtle
+clothing	frock
+clothing	sweater
+clothing	tabard
+clothing	surcoat
+clothing	shawl
+clothing	slippers
+clothing	trousers
+clothing	pants
+clothing	leggings
+clothing	hose
+clothing	boots
+clothing	sandals
+clothing	gloves
+clothing	mittens
+clothing	socks
+clothing	sheath
+clothing	scabbard
+clothing	backpack
+clothing	sack
+clothing	tote
+clothing	pack
+clothing	rucksack
+clothing	knapsack
+clothing	haversack
+clothing	purse
+clothing	pouch
+clothing	satchel
+clothing	basket
+clothing	harness
+clothing	bandana
+clothing	ribbon
+clothing	armwrap
+clothing	cloth
+clothing	muff
+clothing	mask
+clothing	veil
+clothing	apron
+clothing	loincloth
+food	bourbon
+food	ale
+food	wine
+food	brandy
+food	whiskey
+food	mead
+food	tea
+food	doughnut
+food	tart
+food	cupcake
+food	cookie
+food	muffin
+food	apple
+food	pie
+food	bread
+food	cheese
+food	stew
+food	soup
+reagent	bezoar
+reagent	potion
+reagent	salve
+reagent	vial
+boon	boon
+junk	spring
+other	coins
+other	pass
+other	swatch
+other	kit
+other	cursebook
+other	thread

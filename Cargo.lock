@@ -2964,6 +2964,7 @@ dependencies = [
  "hydra-model",
  "hydra-net",
  "hydra-protocol",
+ "hydra-report",
  "hydra-session",
  "rusqlite",
  "tokio",

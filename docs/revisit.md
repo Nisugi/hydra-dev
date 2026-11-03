@@ -479,7 +479,65 @@ heading held in it, not over rooms alone. Open with it:
   (today, all, creatures, cap) and the Reports window's Loot family read
   it; the keeper adopts an item another character of the household saw
   under the same id within a day, so a find sold by another is credited
-  to the finder. Next: the reports grow with play.
+  to the finder. Every item row carries a `type`, one word from its noun
+  and name by the rules in `hydra-loot`'s `data/item_types.tsv` (a name
+  the rules know outranks its noun; nothing known is `other`), set as the
+  keeper makes the row and given to older rows when a recorder opens;
+  `.loot types` is the month by type. A noun the rules miss shows in that
+  report as `other`: add it to the file. Every `loot_events` row carries
+  the room (`room`, from each `<nav>`), and a sale's or an appraisal's the
+  `town` (the map's location for the room, asked through a closure the
+  table builds over `hydra_travel::shared_map`), the `bonus` in percent
+  (trading: a twelfth of the influence and trading bonuses, at most 28;
+  racial: 5 in a favouring town, `facts::FAVOURED`) and the `shop_kind`
+  (gem for a jeweler or gem dealer, furrier, pawn for a pawnbroker or a
+  keeper named bare, else other); `character_facts` is one row a change
+  (account, level, race, profession, influence bonus, trading ranks and
+  bonus, the percent they make), taken from the session's snapshot at
+  each sale or appraisal and at the first search of a session, since the
+  cap is an account's by who searches. The facts come from the state as
+  it stands: a sale before `info` and `skills` have been read gets a
+  bonus of 0, and the next sale after they are read writes a new facts
+  row. Reports are blocks (`hydra-report`): `.loot` is a card, silver by
+  source stacked and the last ten paths; `all`, `creatures` and `types`
+  tables with a Rows chart; `boxes` (`hydra-loot`'s `boxes`) the last
+  twenty with contents, coins, fetched, fee and tip, `box <id>` one whole;
+  `cap` (`value`): every item of the instance valued by the rules in
+  `value.rs` (own value from loresong, gem shop, refusal, appraisal or sale
+  with the bonus divided out; a box its coins and contents; else the price
+  book's average by name, boxes by noun), credited to the finder and
+  grouped by the finder's account from `character_facts` (a character with
+  none stands in for one), facts, by-type table, bars and a cumulative
+  Lines chart, `cap last` and `cap all`; `book` lists the book; `pace`
+  (`pace.rs`): searched rows a window of a hundred, three signals (silver
+  a search, empty share, value a search), each looter normalised to its
+  own first window, the knee marked in the chart's notes, a facts card a
+  looter, a table and the last eight weeks' totals. A Lines chart is a
+  real polyline in the window now (`draw.rs`'s `lines`, NaN breaking a
+  series that ends early; the text form prints a dash). `skin_failed`
+  rows carry what was ruined in `note` (migration 13). Not run live: every
+  report is exercised over a seeded ledger
+  (`report::tests::every_word_answers...`) but no live row has been seen.
+  The value lines are read (`state/loot.rs`'s `read_trade`, from the
+  2026-02 archive logs of Nisugi and Hypate and loottracker's patterns):
+  `loresong` (worth, quality in `note`, the gem bound by the "faint
+  resonating vibration" line), `purified`/`shattered` (the song's gem,
+  outcome in `note`), `skin_appraised` and `bundle_valued` (`worth`),
+  `bundled` (bundle id in `exist`, container in `subject`), `gem_refused`,
+  `worthless`, `sold_bulk` (the container, the silver for all), `duplicated`
+  (the source wand; the copy is met as an item when next seen), `ransomed`
+  (the Chronomage's discount), the furrier's sale as `sold` with
+  `shop_kind` furrier; a sale's or an appraisal's `shop_kind` now comes from
+  the line's shape (`Trade`), the shop's name only when the shape is new.
+  The cap values a skin or a bundle by its hand appraisal first. No live
+  row of any of these yet; the botched-skin line is matched by its opening
+  words alone, the full text never logged. Loot is never read out of
+  recordings: a fresh month gives fresh data. Left: the web page and
+  terminal draw reports as text only; the pace signal that predicts the swap best is to be judged on a
+  week of real rows. Next, in order: the value lines (loresong, gemshop,
+  purify, duplicate); skins
+  and the furrier; boxes whole; the cap by account with a learned price
+  book; loot pace; the reports as blocks with charts.
 - **The experience baseline across sessions** (`hydra-exp`'s `Tracker`):
   the first bar of a session sets the baseline, so a gain between a
   session's end and the next's first bar is not counted; seeding it from

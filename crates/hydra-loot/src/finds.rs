@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 
 use hydra_ledger::{Error, Who};
 use hydra_net::eastern;
+use hydra_report::{Block, Chart, ChartKind, Hue, Report};
 use rusqlite::{Connection, params};
 
 use crate::ascension::{Listing, listed};
@@ -231,7 +232,7 @@ fn walk(conn: &Connection, who: &Who, find: Find, week: i64, month: i64) -> Resu
 /// # Errors
 ///
 /// The ledger cannot be read.
-pub fn report(conn: &Connection, who: &Who, find: Find, now: i64) -> Result<Vec<String>, Error> {
+pub fn report(conn: &Connection, who: &Who, find: Find, now: i64) -> Result<Report, Error> {
     let today = eastern::date(now);
     let week = eastern::midnight(eastern::week_start(today));
     let month = eastern::midnight((today.0, today.1, 1));
@@ -291,9 +292,11 @@ pub fn report(conn: &Connection, who: &Who, find: Find, now: i64) -> Result<Vec<
     if find == Find::Gemstones {
         lines.extend(household(conn, &who.instance, week, month)?);
     }
+    let mut report = Report::from_lines(lines);
     if !walk.finds.is_empty() {
-        lines.push(format!("the last {}:", find.name()));
-        for found in walk.finds.iter().rev().take(SHOWN) {
+        let last: Vec<&Found> = walk.finds.iter().rev().take(SHOWN).collect();
+        let mut lines = vec![format!("the last {}:", find.name())];
+        for found in &last {
             let mut line = format!(
                 "{}  after {} searches",
                 stamp(found.at),
@@ -307,8 +310,18 @@ pub fn report(conn: &Connection, who: &Who, find: Find, now: i64) -> Result<Vec<
             }
             lines.push(line);
         }
+        report.push(Block::Text(lines));
+        #[allow(clippy::cast_precision_loss)]
+        report.push(Block::Chart(Chart::one(
+            ChartKind::Bars,
+            format!("searches before each of the last {}", find.name()),
+            "searches",
+            last.iter().rev().map(|f| stamp(f.at)).collect(),
+            last.iter().rev().map(|f| f.searches as f64).collect(),
+            Hue::Primary,
+        )));
     }
-    Ok(lines)
+    Ok(report)
 }
 
 /// Whether a character may still find a gemstone this week, in words.
@@ -459,7 +472,8 @@ mod tests {
         }
         let conn = ledger.reader().unwrap_or_else(|e| panic!("{e}"));
         let lines = report(conn.connection(), &who, Find::Gemstones, NOON)
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|e| panic!("{e}"))
+            .text();
         assert_eq!(lines[0], "Zoleta, gemstones:");
         assert_eq!(
             lines[1],
@@ -484,14 +498,16 @@ mod tests {
             lines[8],
             "2025-10-09 11:04  after 3 searches  rough crystalline geode  off giant warg"
         );
-        let dust =
-            report(conn.connection(), &who, Find::Dust, NOON).unwrap_or_else(|e| panic!("{e}"));
+        let dust = report(conn.connection(), &who, Find::Dust, NOON)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .text();
         assert_eq!(
             dust[3],
             "since the last mote of dust (2025-10-09 11:07 off giant warg): 1 searches"
         );
-        let keys =
-            report(conn.connection(), &who, Find::Keys, NOON).unwrap_or_else(|e| panic!("{e}"));
+        let keys = report(conn.connection(), &who, Find::Keys, NOON)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .text();
         assert_eq!(
             keys[3], "no key or lock on file; 7 searches counted in all",
             "every creature counts for keys"

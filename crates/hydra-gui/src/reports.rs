@@ -978,8 +978,7 @@ pub(crate) fn run(data: &Path, ask: Ask) -> Reply {
                 } else if word.eq_ignore_ascii_case("silver") {
                     hydra_silver::run_report(&ledger, &who, &command, now)
                 } else if word.eq_ignore_ascii_case("loot") {
-                    hydra_loot::run(&ledger, &who, &command, now)
-                        .map(|lines| hydra_combat_log::Out::from_text(&lines))
+                    hydra_loot::run_report(&ledger, &who, &command, now)
                 } else {
                     hydra_combat_log::run_report(&ledger, &who, &command)
                 }

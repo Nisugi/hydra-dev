@@ -43,7 +43,8 @@ impl Identity {
     }
 
     /// The item the id `exist` names, seen at `at` as `name` (its noun
-    /// `noun`): the one already known for it, or a new one made now.
+    /// `noun`): the one already known for it, or a new one made now, typed
+    /// from its noun and name.
     ///
     /// # Errors
     ///
@@ -61,9 +62,16 @@ impl Identity {
             return Ok(id);
         }
         self.conn.execute(
-            "INSERT INTO items (instance, character, name, noun, first_seen, last_seen)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            params![self.who.instance, self.who.character, name, noun, at],
+            "INSERT INTO items (instance, character, name, noun, first_seen, last_seen, type)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
+            params![
+                self.who.instance,
+                self.who.character,
+                name,
+                noun,
+                at,
+                crate::types::classify(noun, name)
+            ],
         )?;
         let id = ItemId(self.conn.last_insert_rowid());
         self.wears(id, exist, at)?;

@@ -18,6 +18,7 @@ use hydra_session::{Event, Origin, SessionHandle};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 
+use crate::facts::{Context, Facts, TownOf};
 use crate::recorder::Recorder;
 use crate::relog::{Carried, carried};
 
@@ -26,8 +27,10 @@ pub const ANSWER_WITHIN: Duration = Duration::from_secs(3);
 
 /// What the session's side hands the recorder's thread.
 enum Sent {
-    /// A loot event, at the wall clock's second.
-    Event(Box<LootEvent>, i64),
+    /// A loot event, at the wall clock's second, with what stood beside it.
+    Event(Box<LootEvent>, i64, Context),
+    /// The character's facts, as the state held them at that second.
+    Facts(Box<Facts>, i64),
     /// The connection is being made anew: every id will be new.
     Renumbered,
     /// The whole inventory, as the game answered it.
@@ -77,10 +80,17 @@ pub async fn ask_inventory(handle: &SessionHandle) -> bool {
     }
 }
 
-/// Start recording `who`'s loot on `handle`, writing to `ledger`. The
+/// Start recording `who`'s loot on `handle`, writing to `ledger`, the
+/// character played on `account`, a room's town asked of `town_of`. The
 /// task and its thread end with the session. Nothing starts when the
 /// ledger cannot be opened; that is already said elsewhere.
-pub fn start(handle: &SessionHandle, ledger: &Ledger, who: Who) {
+pub fn start(
+    handle: &SessionHandle,
+    ledger: &Ledger,
+    who: Who,
+    account: Option<String>,
+    town_of: Option<TownOf>,
+) {
     let Ok(mut recorder) = Recorder::open(ledger, who) else {
         return;
     };
@@ -90,8 +100,11 @@ pub fn start(handle: &SessionHandle, ledger: &Ledger, who: Who) {
         .spawn(move || {
             while let Some(sent) = rx.blocking_recv() {
                 match sent {
-                    Sent::Event(event, at) => {
-                        let _ = recorder.record(&event, at);
+                    Sent::Event(event, at, context) => {
+                        let _ = recorder.record_in(&event, at, &context);
+                    }
+                    Sent::Facts(facts, at) => {
+                        let _ = recorder.facts(&facts, at);
                     }
                     Sent::Renumbered => recorder.session_ended(),
                     Sent::Inventory(now, at) => {
@@ -103,19 +116,71 @@ pub fn start(handle: &SessionHandle, ledger: &Ledger, who: Who) {
         .ok();
     let handle = handle.clone();
     tokio::spawn(hydra_mem::task(hydra_mem::Part::Commands, async move {
-        listen(&handle, tx).await;
+        listen(&handle, tx, account.as_deref(), town_of.as_ref()).await;
     }));
 }
 
-/// The session's side: loot events and reconnects, into the channel.
-async fn listen(handle: &SessionHandle, tx: mpsc::Sender<Sent>) {
+/// Whether an event is a sale or an appraisal: the ones the bonus stands
+/// beside.
+const fn is_sale(event: &LootEvent) -> bool {
+    matches!(
+        event,
+        LootEvent::Appraised { .. } | LootEvent::Sold { .. } | LootEvent::SoldBulk { .. }
+    )
+}
+
+/// Whether an event is a search or a mug: the ones that make the finder
+/// known, so the facts are taken at the first of a session.
+const fn is_search(event: &LootEvent) -> bool {
+    matches!(event, LootEvent::Searched { .. } | LootEvent::Mugged { .. })
+}
+
+/// The session's side: loot events and reconnects, into the channel. The
+/// room is kept from each `<nav>`, so every event carries it; at a sale or
+/// an appraisal, and at the first search of a session, the state is asked
+/// for and the character's facts go first.
+async fn listen(
+    handle: &SessionHandle,
+    tx: mpsc::Sender<Sent>,
+    account: Option<&str>,
+    town_of: Option<&TownOf>,
+) {
     let Some((_, mut events)) = handle.join().await else {
         return;
     };
+    let mut room: Option<String> = None;
+    let mut facts_taken = false;
     loop {
         let sent = match events.recv().await {
-            Ok(Event::Loot(event)) => Sent::Event(event, hydra_net::eastern::now()),
-            Ok(Event::StateChanged(State::Reconnecting)) => Sent::Renumbered,
+            Ok(Event::Loot(event)) => {
+                let at = hydra_net::eastern::now();
+                let sale = is_sale(&event);
+                if sale || (is_search(&event) && !facts_taken) {
+                    let facts = match handle.snapshot().await {
+                        Some(snapshot) => Facts::of(&snapshot.state, account),
+                        None => Facts {
+                            account: account.map(str::to_owned),
+                            ..Facts::default()
+                        },
+                    };
+                    facts_taken = true;
+                    let context = if sale {
+                        Context::of_sale(room.as_deref(), &facts, town_of)
+                    } else {
+                        Context::in_room(room.as_deref())
+                    };
+                    if tx.send(Sent::Facts(Box::new(facts), at)).await.is_err() {
+                        return;
+                    }
+                    Sent::Event(event, at, context)
+                } else {
+                    Sent::Event(event, at, Context::in_room(room.as_deref()))
+                }
+            }
+            Ok(Event::StateChanged(State::Reconnecting)) => {
+                facts_taken = false;
+                Sent::Renumbered
+            }
             Ok(Event::StateChanged(State::Ready)) => {
                 // The login burst is over: what the character carries now,
                 // for the walk against what it carried at the last quit.
@@ -131,10 +196,15 @@ async fn listen(handle: &SessionHandle, tx: mpsc::Sender<Sent>) {
                 });
                 continue;
             }
-            Ok(Event::Frame(frame)) => match whole_answer(&frame) {
-                Some(now) => Sent::Inventory(now, hydra_net::eastern::now()),
-                None => continue,
-            },
+            Ok(Event::Frame(frame)) => {
+                if let Frame::RoomId { id } = &*frame {
+                    room.clone_from(id);
+                }
+                match whole_answer(&frame) {
+                    Some(now) => Sent::Inventory(now, hydra_net::eastern::now()),
+                    None => continue,
+                }
+            }
             Ok(event) if event.ends() => return,
             Ok(_) | Err(RecvError::Lagged(_)) => continue,
             Err(RecvError::Closed) => return,

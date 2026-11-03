@@ -258,7 +258,7 @@ impl Table {
             &self.lichs,
             self.sessions.stream_rules(),
         );
-        give_typing(&handle, &login.game_code, &character);
+        give_typing(&handle, &login.game_code, &character, &login.account);
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();
@@ -1018,7 +1018,12 @@ fn remember(dir: &std::path::Path, saved: &Saved) -> String {
 /// What is typed on the character `name` on the game `game_code` expands
 /// through its aliases (`hydra_session::alias`), and a spell typed is cast
 /// by its caster (`hydra_cast`), each from the data folder.
-pub fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name: &str) {
+pub fn give_typing(
+    handle: &hydra_session::SessionHandle,
+    game_code: &str,
+    name: &str,
+    account: &str,
+) {
     let dir = crate::account::data_dir();
     crate::sync::start(handle, dir.clone());
     crate::alias_clash::start(handle, dir.clone());
@@ -1044,7 +1049,23 @@ pub fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name:
                 &hydra_ledger::Who::new(instance, name),
             );
             hydra_silver::start(handle, writer, &hydra_ledger::Who::new(instance, name));
-            hydra_loot::start(handle, ledger, hydra_ledger::Who::new(instance, name));
+            let town_of: hydra_loot::TownOf = std::sync::Arc::new(|room: &str| {
+                let number = room.trim().parse::<i64>().ok()?;
+                let loaded = hydra_travel::shared_map().as_ref().ok()?;
+                loaded
+                    .map
+                    .ids_for_uid(hydra_travel::Uid(number))
+                    .iter()
+                    .filter_map(|id| loaded.map.room(*id))
+                    .find_map(|room| room.location.clone())
+            });
+            hydra_loot::start(
+                handle,
+                ledger,
+                hydra_ledger::Who::new(instance, name),
+                Some(account.to_owned()).filter(|account| !account.is_empty()),
+                Some(town_of),
+            );
         }
         crate::cstats_command::start_recording(handle, hydra_ledger::Who::new(instance, name));
     }

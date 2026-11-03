@@ -295,7 +295,8 @@ fn draw_chart(ui: &mut egui::Ui, chart: &Chart) {
     }
     match chart.kind {
         ChartKind::Rows => rows(ui, chart),
-        ChartKind::Bars | ChartKind::Lines => bars(ui, chart),
+        ChartKind::Bars => bars(ui, chart),
+        ChartKind::Lines => lines(ui, chart),
         ChartKind::Stacked => stacked(ui, chart),
     }
 }
@@ -353,6 +354,129 @@ fn rows(ui: &mut egui::Ui, chart: &Chart) {
 
 /// Vertical bars over the categories, a group per category when there
 /// are several series; the value and note on hover.
+/// Lines over the categories, a series a polyline, a point a category; a
+/// value that is not a number (a series ending before the others) breaks
+/// the line there. A category's note is drawn as a ring on every point
+/// at it, and said on hover with the values.
+fn lines(ui: &mut egui::Ui, chart: &Chart) {
+    let n = chart.categories.len().max(1);
+    let wide = ui.available_width().clamp(160.0, CHART_WIDE * 1.6);
+    let (rect, _) = ui.allocate_exact_size(vec2(wide, CHART_TALL + 18.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let plot = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y - 18.0));
+    let max = chart
+        .series
+        .iter()
+        .flat_map(|s| s.values.iter().copied())
+        .filter(|v| v.is_finite())
+        .fold(0.0_f64, f64::max)
+        .max(1.0);
+    let line = theme::color(ui.ctx(), Token::Line);
+    painter.line_segment(
+        [pos2(plot.min.x, plot.max.y), pos2(plot.max.x, plot.max.y)],
+        Stroke::new(1.0, line),
+    );
+    // The half line, for a chart read against a start.
+    if chart.unit == "%" && max >= 100.0 {
+        #[allow(clippy::cast_possible_truncation)]
+        let y = plot.max.y - plot.height() * (50.0 / max) as f32;
+        painter.line_segment(
+            [pos2(plot.min.x, y), pos2(plot.max.x, y)],
+            Stroke::new(1.0, line),
+        );
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let slot = plot.width() / n as f32;
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    let at = |i: usize, value: f64| {
+        pos2(
+            plot.min.x + slot * i as f32 + slot * 0.5,
+            plot.max.y - plot.height() * (value / max) as f32,
+        )
+    };
+    let ring = theme::color(ui.ctx(), Token::LineStrong);
+    for s in &chart.series {
+        let colour = hue(ui.ctx(), s.hue);
+        let mut last: Option<egui::Pos2> = None;
+        for (i, value) in s.values.iter().enumerate() {
+            if !value.is_finite() {
+                last = None;
+                continue;
+            }
+            let point = at(i, *value);
+            if let Some(from) = last {
+                painter.line_segment([from, point], Stroke::new(1.5, colour));
+            }
+            painter.circle_filled(point, 2.5, colour);
+            if chart.notes.get(i).is_some_and(|note| !note.is_empty()) {
+                painter.circle_stroke(point, 6.0, Stroke::new(1.5, ring));
+            }
+            last = Some(point);
+        }
+    }
+    line_labels(ui, &painter, chart, plot, slot, ring);
+}
+
+/// The categories under a line chart, every twelfth or so named, and
+/// what a hovered category says: each series' value there and the note.
+fn line_labels(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    chart: &Chart,
+    plot: Rect,
+    slot: f32,
+    ring: Color32,
+) {
+    let n = chart.categories.len().max(1);
+    let text_colour = theme::color(ui.ctx(), Token::Muted);
+    let font = egui::FontId::proportional(10.0);
+    let step = (n / 12).max(1);
+    for (i, category) in chart.categories.iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let x0 = plot.min.x + slot * i as f32;
+        if i.is_multiple_of(step) {
+            painter.text(
+                pos2(x0 + slot * 0.5, plot.max.y + 3.0),
+                egui::Align2::CENTER_TOP,
+                category,
+                font.clone(),
+                text_colour,
+            );
+        }
+        let hover = Rect::from_min_max(pos2(x0, plot.min.y), pos2(x0 + slot, plot.max.y));
+        let response = ui.interact(hover, ui.id().with(("line", i)), Sense::hover());
+        if response.hovered() {
+            painter.line_segment(
+                [
+                    pos2(x0 + slot * 0.5, plot.min.y),
+                    pos2(x0 + slot * 0.5, plot.max.y),
+                ],
+                Stroke::new(1.0, ring),
+            );
+            let mut said = category.clone();
+            for s in &chart.series {
+                if let Some(value) = s.values.get(i).copied().filter(|v| v.is_finite()) {
+                    let _ = write!(
+                        said,
+                        "
+{}: {} {}",
+                        s.name,
+                        words(value),
+                        chart.unit
+                    );
+                }
+            }
+            if let Some(note) = chart.notes.get(i).filter(|note| !note.is_empty()) {
+                let _ = write!(
+                    said,
+                    "
+{note}"
+                );
+            }
+            response.on_hover_text(said);
+        }
+    }
+}
 fn bars(ui: &mut egui::Ui, chart: &Chart) {
     let n = chart.categories.len().max(1);
     let wide = ui.available_width().clamp(160.0, CHART_WIDE * 1.6);

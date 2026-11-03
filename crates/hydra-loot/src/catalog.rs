@@ -30,9 +30,44 @@ pub const CATALOG: &[Entry] = &[
         blurb: "This month's creatures by what they carried: searches, silver, items, and what the items sold for",
     },
     Entry {
+        name: "Boxes",
+        words: "boxes",
+        blurb: "The last twenty boxes: from what, opened by, what was inside, coins, fetched, the pool's fee and tip",
+    },
+    Entry {
         name: "Loot cap",
         words: "cap",
-        blurb: "This month's items as appraised against what they sold for",
+        blurb: "This month's loot cap for this character's account, every find credited to its finder: estimated against realised, by type and over the month",
+    },
+    Entry {
+        name: "Loot cap, last month",
+        words: "cap last",
+        blurb: "Last month's loot cap for this character's account",
+    },
+    Entry {
+        name: "Loot cap, every account",
+        words: "cap all",
+        blurb: "This month's loot cap for every account side by side",
+    },
+    Entry {
+        name: "Price book",
+        words: "book",
+        blurb: "What each name has been worth before the bonus, on average, learned from every appraisal, sale, loresong and opened box",
+    },
+    Entry {
+        name: "Loot pace",
+        words: "pace",
+        blurb: "This week's yield by searches into the week, a looter at a time against the week's start, the knee marked; silver, empty or value",
+    },
+    Entry {
+        name: "Loot pace, last week",
+        words: "pace last",
+        blurb: "Last week's pace",
+    },
+    Entry {
+        name: "Items by type",
+        words: "types",
+        blurb: "This month's items by type: how many found, appraised at, how many sold and for how much",
     },
     Entry {
         name: "Gemstones",

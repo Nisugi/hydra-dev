@@ -38,7 +38,7 @@ pub async fn run(target: Target) -> Result<(), String> {
     let lichs = crate::lich_command::Lichs::default();
     // Terminal play keeps no stream rules: `.history export` sorts nothing again.
     crate::commands::install(&handle, &login, alone, &lichs, StreamRules::default());
-    crate::table::give_typing(&handle, &login.game_code, &login.character);
+    crate::table::give_typing(&handle, &login.game_code, &login.character, &login.account);
     lichs.once_ready(&handle, &format!("{}:{}", login.game_code, login.character));
     let cancel = session.cancel_token();
     let mut events = handle.subscribe();

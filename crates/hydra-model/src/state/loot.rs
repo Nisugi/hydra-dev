@@ -81,6 +81,14 @@
 //! lines never name. A gemstone at another's feet and a legendary treasure
 //! heralded elsewhere are witnessed, not found. A creature sent fleeing is
 //! as good as searched. A bauble smashed is what came out of it.
+//!
+//! The value lines only some characters produce are read the same way: a
+//! loresong's worth, a purify's outcome, a skin or a bundle appraised by
+//! hand, a skin bundled, the gem shop refusing an item as too valuable, a
+//! pawnbroker calling one worthless, a whole container sold at once, a
+//! wand duplicated, and a ring given up to the Chronomage's agent. A shop
+//! is known by the shape of its line ([`Trade`]): the pawnbroker glances,
+//! the jeweler examines, the furrier appraises and pays.
 
 use hydra_protocol::frame::LinkKind;
 
@@ -95,6 +103,56 @@ pub struct ItemRef {
     pub name: String,
     /// Its noun.
     pub noun: String,
+}
+
+/// The kind of shop a sale or an appraisal was at, by the shape of its
+/// line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trade {
+    /// The pawnbroker: glances at it briefly.
+    Pawn,
+    /// The jeweler or gem dealer: a careful examination.
+    Gem,
+    /// The furrier: a careful glance, then pays.
+    Furrier,
+    /// A shape not yet known.
+    Unknown,
+}
+
+impl Trade {
+    /// As the ledger writes it.
+    #[must_use]
+    pub const fn as_str(self) -> Option<&'static str> {
+        match self {
+            Self::Pawn => Some("pawn"),
+            Self::Gem => Some("gem"),
+            Self::Furrier => Some("furrier"),
+            Self::Unknown => None,
+        }
+    }
+}
+
+/// What a purify song did to a gem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purify {
+    /// It glowed and reformed, more perfect.
+    Improved,
+    /// It can be purified no further.
+    Perfect,
+    /// It shattered into fragments.
+    Shattered,
+}
+
+impl Purify {
+    /// In a word.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Improved => "improved",
+            Self::Perfect => "perfect",
+            Self::Shattered => "shattered",
+        }
+    }
 }
 
 /// One thing the game said of loot.
@@ -142,6 +200,8 @@ pub enum LootEvent {
         offered: i64,
         /// The shop, as the line named it.
         shop: String,
+        /// The kind of shop, by the line's shape.
+        trade: Trade,
     },
     /// An item sold.
     Sold {
@@ -151,6 +211,8 @@ pub enum LootEvent {
         silver: i64,
         /// The shop, as the line named it.
         shop: String,
+        /// The kind of shop, by the line's shape.
+        trade: Trade,
     },
     /// A box left at the locksmith pool.
     PoolDropped {
@@ -209,6 +271,93 @@ pub enum LootEvent {
         /// The skin, hide or part it yielded.
         yielded: ItemRef,
     },
+    /// A creature skinned badly: what it would have yielded, ruined.
+    SkinFailed {
+        /// The creature.
+        creature: ItemRef,
+        /// What was ruined, as the line names it: `warg pelt`.
+        ruined: String,
+    },
+    /// A loresong told an item's worth.
+    Loresong {
+        /// The item sung to.
+        item: ItemRef,
+        /// What it is worth, by the song.
+        worth: i64,
+        /// Its quality, as the song said it: `outstanding`.
+        quality: String,
+    },
+    /// A purify song's outcome on a gem.
+    Purified {
+        /// The gem.
+        item: ItemRef,
+        /// What the song did.
+        outcome: Purify,
+    },
+    /// A skin appraised by hand.
+    SkinAppraised {
+        /// The skin.
+        item: ItemRef,
+        /// Worth approximately.
+        worth: i64,
+        /// Its quality: `magnificent`.
+        quality: String,
+    },
+    /// A bundle of skins appraised by hand, as a whole.
+    BundleValued {
+        /// The bundle.
+        bundle: ItemRef,
+        /// The total, approximately.
+        worth: i64,
+    },
+    /// A skin put into a bundle: made into one with another, or added to
+    /// one that was.
+    Bundled {
+        /// The skin.
+        skin: ItemRef,
+        /// The bundle it joined, when the line named it.
+        bundle: Option<ItemRef>,
+        /// The container the bundle is in, when the line named it.
+        container: Option<ItemRef>,
+    },
+    /// The gem shop refused an item as too valuable today.
+    Refused {
+        /// The item offered.
+        item: ItemRef,
+        /// The shop, as the line named it.
+        shop: String,
+    },
+    /// The pawnbroker called an item worthless.
+    Worthless {
+        /// The item offered.
+        item: ItemRef,
+        /// The shop, as the line named it.
+        shop: String,
+    },
+    /// A whole container's contents sold at once, the silver for all of
+    /// them together.
+    SoldBulk {
+        /// The container.
+        container: ItemRef,
+        /// The silver paid, when the line stated it.
+        silver: Option<i64>,
+        /// The shop, as the line named it.
+        shop: String,
+        /// The kind of shop.
+        trade: Trade,
+    },
+    /// A wand duplicated: a second, almost identical, from the first.
+    Duplicated {
+        /// The wand gestured at.
+        source: ItemRef,
+    },
+    /// An item handed to the Chronomage's agent for a discount on a ticket.
+    Ransomed {
+        /// The item.
+        item: ItemRef,
+        /// The silver off the next ticket.
+        discount: i64,
+    },
 }
 
 impl LootEvent {
@@ -237,6 +386,14 @@ pub struct Loot {
     /// The creature searched, mugged or sent fleeing last: what a find the
     /// game does not name a creature for came off.
     last_creature: Option<ItemRef>,
+    /// The item a shop was asked to buy, until the shop answers.
+    offering: Option<ItemRef>,
+    /// The item a loresong is being sung to, until its worth is told.
+    singing: Option<ItemRef>,
+    /// The gem a purify song is directed at, until the song ends.
+    purifying: Option<ItemRef>,
+    /// The wand gestured at, until the duplicate solidifies.
+    gesturing: Option<ItemRef>,
 }
 
 /// How many things last held are remembered.
@@ -414,6 +571,9 @@ impl Loot {
         if self.read_find(line, text) {
             return;
         }
+        if self.read_trade(line, text) {
+            return;
+        }
         if text.starts_with("You skinned the ")
             && text.contains(", yielding ")
             && let [creature, yielded, ..] = objects(line).take(2).collect::<Vec<_>>().as_slice()
@@ -422,6 +582,18 @@ impl Loot {
                 creature: creature.clone(),
                 yielded: yielded.clone(),
             });
+        } else if (text.starts_with("You failed to skin ") || text.starts_with("You fail to skin "))
+            && text.contains(" properly.")
+            && let Some(creature) = first_object(line)
+        {
+            let ruined = text
+                .split_once(" properly.")
+                .map(|(_, rest)| rest.trim())
+                .and_then(|rest| rest.strip_prefix("The "))
+                .and_then(|rest| rest.strip_suffix(" is ruined."))
+                .unwrap_or("")
+                .to_owned();
+            self.events.push(LootEvent::SkinFailed { creature, ruined });
         } else if let Some(n) = number_after(text, "You gather the remaining ")
             && text.contains(" coins from inside ")
             && let Some(container) = objects(line).find(|object| object.noun != "coins")
@@ -439,11 +611,17 @@ impl Loot {
             let shop = text
                 .split_once(" takes the ")
                 .map_or_else(|| first_object_name(line), |(shop, _)| shop.to_owned());
+            let trade = if text.contains("inspects it carefully") {
+                Trade::Gem
+            } else {
+                Trade::Pawn
+            };
             self.events.push(LootEvent::Appraised {
                 item,
                 worth: number_after(text, "worth approximately "),
                 offered,
                 shop,
+                trade,
             });
         } else if let Some((_, rest)) = text.split_once(" takes your ")
             && let Some(tip) = number_after(text, "Your tip of ")
@@ -471,6 +649,7 @@ impl Loot {
                 item,
                 silver: n,
                 shop: shop.to_owned(),
+                trade: Trade::Pawn,
             });
         } else if let Some((shop, _)) = text.split_once(" takes the ")
             && text.contains(" for it.")
@@ -481,9 +660,173 @@ impl Loot {
                 item,
                 silver: n,
                 shop: shop.to_owned(),
+                trade: Trade::Gem,
             });
         }
     }
+
+    /// The value lines some characters produce, and the shops' other
+    /// answers: a loresong, a purify, a skin or bundle appraised by hand,
+    /// a skin bundled, the furrier's sale, a refusal, a container sold
+    /// whole, a duplicate, a ring given up. Whether `text` was one.
+    #[allow(clippy::too_many_lines)]
+    fn read_trade(&mut self, line: &ChunkLine, text: &str) -> bool {
+        if text.starts_with("You ask ") && text.contains(" would like to buy ") {
+            self.offering = first_item(line);
+        } else if text.starts_with("As you sing, you feel a faint resonating vibration from the ")
+            && text.contains(" in your hand")
+        {
+            self.singing = first_item(line);
+        } else if text.contains("In your best estimation, it's worth about ")
+            && let Some(worth) = number_after(text, "it's worth about ")
+            && let Some(item) = self.singing.take()
+        {
+            self.events.push(LootEvent::Loresong {
+                item,
+                worth,
+                quality: between(text, "and is of ", " quality").to_owned(),
+            });
+        } else if text.starts_with("You sing a melody, directing the sound of your voice at ") {
+            self.purifying = first_item(line);
+        } else if text.starts_with("In response to your voice, the ")
+            && text.contains("glows luminously")
+            && let Some(item) = self.purifying.clone()
+        {
+            self.events.push(LootEvent::Purified {
+                item,
+                outcome: Purify::Improved,
+            });
+        } else if text.contains("you sense that it cannot be purified any further")
+            && let Some(item) = self.purifying.clone()
+        {
+            self.events.push(LootEvent::Purified {
+                item,
+                outcome: Purify::Perfect,
+            });
+        } else if text.starts_with("Your focused voice causes the ")
+            && text.contains(" to shatter")
+            && let Some(item) = first_item(line).or_else(|| self.purifying.take())
+        {
+            self.purifying = None;
+            self.events.push(LootEvent::Purified {
+                item,
+                outcome: Purify::Shattered,
+            });
+        } else if text.starts_with("When the song ends, you notice ") {
+            self.purifying = None;
+        } else if text.starts_with("You turn the ")
+            && text.contains("meticulously inspecting for flaws")
+            && let Some(worth) = number_after(text, "worth approximately ")
+            && let Some(item) = first_item(line)
+        {
+            self.events.push(LootEvent::SkinAppraised {
+                item,
+                worth,
+                quality: between(text, " is of ", " quality").to_owned(),
+            });
+        } else if text.starts_with("You estimate that the total value of your ")
+            && let Some(worth) = number_after(text, "is approximately ")
+            && let Some(bundle) = first_item(line)
+        {
+            self.events.push(LootEvent::BundleValued { bundle, worth });
+        } else if text.starts_with("As you place your ")
+            && text.contains(" into a neat bundle")
+            && let [skin, container, ..] = objects(line).take(2).collect::<Vec<_>>().as_slice()
+        {
+            self.events.push(LootEvent::Bundled {
+                skin: skin.clone(),
+                bundle: None,
+                container: Some(container.clone()),
+            });
+        } else if text.starts_with("You carefully add your ")
+            && text.contains(" to your bundle of ")
+        {
+            let things: Vec<ItemRef> = objects(line).take(3).collect();
+            if let Some(skin) = things.first() {
+                self.events.push(LootEvent::Bundled {
+                    skin: skin.clone(),
+                    bundle: things.get(1).cloned(),
+                    container: things.get(2).cloned(),
+                });
+            }
+        } else if text.starts_with("You carefully arrange your two ")
+            && text.contains(" into a neat bundle")
+            && let Some(skin) = first_item(line)
+        {
+            self.events.push(LootEvent::Bundled {
+                skin,
+                bundle: None,
+                container: None,
+            });
+        } else if let Some((shop, _)) = text.split_once(" takes the ")
+            && (text.contains("gives it a careful glance, then pays you ")
+                || text.contains("scrutinizes it carefully, then ")
+                || text.contains("appraises it minutely, then "))
+            && let Some(n) = number_after(text, "you ")
+            && let Some(item) = first_item(line)
+        {
+            self.offering = None;
+            self.events.push(LootEvent::Sold {
+                item,
+                silver: n,
+                shop: shop.to_owned(),
+                trade: Trade::Furrier,
+            });
+        } else if let Some((shop, _)) = text.split_once(" says, \"Sorry, ")
+            && text.contains("not buying anything this valuable")
+            && let Some(item) = self.offering.take().or_else(|| self.appraising.take())
+        {
+            self.events.push(LootEvent::Refused {
+                item,
+                shop: shop.to_owned(),
+            });
+        } else if let Some((shop, _)) = text.split_once(" says, \"That's basically worthless here")
+            && let Some(item) = self.offering.take().or_else(|| self.appraising.take())
+        {
+            self.events.push(LootEvent::Worthless {
+                item,
+                shop: shop.to_owned(),
+            });
+        } else if let Some((shop, _)) = text.split_once(" takes the ")
+            && text.contains("inspects the contents carefully")
+            && text.contains("hands it back to you")
+            && let Some(container) = first_item(line)
+        {
+            let trade = if text.contains("removes the gems") {
+                Trade::Gem
+            } else {
+                Trade::Furrier
+            };
+            self.events.push(LootEvent::SoldBulk {
+                container,
+                silver: number_after(text, "along with "),
+                shop: shop.to_owned(),
+                trade,
+            });
+        } else if text.starts_with("You gesture at ") {
+            self.gesturing = first_item(line);
+        } else if text.starts_with("The glow fades from both objects and they solidify")
+            && let Some(source) = self.gesturing.take()
+        {
+            self.events.push(LootEvent::Duplicated { source });
+        } else if text.contains(" gleefully snatches ")
+            && text.contains(" from your outreached hand")
+            && let Some(discount) = number_after(text, "I'll charge you ")
+            && let Some(item) = first_item(line)
+        {
+            self.events.push(LootEvent::Ransomed { item, discount });
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
+/// The words of `text` between `after` and `before`, or nothing.
+fn between<'a>(text: &'a str, after: &str, before: &str) -> &'a str {
+    text.split_once(after)
+        .and_then(|(_, rest)| rest.split_once(before))
+        .map_or("", |(found, _)| found.trim())
 }
 
 impl Loot {
@@ -904,12 +1247,14 @@ mod tests {
                     worth: Some(36_042),
                     offered: 25_000,
                     shop: "He".to_owned(),
+                    trade: Trade::Pawn,
                 },
                 LootEvent::Appraised {
                     item: item("2", "a small statue", "statue"),
                     worth: None,
                     offered: 1021,
                     shop: "He".to_owned(),
+                    trade: Trade::Pawn,
                 },
             ]
         );
@@ -979,11 +1324,13 @@ mod tests {
                     item: item("3", "small statue", "statue"),
                     silver: 1021,
                     shop: "Cendadric".to_owned(),
+                    trade: Trade::Pawn,
                 },
                 LootEvent::Sold {
                     item: item("4", "gold ingot", "ingot"),
                     silver: 4500,
                     shop: "The jeweler Etaenia".to_owned(),
+                    trade: Trade::Gem,
                 },
             ]
         );
@@ -1093,6 +1440,245 @@ mod tests {
             vec![LootEvent::BaubleSmashed {
                 bauble: item("5", "a vibrant golden bauble", "bauble"),
                 items: vec![item("6", "a tiny pink vial", "vial")],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_loresong_tells_the_worth_of_the_gem_in_hand() {
+        let events = read(vec![
+            line(&[
+                "As you sing, you feel a faint resonating vibration from the ",
+                "[11 snowdrop]niveous snowdrop",
+                " in your hand, and you learn something about it...",
+            ]),
+            line(&[
+                "This is a small item, under a pound.  In your best estimation, it's worth about 5,750 silvers, and is of above average quality.",
+            ]),
+        ]);
+        assert_eq!(
+            events,
+            vec![LootEvent::Loresong {
+                item: item("11", "niveous snowdrop", "snowdrop"),
+                worth: 5_750,
+                quality: "above average".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_purify_song_improves_perfects_or_shatters() {
+        let events = read(vec![
+            line(&[
+                "You sing a melody, directing the sound of your voice at ",
+                "[12 amber]a piece of blood amber",
+                ".",
+            ]),
+            line(&[
+                "In response to your voice, the blood amber glows luminously, its crystalline structure reforming as the gem becomes more perfect.",
+            ]),
+            line(&[
+                "When the song ends, you notice the blood amber sparkles a little more and is void of some natural imperfections.",
+            ]),
+            line(&[
+                "You sing a melody, directing the sound of your voice at ",
+                "[12 amber]a piece of blood amber",
+                ".",
+            ]),
+            line(&[
+                "As the gem resonates in response to your voice, you sense that it cannot be purified any further.",
+            ]),
+            line(&[
+                "You sing a melody, directing the sound of your voice at ",
+                "[13 heliodor]a vibrant titian heliodor",
+                ".",
+            ]),
+            line(&[
+                "Your focused voice causes the ",
+                "[13 heliodor]titian heliodor",
+                " to shatter into thousands of fragments!",
+            ]),
+        ]);
+        let amber = item("12", "a piece of blood amber", "amber");
+        assert_eq!(
+            events,
+            vec![
+                LootEvent::Purified {
+                    item: amber.clone(),
+                    outcome: Purify::Improved,
+                },
+                LootEvent::Purified {
+                    item: amber,
+                    outcome: Purify::Perfect,
+                },
+                LootEvent::Purified {
+                    item: item("13", "titian heliodor", "heliodor"),
+                    outcome: Purify::Shattered,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn skins_appraised_bundled_and_sold_to_the_furrier() {
+        let events = read(vec![
+            line(&[
+                "You turn the ",
+                "[21 plume]valravn plume",
+                " over in your hands, meticulously inspecting for flaws.  You estimate that the ",
+                "[21 plume]valravn plume",
+                " is of magnificent quality and worth approximately 2,100 silvers!",
+            ]),
+            line(&[
+                "As you place your ",
+                "[21 plume]valravn plume",
+                " inside your ",
+                "[30 shroud]plumille shroud",
+                ", you notice another plume inside the shroud and carefully arrange the two valravn plumes into a neat bundle.",
+            ]),
+            line(&[
+                "You carefully add your ",
+                "[22 plume]valravn plume",
+                " to your bundle of ",
+                "[31 plumes]valravn plumes",
+                " inside your ",
+                "[30 shroud]plumille shroud",
+                ".",
+            ]),
+            line(&[
+                "You estimate that the total value of your ",
+                "[31 plumes]valravn plumes",
+                " is approximately 6,300 silvers.",
+            ]),
+            line(&[
+                "You ask ",
+                "[-5 Ragnoz]Ragnoz",
+                " if he would like to buy ",
+                "[23 hide]a darkened triton hide",
+                ".",
+            ]),
+            line(&[
+                "[-5 Ragnoz]Ragnoz",
+                " takes the ",
+                "[23 hide]triton hide",
+                ", gives it a careful glance, then pays you 1,450 silvers.",
+            ]),
+        ]);
+        assert_eq!(
+            events,
+            vec![
+                LootEvent::SkinAppraised {
+                    item: item("21", "valravn plume", "plume"),
+                    worth: 2_100,
+                    quality: "magnificent".to_owned(),
+                },
+                LootEvent::Bundled {
+                    skin: item("21", "valravn plume", "plume"),
+                    bundle: None,
+                    container: Some(item("30", "plumille shroud", "shroud")),
+                },
+                LootEvent::Bundled {
+                    skin: item("22", "valravn plume", "plume"),
+                    bundle: Some(item("31", "valravn plumes", "plumes")),
+                    container: Some(item("30", "plumille shroud", "shroud")),
+                },
+                LootEvent::BundleValued {
+                    bundle: item("31", "valravn plumes", "plumes"),
+                    worth: 6_300,
+                },
+                LootEvent::Sold {
+                    item: item("23", "triton hide", "hide"),
+                    silver: 1_450,
+                    shop: "Ragnoz".to_owned(),
+                    trade: Trade::Furrier,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shop_s_other_answers_a_duplicate_and_a_ring_given_up() {
+        let events = read(vec![
+            line(&[
+                "You ask ",
+                "[-6 Kahlyr]Kahlyr",
+                " if she would like to buy ",
+                "[41 sapphire]a faceted wyrm's heart sapphire",
+                ".",
+            ]),
+            line(&[
+                "The jeweler ",
+                "[-6 Kahlyr]Kahlyr",
+                " says, \"Sorry, Nisugi, I'm not buying anything this valuable today.  Maybe tomorrow.\"",
+            ]),
+            line(&[
+                "You ask ",
+                "[-7 Walsor]Walsor Gryhm",
+                " if he would like to buy ",
+                "[42 cloth]a wrapped swaddling cloth",
+                ".",
+            ]),
+            line(&[
+                "[-7 Walsor]Walsor Gryhm",
+                " says, \"That's basically worthless here, Nisugi.  Maybe you can find a buyer somewhere in town, but I doubt it.\"",
+            ]),
+            line(&[
+                "The jeweler ",
+                "[-6 Kahlyr]Kahlyr",
+                " takes the ",
+                "[43 pack]spidersilk pack",
+                ", inspects the contents carefully, and removes the gems she is interested in.  She hands it back to you along with 12,400 silver.",
+            ]),
+            line(&["You gesture at ", "[44 wand]a white starstone wand", "."]),
+            line(&[
+                "The glow fades from both objects and they solidify, looking almost identical to the original, and feeling a little lighter.",
+            ]),
+            line(&[
+                "A lithe female agent gleefully snatches ",
+                "[45 ring]a wide gold ring",
+                " from your outreached hand and exclaims, \"My employers will be most pleased to have this back in their possession.  In return I'll charge you 500 silvers less for your next travel ticket.\"",
+            ]),
+        ]);
+        assert_eq!(
+            events,
+            vec![
+                LootEvent::Refused {
+                    item: item("41", "a faceted wyrm's heart sapphire", "sapphire"),
+                    shop: "The jeweler Kahlyr".to_owned(),
+                },
+                LootEvent::Worthless {
+                    item: item("42", "a wrapped swaddling cloth", "cloth"),
+                    shop: "Walsor Gryhm".to_owned(),
+                },
+                LootEvent::SoldBulk {
+                    container: item("43", "spidersilk pack", "pack"),
+                    silver: Some(12_400),
+                    shop: "The jeweler Kahlyr".to_owned(),
+                    trade: Trade::Gem,
+                },
+                LootEvent::Duplicated {
+                    source: item("44", "a white starstone wand", "wand"),
+                },
+                LootEvent::Ransomed {
+                    item: item("45", "a wide gold ring", "ring"),
+                    discount: 500,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_skin_that_failed_names_the_creature_and_what_was_ruined() {
+        let events = read(vec![line(&[
+            "You failed to skin ",
+            "[875048660 warg]a niveous giant warg",
+            " properly.  The warg pelt is ruined.",
+        ])]);
+        assert_eq!(
+            events,
+            vec![LootEvent::SkinFailed {
+                creature: item("875048660", "a niveous giant warg", "warg"),
+                ruined: "warg pelt".to_owned(),
             }]
         );
     }

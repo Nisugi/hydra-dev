@@ -17,6 +17,7 @@ use hydra_ledger::{Error, Ledger, Who};
 use hydra_model::state::loot::{ItemRef, LootEvent};
 use rusqlite::params;
 
+use crate::facts::{Context, Facts, shop_kind};
 use crate::identity::{Identity, ItemId};
 use crate::pool::Pool;
 use crate::relog::{Carried, walk};
@@ -27,6 +28,9 @@ pub struct Recorder {
     keeper: Identity,
     who: Who,
     pool: Pool,
+    /// What stands beside the event being recorded: its room, and for a
+    /// sale or an appraisal the town and the bonus.
+    context: Context,
 }
 
 /// One `loot_events` row before it is written.
@@ -36,7 +40,13 @@ struct Row<'a> {
     /// `appraised`, `sold`, `pool_dropped`, `pool_returned`,
     /// `pool_returned_ambiguous`, `dust_found`, `gemstone_found`,
     /// `gemstone_seen`, `legendary_found`, `legendary_seen`, `fled`,
-    /// `bauble_smashed`, `skinned`.
+    /// `bauble_smashed`, `skinned`, `skin_failed` (`note` what was ruined),
+    /// `loresong` (`amount` the worth, `note` the quality), `purified` and
+    /// `shattered` (`note` the outcome), `skin_appraised` and
+    /// `bundle_valued` (`worth`, `note` the quality), `bundled` (`exist` the
+    /// bundle's id, `subject` the container), `gem_refused`, `worthless`,
+    /// `sold_bulk` (the container, `amount` for all), `duplicated` (the
+    /// source wand), `ransomed` (`amount` the discount).
     kind: &'a str,
     /// The item it is about, when it is about one.
     item: Option<ItemId>,
@@ -48,6 +58,20 @@ struct Row<'a> {
     amount: Option<i64>,
     /// What a shop said an item is worth, beyond its offer.
     worth: Option<i64>,
+    /// A word more: what a failed skinning ruined, a loresong's or a
+    /// skin's quality, a purify's outcome.
+    note: Option<&'a str>,
+    /// The kind of shop, by the line's shape, when a sale's or an
+    /// appraisal's line said; else the shop's name decides.
+    shop_kind: Option<&'static str>,
+}
+
+impl<'a> Row<'a> {
+    /// The row with its note.
+    fn with_note(mut self, note: &'a str) -> Self {
+        self.note = (!note.is_empty()).then_some(note);
+        self
+    }
 }
 
 /// An object's name as a subject: its name, or its noun when the game gave
@@ -68,16 +92,56 @@ impl Recorder {
     /// The ledger cannot be opened for writing.
     pub fn open(ledger: &Ledger, who: Who) -> Result<Self, Error> {
         let keeper = Identity::open(ledger, who.clone())?;
+        crate::types::backfill(keeper.connection())?;
         let pool = replayed_pool(&keeper, &who)?;
-        Ok(Self { keeper, who, pool })
+        Ok(Self {
+            keeper,
+            who,
+            pool,
+            context: Context::default(),
+        })
     }
 
-    /// The event, heard at `at`, written.
+    /// The event, heard at `at`, written, with nothing known of where.
     ///
     /// # Errors
     ///
     /// The ledger cannot be written.
     pub fn record(&mut self, event: &LootEvent, at: i64) -> Result<(), Error> {
+        self.record_in(event, at, &Context::default())
+    }
+
+    /// The character's facts at `at`, written when they changed.
+    ///
+    /// # Errors
+    ///
+    /// The ledger cannot be written.
+    pub fn facts(&self, facts: &Facts, at: i64) -> Result<(), Error> {
+        facts.record(self.keeper.connection(), &self.who, at)?;
+        Ok(())
+    }
+
+    /// The event, heard at `at` in `context`, written: every row of it
+    /// carries the room, and a sale's or an appraisal's the town, the
+    /// bonus and the kind of shop.
+    ///
+    /// # Errors
+    ///
+    /// The ledger cannot be written.
+    pub fn record_in(
+        &mut self,
+        event: &LootEvent,
+        at: i64,
+        context: &Context,
+    ) -> Result<(), Error> {
+        self.context = context.clone();
+        let written = self.write(event, at);
+        self.context = Context::default();
+        written
+    }
+
+    /// The event's rows.
+    fn write(&mut self, event: &LootEvent, at: i64) -> Result<(), Error> {
         match event {
             LootEvent::Searched {
                 creature,
@@ -134,41 +198,21 @@ impl Recorder {
                     at,
                 )
             }
-            LootEvent::Appraised {
-                item,
-                worth,
-                offered,
-                shop,
-            } => {
-                let id = self.item(item, at)?;
-                self.insert(
-                    Row {
-                        kind: "appraised",
-                        item: Some(id),
-                        subject: Some(shop),
-                        amount: Some(*offered),
-                        worth: *worth,
-                        ..Row::default()
-                    },
-                    at,
-                )
-            }
-            LootEvent::Sold { item, silver, shop } => {
-                let id = self.item(item, at)?;
-                self.insert(
-                    Row {
-                        kind: "sold",
-                        item: Some(id),
-                        subject: Some(shop),
-                        amount: Some(*silver),
-                        ..Row::default()
-                    },
-                    at,
-                )
-            }
+            LootEvent::Appraised { .. } | LootEvent::Sold { .. } => self.shop(event, at),
+            LootEvent::Loresong { .. }
+            | LootEvent::Purified { .. }
+            | LootEvent::SkinAppraised { .. }
+            | LootEvent::BundleValued { .. }
+            | LootEvent::Bundled { .. }
+            | LootEvent::Refused { .. }
+            | LootEvent::Worthless { .. }
+            | LootEvent::SoldBulk { .. }
+            | LootEvent::Duplicated { .. }
+            | LootEvent::Ransomed { .. } => self.valued(event, at),
             LootEvent::PoolDropped { .. }
             | LootEvent::PoolReturned { .. }
-            | LootEvent::Skinned { .. } => self.pool_or_skin(event, at),
+            | LootEvent::Skinned { .. }
+            | LootEvent::SkinFailed { .. } => self.pool_or_skin(event, at),
             LootEvent::DustFound { .. }
             | LootEvent::GemstoneFound { .. }
             | LootEvent::LegendaryFound { .. }
@@ -187,8 +231,165 @@ impl Recorder {
             } => self.pool_dropped(container, *tip, *fee, at),
             LootEvent::PoolReturned { container } => self.pool_returned(container, at),
             LootEvent::Skinned { creature, yielded } => self.skinned(creature, yielded, at),
+            LootEvent::SkinFailed { creature, ruined } => self.insert(
+                Row {
+                    kind: "skin_failed",
+                    subject: Some(named(creature)),
+                    exist: Some(&creature.id),
+                    worth: None,
+                    ..Row::default()
+                }
+                .with_note(ruined),
+                at,
+            ),
             _ => Ok(()),
         }
+    }
+
+    /// A shop's appraisal or sale: the item's row, and the kind of shop by
+    /// the line's shape.
+    fn shop(&mut self, event: &LootEvent, at: i64) -> Result<(), Error> {
+        match event {
+            LootEvent::Appraised {
+                item,
+                worth,
+                offered,
+                shop,
+                trade,
+            } => {
+                let id = self.item(item, at)?;
+                self.insert(
+                    Row {
+                        kind: "appraised",
+                        item: Some(id),
+                        subject: Some(shop),
+                        amount: Some(*offered),
+                        worth: *worth,
+                        shop_kind: trade.as_str(),
+                        ..Row::default()
+                    },
+                    at,
+                )
+            }
+            LootEvent::Sold {
+                item,
+                silver,
+                shop,
+                trade,
+            } => {
+                let id = self.item(item, at)?;
+                self.insert(
+                    Row {
+                        kind: "sold",
+                        item: Some(id),
+                        subject: Some(shop),
+                        amount: Some(*silver),
+                        shop_kind: trade.as_str(),
+                        ..Row::default()
+                    },
+                    at,
+                )
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// A value line: a loresong, a purify, a skin or bundle appraised by
+    /// hand, a skin bundled, a refusal, a container sold whole, a wand
+    /// duplicated, a ring given up.
+    fn valued(&mut self, event: &LootEvent, at: i64) -> Result<(), Error> {
+        let row = match event {
+            LootEvent::Loresong {
+                item,
+                worth,
+                quality,
+            } => Row {
+                kind: "loresong",
+                item: Some(self.item(item, at)?),
+                amount: Some(*worth),
+                ..Row::default()
+            }
+            .with_note(quality),
+            LootEvent::Purified { item, outcome } => Row {
+                kind: if *outcome == hydra_model::state::loot::Purify::Shattered {
+                    "shattered"
+                } else {
+                    "purified"
+                },
+                item: Some(self.item(item, at)?),
+                ..Row::default()
+            }
+            .with_note(outcome.as_str()),
+            LootEvent::SkinAppraised {
+                item,
+                worth,
+                quality,
+            } => Row {
+                kind: "skin_appraised",
+                item: Some(self.item(item, at)?),
+                worth: Some(*worth),
+                ..Row::default()
+            }
+            .with_note(quality),
+            LootEvent::BundleValued { bundle, worth } => Row {
+                kind: "bundle_valued",
+                item: Some(self.item(bundle, at)?),
+                worth: Some(*worth),
+                ..Row::default()
+            },
+            LootEvent::Bundled {
+                skin,
+                bundle,
+                container,
+            } => Row {
+                kind: "bundled",
+                item: Some(self.item(skin, at)?),
+                subject: container.as_ref().map(named),
+                exist: bundle.as_ref().map(|b| b.id.as_str()),
+                ..Row::default()
+            },
+            LootEvent::Refused { item, shop } => Row {
+                kind: "gem_refused",
+                item: Some(self.item(item, at)?),
+                subject: Some(shop),
+                shop_kind: Some("gem"),
+                ..Row::default()
+            },
+            LootEvent::Worthless { item, shop } => Row {
+                kind: "worthless",
+                item: Some(self.item(item, at)?),
+                subject: Some(shop),
+                shop_kind: Some("pawn"),
+                ..Row::default()
+            },
+            LootEvent::SoldBulk {
+                container,
+                silver,
+                shop,
+                trade,
+            } => Row {
+                kind: "sold_bulk",
+                item: Some(self.item(container, at)?),
+                subject: Some(shop),
+                amount: *silver,
+                shop_kind: trade.as_str(),
+                ..Row::default()
+            },
+            LootEvent::Duplicated { source } => Row {
+                kind: "duplicated",
+                item: Some(self.item(source, at)?),
+                ..Row::default()
+            },
+            LootEvent::Ransomed { item, discount } => Row {
+                kind: "ransomed",
+                item: Some(self.item(item, at)?),
+                subject: Some("the Chronomage's agent"),
+                amount: Some(*discount),
+                ..Row::default()
+            },
+            _ => return Ok(()),
+        };
+        self.insert(row, at)
     }
 
     /// A creature skinned: what it yielded, an item of its own.
@@ -303,6 +504,8 @@ impl Recorder {
                 exist: Some(&container.id),
                 amount: Some(fee),
                 worth: Some(tip),
+                note: None,
+                shop_kind: None,
             },
             at,
         )
@@ -427,10 +630,19 @@ impl Recorder {
     }
 
     fn insert(&self, row: Row<'_>, at: i64) -> Result<(), Error> {
+        let sale = matches!(row.kind, "appraised" | "sold" | "sold_bulk");
+        let (bonus, town) = if sale {
+            (self.context.bonus, self.context.town.as_deref())
+        } else {
+            (None, None)
+        };
+        let kind = row
+            .shop_kind
+            .or_else(|| sale.then(|| row.subject.map(shop_kind)).flatten());
         self.keeper.connection().execute(
             "INSERT INTO loot_events (at, instance, character, kind, item_id, subject, exist,
-                amount, worth)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                amount, worth, bonus, town, shop_kind, room, note)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 at,
                 self.who.instance,
@@ -441,6 +653,11 @@ impl Recorder {
                 row.exist,
                 row.amount,
                 row.worth,
+                bonus,
+                town,
+                kind,
+                self.context.room.as_deref(),
+                row.note,
             ],
         )?;
         Ok(())
@@ -481,6 +698,7 @@ fn replayed_pool(keeper: &Identity, who: &Who) -> Result<Pool, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hydra_model::state::loot::Trade;
 
     /// A row read back: kind, item, subject, amount.
     type Read = (String, Option<i64>, Option<String>, Option<i64>);
@@ -531,6 +749,94 @@ mod tests {
         (kind.to_owned(), item, Some(subject.to_owned()), amount)
     }
 
+    /// A row's kind, room, town, bonus and shop kind, as read back.
+    type SaleRead = (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<i64>,
+        Option<String>,
+    );
+
+    #[test]
+    fn a_sale_carries_the_room_the_town_the_bonus_and_the_shop_s_kind() {
+        let scratch = Scratch::new("context");
+        let ledger = Ledger::open(scratch.file()).unwrap_or_else(|e| panic!("{e}"));
+        let mut recorder =
+            Recorder::open(&ledger, Who::new("prime", "Nisugi")).unwrap_or_else(|e| panic!("{e}"));
+        let wand = item("1", "smooth amber wand", "wand");
+        recorder
+            .record_in(
+                &LootEvent::Searched {
+                    creature: item("9", "gigas berserker", "berserker"),
+                    silver: Some(100),
+                    items: vec![wand.clone()],
+                },
+                10,
+                &Context::in_room(Some("7120")),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        let context = Context {
+            room: Some("3030".to_owned()),
+            town: Some("Wehnimer's Landing".to_owned()),
+            bonus: Some(17),
+        };
+        recorder
+            .record_in(
+                &LootEvent::Sold {
+                    item: wand,
+                    silver: 1_170,
+                    shop: "Cendadric".to_owned(),
+                    trade: Trade::Pawn,
+                },
+                20,
+                &context,
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        let conn = ledger.writing().unwrap_or_else(|e| panic!("{e}"));
+        let rows: Vec<SaleRead> = conn
+            .prepare("SELECT kind, room, town, bonus, shop_kind FROM loot_events ORDER BY id")
+            .unwrap_or_else(|e| panic!("{e}"))
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })
+            .unwrap_or_else(|e| panic!("{e}"))
+            .collect::<Result<_, _>>()
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "searched".to_owned(),
+                    Some("7120".to_owned()),
+                    None,
+                    None,
+                    None
+                ),
+                (
+                    "found".to_owned(),
+                    Some("7120".to_owned()),
+                    None,
+                    None,
+                    None
+                ),
+                (
+                    "sold".to_owned(),
+                    Some("3030".to_owned()),
+                    Some("Wehnimer's Landing".to_owned()),
+                    Some(17),
+                    Some("pawn".to_owned())
+                ),
+            ]
+        );
+    }
+
     #[test]
     fn an_item_found_appraised_and_sold_is_one_item() {
         let scratch = Scratch::new("recorder");
@@ -554,6 +860,7 @@ mod tests {
                     worth: None,
                     offered: 4000,
                     shop: shop.to_owned(),
+                    trade: Trade::Gem,
                 },
                 200,
             ),
@@ -562,6 +869,7 @@ mod tests {
                     item: ruby,
                     silver: 4000,
                     shop: shop.to_owned(),
+                    trade: Trade::Gem,
                 },
                 300,
             ),

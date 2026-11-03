@@ -563,7 +563,12 @@ impl Chart {
             let mut line = format!("  {category:<wide$}");
             for s in &self.series {
                 let value = s.values.get(i).copied().unwrap_or(0.0);
-                let _ = write!(line, "  {} {:>9}", text_bar(value, max), value_words(value));
+                if value.is_finite() {
+                    let _ = write!(line, "  {} {:>9}", text_bar(value, max), value_words(value));
+                } else {
+                    // A series that ends before the others: nothing here.
+                    let _ = write!(line, "  {} {:>9}", text_bar(0.0, max), "-");
+                }
             }
             if let Some(note) = self.notes.get(i).filter(|n| !n.is_empty()) {
                 let _ = write!(line, "  {note}");

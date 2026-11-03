@@ -455,6 +455,42 @@ const MIGRATIONS: &[&str] = &[
                     WHEN n.name LIKE '%\\_dot' ESCAPE '\\' THEN substr(n.name, 1, length(n.name) - 4)
                     ELSE substr(n.name, 1, length(n.name) - 5)
                 END FROM names n WHERE n.id = flare_rows.name_id) || '%');",
+    // 11: an item's type, one word from its noun and name (gem, wand,
+    // skin, box and the rest), so the reports break down by it. Set as an
+    // item is made; a row from before is given its word when a loot
+    // recorder opens.
+    "ALTER TABLE items ADD COLUMN type TEXT;",
+    // 12: what stood beside a sale or an appraisal: `bonus`, the trading
+    // and racial bonus in percent the character sold under, so the base
+    // value is the amount with it divided out; `town`, where; `shop_kind`,
+    // pawn, gem, furrier or other; and `room`, the game's room id, on any
+    // event the room was known for. `character_facts` is what the cap is
+    // figured from, one row when any of it changes: the account (the cap
+    // is an account's, by who searches), level, race, profession, the
+    // influence bonus, trading ranks and bonus, and the trading bonus in
+    // percent they make.
+    "ALTER TABLE loot_events ADD COLUMN bonus INTEGER;
+    ALTER TABLE loot_events ADD COLUMN town TEXT;
+    ALTER TABLE loot_events ADD COLUMN shop_kind TEXT;
+    ALTER TABLE loot_events ADD COLUMN room TEXT;
+    CREATE TABLE character_facts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        account TEXT,
+        level INTEGER,
+        race TEXT,
+        profession TEXT,
+        influence_bonus INTEGER,
+        trading_ranks INTEGER,
+        trading_bonus INTEGER,
+        bonus INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX character_facts_who ON character_facts(instance, character, at);",
+    // 13: a word more on an event: what a failed skinning ruined
+    // (`skin_failed`, `subject` the creature).
+    "ALTER TABLE loot_events ADD COLUMN note TEXT;",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the
@@ -739,6 +775,24 @@ const REPAIRS: &[(&str, &str)] = &[
         CREATE INDEX loot_events_item ON loot_events(item_id, at);",
     ),
     (
+        "character_facts",
+        "CREATE TABLE character_facts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at INTEGER NOT NULL,
+            instance TEXT NOT NULL,
+            character TEXT NOT NULL,
+            account TEXT,
+            level INTEGER,
+            race TEXT,
+            profession TEXT,
+            influence_bonus INTEGER,
+            trading_ranks INTEGER,
+            trading_bonus INTEGER,
+            bonus INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX character_facts_who ON character_facts(instance, character, at);",
+    ),
+    (
         "carried",
         "CREATE TABLE carried (
             instance TEXT NOT NULL,
@@ -765,6 +819,32 @@ const COLUMN_REPAIRS: &[(&str, &str, &str)] = &[
         "transactions",
         "found_by",
         "ALTER TABLE transactions ADD COLUMN found_by TEXT",
+    ),
+    ("items", "type", "ALTER TABLE items ADD COLUMN type TEXT"),
+    (
+        "loot_events",
+        "bonus",
+        "ALTER TABLE loot_events ADD COLUMN bonus INTEGER",
+    ),
+    (
+        "loot_events",
+        "town",
+        "ALTER TABLE loot_events ADD COLUMN town TEXT",
+    ),
+    (
+        "loot_events",
+        "shop_kind",
+        "ALTER TABLE loot_events ADD COLUMN shop_kind TEXT",
+    ),
+    (
+        "loot_events",
+        "room",
+        "ALTER TABLE loot_events ADD COLUMN room TEXT",
+    ),
+    (
+        "loot_events",
+        "note",
+        "ALTER TABLE loot_events ADD COLUMN note TEXT",
     ),
 ];
 

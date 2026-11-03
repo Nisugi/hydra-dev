@@ -14,6 +14,8 @@ hydra-model = { path = "../hydra-model" }
 hydra-mem = { path = "../hydra-mem" }
 # The game's calendar: when an event happened.
 hydra-net = { path = "../hydra-net" }
+# A report as blocks: facts, tables and charts a front end draws.
+hydra-report = { path = "../hydra-report" }
 # The game's whole-inventory answer, each item with its place.
 hydra-protocol = { path = "../hydra-protocol" }
 # A session joined and its loot events heard.
