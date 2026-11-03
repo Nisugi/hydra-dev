@@ -10,9 +10,12 @@ use hydra_session::player_log::{Capture, LogSink};
 use hydra_session::{Origin, PlayerLog, Session};
 
 /// Everything queued, as `(tag, text)`.
+/// Each line logged, as its stream and its words: the blank lines a line
+/// carries in front of its text are not its words.
 fn drain(sink: &mut LogSink) -> Vec<(String, String)> {
+    use hydra_session::player_log::writer::blanks_before;
     std::iter::from_fn(|| sink.try_recv())
-        .map(|l| (l.stream, l.text))
+        .map(|l| (l.stream, blanks_before(&l.text).1.to_owned()))
         .collect()
 }
 
@@ -395,4 +398,28 @@ Obvious paths: north
         ["A hooded figure asks, \"Are you there, Tester?\""]
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A blank line the game sends is not logged as a line of its own: the
+/// next line with words on its stream carries it in front of its text,
+/// its links moved past the marks; the newline that ends a line is no
+/// blank.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_blank_line_is_carried_by_the_next_line_with_words() {
+    use hydra_session::player_log::writer;
+    let lines = linked("first\n\n\nsecond\n\n<d>east</d>\n").await;
+    let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "first",
+            &writer::with_blanks(2, "second"),
+            &writer::with_blanks(1, "east")
+        ]
+    );
+    let east = &lines[2];
+    assert_eq!(
+        (east.links[0].from, east.links[0].to),
+        (writer::BLANK.len(), writer::BLANK.len() + 4)
+    );
 }

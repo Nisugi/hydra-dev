@@ -36,6 +36,11 @@ const READ_DEADLINE: Duration = Duration::from_millis(500);
 const WRITE_DEADLINE: Duration = Duration::from_secs(5);
 /// How much one read takes.
 const READ_BUF: usize = 8 * 1024;
+/// How often the recording is handed to its files' threads while the session
+/// runs, so a Hydra killed loses at most this much of it. Minutes, not
+/// seconds: a spinning disk is not woken for every character every few
+/// seconds. `.savelogs` hands it over at once.
+pub const SAVE_EVERY: Duration = Duration::from_mins(5);
 /// How long a `quit` typed as a command waits for the game to close.
 const QUIT_EOF_DEADLINE: Duration = Duration::from_secs(10);
 /// How long the player's Lich, handed a quit, has to stop its scripts,
@@ -243,6 +248,10 @@ impl<S: ByteSource> SessionActor<S> {
         self.transition(State::Syncing);
         let mut buf = vec![0u8; READ_BUF];
         let mut senders_gone = false;
+        // From one interval out: an interval's first tick is at once.
+        let mut save =
+            tokio::time::interval_at(tokio::time::Instant::now() + SAVE_EVERY, SAVE_EVERY);
+        save.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let reason = loop {
             if let Some(failed) = self.pump().await {
                 break failed;
@@ -266,6 +275,9 @@ impl<S: ByteSource> SessionActor<S> {
                 }
                 () = tokio::time::sleep_until(self.save_deadline()), if self.persistence.deadline.is_some() => {
                     self.save_character();
+                }
+                _ = save.tick(), if self.sink.is_some() => {
+                    self.save_recording();
                 }
                 () = tokio::time::sleep_until(self.quit_deadline()), if self.quitting.is_some() => {
                     self.log("quit: the game did not close in time");
@@ -587,6 +599,9 @@ impl<S: ByteSource> SessionActor<S> {
             } => return self.write_now(line, origin, quiet, generation, reply).await,
             Inbox::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
+            }
+            Inbox::SaveRecording(reply) => {
+                let _ = reply.send(self.save_recording());
             }
             // The frames are this actor's to publish, so a stream taken here
             // starts exactly after the snapshot.
@@ -1031,6 +1046,14 @@ impl<S: ByteSource> SessionActor<S> {
         if let Some(sink) = self.sink.as_mut() {
             let _ = sink.event(line);
         }
+    }
+
+    /// Hand the recording to its files' threads, not waited on: on the
+    /// timer, and when asked. Where the wire went, when there is a recording.
+    fn save_recording(&mut self) -> Option<std::path::PathBuf> {
+        let sink = self.sink.as_mut()?;
+        let _ = sink.hand_over();
+        Some(sink.bytes_path().to_path_buf())
     }
 
     fn log_wire(&mut self, inbound: bool, bytes: &[u8]) {

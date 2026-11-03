@@ -52,6 +52,12 @@ impl App {
             if logs.own_streams != own {
                 logs.own_streams.clone_from(&own);
             }
+            // Painted by the character's highlights as they are now: built
+            // again only when the file changed.
+            let highlights = self.sessions.highlights();
+            if logs.highlights_generation() != Some(highlights.generation()) {
+                logs.highlight_with(highlights.for_character(&logs.character));
+            }
             let viewport = egui::ViewportId::from_hash_of(("log", seat.id));
             let place = logs.place.clone();
             let closed = self.placements.show(

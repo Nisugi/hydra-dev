@@ -59,6 +59,13 @@ Anything you type goes to the game, except lines that start with Hydra's
 command symbol, `.`, which are Hydra's own and never reach the game. `.help`
 lists them. If you run Lich, lines that start with `;` are Lich's.
 
+## Logs on disk
+
+Hydra keeps a player log for each character, a file a day, and records
+the wire when recording is on. Both gather in memory and go to disk every
+five minutes, and when the session ends. `.savelogs` puts the character's
+own on disk right then, and `.all .savelogs` every character's.
+
 ## Lich
 
 If you play with Lich, Hydra runs [your own Lich](start/lich.md) behind any

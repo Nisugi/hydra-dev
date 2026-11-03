@@ -543,3 +543,47 @@ fn a_past_line_is_read_back_as_the_rules_sort_it_now() {
     assert!(file.contains("[main] A warg howls."), "the file as written");
     let _ = fs::remove_dir_all(&root);
 }
+
+/// A line written with blank lines before it is read back under them,
+/// each a line of its own with no text, and its links are where they sit
+/// in the text without the marks.
+#[test]
+fn blank_lines_carried_by_a_line_are_read_back_above_it() {
+    use hydra_session::player_log::{Does, LogLink, links};
+    let root = temp_dir("blanks");
+    let rock = links::written(
+        &writer::with_blanks(2, "You see a rock."),
+        &[LogLink {
+            from: 12,
+            to: 18,
+            does: Does::Object {
+                exist: "1".to_owned(),
+                noun: "rock".to_owned(),
+                coord: None,
+            },
+        }],
+    );
+    day(
+        &root,
+        "2026-09-20",
+        &[
+            "[19:07:05.000][main] first",
+            &format!("[19:07:05.100][main] {rock}"),
+            &format!("[19:07:05.200][main] {}", writer::with_blanks(1, "last")),
+        ],
+    )
+    .unwrap();
+    let entries = reader::read_day(&root, "Nisugi", "2026-09-20").unwrap();
+    assert_eq!(
+        texts(&entries),
+        ["first", "", "", "You see a rock.", "", "last"]
+    );
+    let rock = &entries[3];
+    assert_eq!((rock.links[0].from, rock.links[0].to), (8, 14));
+    assert_eq!(
+        entries[1].at, "19:07:05.100",
+        "a blank is at its line's time"
+    );
+    assert!(entries[1].links.is_empty());
+    let _ = fs::remove_dir_all(&root);
+}

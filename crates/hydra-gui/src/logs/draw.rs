@@ -92,7 +92,13 @@ impl Logs {
     fn recent(&mut self, ui: &mut egui::Ui) {
         let goto = self.day_row(ui);
         self.filters(ui);
-        let lines = self.day_rows.of(&self.lines, self.generation, &self.view);
+        let held = self.highlights();
+        let highlights = held
+            .as_ref()
+            .map(|(generation, matcher)| (*generation, matcher.as_ref()));
+        let lines = self
+            .day_rows
+            .of(&self.lines, self.generation, &self.view, highlights);
         // Go to a time: the first line shown at or after it, marked.
         if let Some(typed) = goto {
             match time_of(&typed) {
@@ -137,6 +143,7 @@ impl Logs {
         selection_bar(ui, lines, &mut self.day_selection, self.view.show);
         let drawn = Drawn {
             show: self.view.show,
+            highlights: highlights.map(|(_, matcher)| matcher),
             // The newest kept in view, unless Find is going through them or
             // a line is marked.
             follow: self.finding.is_none() && self.spot.is_none(),
@@ -321,10 +328,14 @@ impl Logs {
             self.ask_search(&search.query, search.regex);
         }
         let mut asked = Asked::None;
+        let held = self.highlights();
+        let highlights = held
+            .as_ref()
+            .map(|(generation, matcher)| (*generation, matcher.as_ref()));
         if let Some(found) = &self.found {
             let lines = self
                 .found_rows
-                .of(&found.entries, self.generation, &self.view);
+                .of(&found.entries, self.generation, &self.view, highlights);
             let groups = around::groups(lines);
             ui.horizontal(|ui| {
                 ui.label(format!(
@@ -358,6 +369,7 @@ impl Logs {
             selection_bar(ui, lines, &mut self.found_selection, self.view.show);
             let drawn = Drawn {
                 show: self.view.show,
+                highlights: highlights.map(|(_, matcher)| matcher),
                 follow: false,
                 tall,
                 marks: None,
@@ -390,6 +402,7 @@ impl Logs {
     /// The lines around the result picked, as they were written, every
     /// class: *More* lines, *Show in day*, and × to close.
     fn context_panel(&mut self, ui: &mut egui::Ui, tall: f32) {
+        let held = self.highlights();
         let Some(context) = &mut self.context else {
             return;
         };
@@ -424,6 +437,7 @@ impl Logs {
         if let Some((rows, at)) = context.shown() {
             let drawn = Drawn {
                 show: self.view.show,
+                highlights: held.as_ref().map(|(_, matcher)| matcher.as_ref()),
                 follow: false,
                 tall: (tall - 28.0).max(60.0),
                 marks: None,
@@ -546,6 +560,11 @@ fn show_menu(ui: &mut egui::Ui, show: &mut Show) {
             .on_hover_text("Who sent a command: you, Lich, travel, a trigger...");
         ui.checkbox(&mut show.links, "Links")
             .on_hover_text("Links drawn as the story draws them, to click; plain text when off.");
+        ui.checkbox(&mut show.highlights, "Highlights")
+            .on_hover_text(
+                "Lines coloured and hidden as the highlights have them now, by their words alone; \
+             every line plain when off. Nothing sounds or shows a banner.",
+            );
     });
 }
 

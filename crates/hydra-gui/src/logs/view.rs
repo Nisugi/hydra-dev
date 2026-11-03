@@ -88,6 +88,10 @@ pub(crate) struct Show {
     /// Its links, drawn as the story draws them; plain text when off. An
     /// export never writes them.
     pub(crate) links: bool,
+    /// The highlights, as the story paints them: a line coloured as its
+    /// rules colour it, and one a rule hides left out. Every line plain
+    /// when off. An export never writes them.
+    pub(crate) highlights: bool,
 }
 
 impl Default for Show {
@@ -97,6 +101,7 @@ impl Default for Show {
             class: true,
             sender: true,
             links: true,
+            highlights: true,
         }
     }
 }
@@ -196,15 +201,32 @@ impl View {
 /// a row when *Dedup* folded it.
 pub(crate) type Shown<'a> = (&'a Entry, usize);
 
-/// The lines of `entries` that `view` shows, folded when it says.
-/// As the places of those lines in `entries`, and their counts.
-fn rows(entries: &[Entry], view: &View) -> Vec<(usize, usize)> {
+/// The highlights a window paints and hides by: the character's, as the
+/// board has them now, and the generation they are.
+pub(crate) type Highlights<'a> = Option<(u64, &'a hydra_ui::highlight::Matcher)>;
+
+/// Whether a highlight hides `entry`, as the story would hide it: by its
+/// words alone, no condition acting.
+fn hidden(entry: &Entry, highlights: Highlights<'_>) -> bool {
+    highlights.is_some_and(|(_, matcher)| {
+        matcher
+            .respond(&[hydra_ui::StyledRun::plain(&entry.text)])
+            .squelched
+    })
+}
+
+/// The lines of `entries` that `view` shows, folded when it says, and none
+/// `highlights` hides. As the places of those lines in `entries`, and
+/// their counts.
+fn rows(entries: &[Entry], view: &View, highlights: Highlights<'_>) -> Vec<(usize, usize)> {
     let mut rows: Vec<(usize, usize)> = Vec::new();
     for (at, entry) in entries.iter().enumerate() {
-        if !view.shows(entry) {
+        if !view.shows(entry) || hidden(entry, highlights) {
             continue;
         }
+        // A blank line is the game's spacing, never a repeat.
         if view.dedup
+            && !entry.text.is_empty()
             && let Some((last, count)) = rows.last_mut()
             && entries[*last].stream == entry.stream
             && entries[*last].text == entry.text
@@ -217,8 +239,14 @@ fn rows(entries: &[Entry], view: &View) -> Vec<(usize, usize)> {
     rows
 }
 
-/// What sifts the lines: the classes and senders ticked, and *Dedup*.
-type Sift = (BTreeMap<String, bool>, BTreeMap<String, bool>, bool);
+/// What sifts the lines: the classes and senders ticked, *Dedup*, and the
+/// generation of the highlights hiding lines, when they do.
+type Sift = (
+    BTreeMap<String, bool>,
+    BTreeMap<String, bool>,
+    bool,
+    Option<u64>,
+);
 
 /// What [`rows`] keeps of some lines, kept from frame to frame until the
 /// lines or the filters change: a whole day is thousands of lines, and
@@ -231,29 +259,38 @@ pub(crate) struct Filtered {
 }
 
 impl Filtered {
-    /// The lines of `entries` shown, the `generation`th set of them: sifted again
-    /// only when that or the filters changed. A view over the rows kept, so
-    /// a frame that draws a few of a day's lines copies none of the rest.
+    /// The lines of `entries` shown, the `generation`th set of them, none
+    /// `highlights` hides: sifted again only when that, the filters or the
+    /// highlights changed. A view over the rows kept, so a frame that draws
+    /// a few of a day's lines copies none of the rest.
     pub(crate) fn of<'a>(
         &'a mut self,
         entries: &'a [Entry],
         generation: u64,
         view: &View,
+        highlights: Highlights<'_>,
     ) -> Rows<'a> {
+        let hiding = highlights.map(|(generation, _)| generation);
         let fresh = self
             .key
             .as_ref()
-            .is_some_and(|(at, (ticked, senders, dedup))| {
+            .is_some_and(|(at, (ticked, senders, dedup, by))| {
                 *at == generation
                     && *ticked == view.ticked
                     && *senders == view.senders
                     && *dedup == view.dedup
+                    && *by == hiding
             });
         if !fresh {
-            self.rows = rows(entries, view);
+            self.rows = rows(entries, view, highlights);
             self.key = Some((
                 generation,
-                (view.ticked.clone(), view.senders.clone(), view.dedup),
+                (
+                    view.ticked.clone(),
+                    view.senders.clone(),
+                    view.dedup,
+                    hiding,
+                ),
             ));
         }
         Rows {

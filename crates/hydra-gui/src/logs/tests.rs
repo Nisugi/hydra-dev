@@ -63,7 +63,7 @@ fn a_line_is_shown_by_its_class_and_dedup_folds_a_run() {
         entry("spells", "Piranha (82 roisaen)"),
     ];
     let mut sifted = Filtered::default();
-    let plain = sifted.of(&lines, 0, &ticking(&[("combat", false)], false));
+    let plain = sifted.of(&lines, 0, &ticking(&[("combat", false)], false), None);
     assert_eq!(
         plain.len(),
         3,
@@ -71,7 +71,7 @@ fn a_line_is_shown_by_its_class_and_dedup_folds_a_run() {
     );
 
     let mut sifted = Filtered::default();
-    let folded = sifted.of(&lines, 0, &ticking(&[], true));
+    let folded = sifted.of(&lines, 0, &ticking(&[], true), None);
     assert_eq!(folded.len(), 3);
     let first = folded.get(0).expect("a line");
     assert_eq!((first.0.text.as_str(), first.1), ("R>", 2));
@@ -99,12 +99,20 @@ fn the_rows_are_sifted_again_only_when_something_changed() {
     let other = [entry("main", "three")];
     let mut rows = Filtered::default();
     let all = View::default();
-    assert_eq!(rows.of(&day, 1, &all).len(), 2);
+    assert_eq!(rows.of(&day, 1, &all, None).len(), 2);
     let no_combat = ticking(&[("combat", false)], false);
-    assert_eq!(rows.of(&day, 1, &no_combat).len(), 1, "a filter changed");
-    assert_eq!(rows.of(&other, 2, &no_combat).len(), 1, "the lines changed");
     assert_eq!(
-        rows.of(&other, 2, &no_combat)
+        rows.of(&day, 1, &no_combat, None).len(),
+        1,
+        "a filter changed"
+    );
+    assert_eq!(
+        rows.of(&other, 2, &no_combat, None).len(),
+        1,
+        "the lines changed"
+    );
+    assert_eq!(
+        rows.of(&other, 2, &no_combat, None)
             .get(0)
             .expect("a line")
             .0
@@ -132,7 +140,7 @@ fn a_sender_not_ticked_hides_its_commands() {
     );
     view.senders.insert("lich".to_owned(), false);
     let mut sifted = Filtered::default();
-    let shown = sifted.of(&lines, 0, &view);
+    let shown = sifted.of(&lines, 0, &view, None);
     let texts: Vec<&str> = (0..shown.len())
         .filter_map(|row| shown.get(row))
         .map(|(entry, _)| entry.text.as_str())
@@ -390,6 +398,7 @@ fn show_leaves_out_the_parts_of_a_line_turned_off() {
     let mut harness = drawn(Show {
         time: false,
         class: false,
+        highlights: false,
         sender: false,
         links: false,
     });
@@ -687,7 +696,7 @@ fn the_results_are_grouped_by_day() {
     older.day = "2026-09-19".to_owned();
     lines.push(older);
     let mut sifted = Filtered::default();
-    let rows = sifted.of(&lines, 0, &View::default());
+    let rows = sifted.of(&lines, 0, &View::default(), None);
     let groups = around::groups(rows);
     let days: Vec<(&str, usize)> = groups.iter().map(|g| (g.day.as_str(), g.count)).collect();
     assert_eq!(days, [("2026-09-20", 2), ("2026-09-19", 1)]);
@@ -1156,4 +1165,84 @@ fn a_past_line_is_read_back_in_the_stream_the_rules_give_it_now() {
     };
     assert_eq!(done.lines, 1);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The highlights paint and hide the lines as the story does, by their
+/// words alone: a line a rule hides is left out, and shown again with
+/// *Highlights* off; the highlights' generation sifts the rows again.
+#[test]
+fn the_highlights_hide_a_line_as_the_story_hides_it() {
+    use hydra_ui::highlight::{HighlightFile, Matcher};
+    let file = HighlightFile::parse(concat!(
+        "[highlight.quiet]
+",
+        "text = \"bull-rush\"
+",
+        "squelch = true
+",
+        "[highlight.rested]
+",
+        "text = \"rested\"
+",
+        "color = \"#00ff00\"
+",
+    ))
+    .unwrap();
+    let (matcher, problems) = Matcher::new(&file, "GS3:Nisugi");
+    assert!(problems.is_empty(), "{problems:?}");
+    let lines = vec![
+        entry("main", "You feel fully rested."),
+        entry("main/combat", "You bull-rush an ice archon."),
+    ];
+    let mut sifted = Filtered::default();
+    let hidden = sifted.of(&lines, 0, &View::default(), Some((1, &matcher)));
+    assert_eq!(hidden.len(), 1, "the hidden line is left out");
+    assert_eq!(
+        hidden.get(0).map(|(entry, _)| entry.text.as_str()),
+        Some("You feel fully rested.")
+    );
+    let shown = sifted.of(&lines, 0, &View::default(), None);
+    assert_eq!(
+        shown.len(),
+        2,
+        "with the highlights off every line is shown"
+    );
+
+    let mut logs = showing(lines, View::default());
+    logs.highlight_with((1, std::sync::Arc::new(matcher)));
+    assert_eq!(logs.highlights_generation(), Some(1));
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 640.0))
+        .build_ui_state(|ui, logs: &mut Logs| logs.show(ui), logs);
+    harness.run();
+    assert!(harness.query_by_label("You feel fully rested.").is_some());
+    assert!(
+        harness
+            .query_by_label("You bull-rush an ice archon.")
+            .is_none(),
+        "hidden by its highlight"
+    );
+    harness.state_mut().view.show.highlights = false;
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("You bull-rush an ice archon.")
+            .is_some(),
+        "shown with Highlights off"
+    );
+}
+
+/// Blank lines read back are the game's spacing: *Dedup* never folds a
+/// run of them.
+#[test]
+fn dedup_leaves_blank_lines_alone() {
+    let lines = vec![
+        entry("main", "first"),
+        entry("main", ""),
+        entry("main", ""),
+        entry("main", "second"),
+    ];
+    let mut sifted = Filtered::default();
+    let folded = sifted.of(&lines, 0, &ticking(&[], true), None);
+    assert_eq!(folded.len(), 4);
 }

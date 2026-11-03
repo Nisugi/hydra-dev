@@ -342,3 +342,75 @@ async fn store_visits_are_read_back_newest_per_account() {
     assert_eq!(claims.len(), 1);
     assert_eq!(claims[0].at, 100);
 }
+
+/// A file a build between releases stamped at the current version while
+/// numbering its migrations differently has a table missing that the
+/// stamp says it has: made at the next open, empty, the rows the file
+/// holds left as they are.
+#[test]
+fn a_table_the_version_says_is_there_but_is_not_is_made_at_open() {
+    let scratch = Scratch::new("repair");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let conn = ledger.writing().unwrap();
+    let kept = hydra_ledger::name_id(&conn, "flare", "barkskin", None, None).unwrap();
+    conn.execute_batch("DROP TABLE transactions; DROP TABLE carried;")
+        .unwrap();
+    drop(conn);
+    drop(ledger);
+
+    let ledger = Ledger::open(scratch.file()).expect("opened, the tables made");
+    let conn = ledger.writing().unwrap();
+    let columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(transactions)")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(columns.iter().any(|c| c == "party"), "{columns:?}");
+    assert!(columns.iter().any(|c| c == "found_by"), "{columns:?}");
+    let carried: i64 = conn
+        .query_row("SELECT COUNT(*) FROM carried", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(carried, 0);
+    let again = hydra_ledger::name_id(&conn, "flare", "barkskin", None, None).unwrap();
+    assert_eq!(kept, again, "the rows the file held are as they were");
+}
+
+/// A transactions table an earlier shape made, without the columns the
+/// later migration added, gets them at open.
+#[test]
+fn a_column_the_version_says_is_there_but_is_not_is_added_at_open() {
+    let scratch = Scratch::new("repair-column");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let conn = ledger.writing().unwrap();
+    conn.execute_batch(
+        "DROP TABLE transactions;
+         CREATE TABLE transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at INTEGER NOT NULL,
+            game_time INTEGER,
+            instance TEXT NOT NULL,
+            character TEXT NOT NULL,
+            day TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            line TEXT NOT NULL
+         );",
+    )
+    .unwrap();
+    drop(conn);
+    drop(ledger);
+
+    let ledger = Ledger::open(scratch.file()).expect("opened, the columns added");
+    let conn = ledger.writing().unwrap();
+    let columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(transactions)")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(columns.iter().any(|c| c == "party"), "{columns:?}");
+    assert!(columns.iter().any(|c| c == "found_by"), "{columns:?}");
+}

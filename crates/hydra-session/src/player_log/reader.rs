@@ -368,7 +368,10 @@ fn read_from(path: &Path, from: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The lines of one file's bytes, as [`read_day`] describes.
+/// The lines of one file's bytes, as [`read_day`] describes: a line
+/// written with blank lines before it ([`writer::blanks_before`]) is read
+/// back under them, each a line of its own with no text, at the line's
+/// own time and stream.
 fn entries(day: &str, bytes: &[u8]) -> Vec<Entry> {
     // Lossy: a byte the writer never wrote (a hand edit, a torn sector) costs
     // that character, not the day.
@@ -377,15 +380,36 @@ fn entries(day: &str, bytes: &[u8]) -> Vec<Entry> {
     whole
         .lines()
         .filter_map(writer::parse_line)
-        .map(|(at, stream, text)| {
+        .flat_map(|(at, stream, text)| {
             let (text, links) = super::links::read(text.trim_end_matches('\r'));
-            Entry {
+            let (blanks, text) = writer::blanks_before(text);
+            // Counted on the text as written: moved back by the marks.
+            let moved = blanks * writer::BLANK.len();
+            let links = links
+                .into_iter()
+                .filter(|link| link.from >= moved)
+                .map(|link| super::LogLink {
+                    from: link.from - moved,
+                    to: link.to - moved,
+                    does: link.does,
+                })
+                .collect();
+            let blank = || Entry {
                 day: day.to_owned(),
                 at: at.to_owned(),
                 stream: stream.to_owned(),
-                text: text.to_owned(),
-                links,
-            }
+                text: String::new(),
+                links: Vec::new(),
+            };
+            std::iter::repeat_with(blank)
+                .take(blanks)
+                .chain(std::iter::once(Entry {
+                    day: day.to_owned(),
+                    at: at.to_owned(),
+                    stream: stream.to_owned(),
+                    text: text.to_owned(),
+                    links,
+                }))
         })
         .collect()
 }
@@ -697,6 +721,10 @@ impl Default for Parts {
 /// `entry` as an export writes it: the `parts` asked for, then its text.
 /// A sender without its tag is bracketed alone: `[lich] stand`.
 fn exported(entry: &Entry, parts: Parts) -> String {
+    // A blank line the game sent is written as one.
+    if entry.text.is_empty() {
+        return String::new();
+    }
     let mut line = String::new();
     if parts.time {
         line.push_str(&entry.day);
@@ -714,6 +742,10 @@ fn exported(entry: &Entry, parts: Parts) -> String {
 /// read alike.
 #[must_use]
 pub fn tagged(entry: &Entry, parts: Parts) -> String {
+    // A blank line the game sent is copied as one.
+    if entry.text.is_empty() {
+        return String::new();
+    }
     let mut line = String::new();
     let tag = match (parts.tag, parts.sender, super::sender(&entry.stream)) {
         (true, false, Some(_)) => Some(super::COMMANDS),

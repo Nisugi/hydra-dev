@@ -22,6 +22,8 @@ use crate::widget::find::holds;
 pub(super) struct Drawn<'a> {
     /// The parts of a line shown.
     pub(super) show: Show,
+    /// What paints each line, when the highlights are shown.
+    pub(super) highlights: Option<&'a hydra_ui::highlight::Matcher>,
     /// The newest kept in view.
     pub(super) follow: bool,
     /// How tall the list may be.
@@ -115,7 +117,7 @@ pub(super) fn lines_area(ui: &mut egui::Ui, lines: Rows<'_>, drawn: Drawn<'_>) -
             let line = ui.horizontal(|ui| {
                 parts(ui, shown.0, drawn.show);
                 let found = found.map(|marks| (marks.query.as_str(), ground.as_str()));
-                line_text(ui, shown, drawn.show, found)
+                line_text(ui, shown, (drawn.show, drawn.highlights), found)
             });
             if let Some(link) = line.inner {
                 acted.link = Some(link);
@@ -305,17 +307,18 @@ fn parts(ui: &mut egui::Ui, entry: &Entry, show: Show) {
 }
 
 /// A line's text, with its count when *Dedup* folded it: its links drawn
-/// as the story draws them when `show` says, and each place Find found its
-/// query in it on its ground (`found`: the query, in lower case, and the
-/// ground). The link clicked, if one was.
+/// as the story draws them when `show` says, painted by `highlights` as
+/// the story paints it, and each place Find found its query in it on its
+/// ground (`found`: the query, in lower case, and the ground). The link
+/// clicked, if one was.
 fn line_text(
     ui: &mut egui::Ui,
     (entry, count): Shown<'_>,
-    show: Show,
+    (show, highlights): (Show, Option<&hydra_ui::highlight::Matcher>),
     found: Option<(&str, &str)>,
 ) -> Option<hydra_ui::RunLink> {
     let linked = show.links && !entry.links.is_empty();
-    if !linked && found.is_none() {
+    if !linked && found.is_none() && highlights.is_none() {
         let text = if count > 1 {
             format!("{}  ×{count}", entry.text)
         } else {
@@ -329,6 +332,9 @@ fn line_text(
     } else {
         vec![mono(&entry.text, None)]
     };
+    if let Some(matcher) = highlights {
+        runs = matcher.respond(&runs).runs;
+    }
     if count > 1 {
         runs.push(mono(&format!("  ×{count}"), None));
     }

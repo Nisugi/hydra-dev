@@ -52,6 +52,7 @@ pub const HELP: &[(&str, &[Entry])] = &[
         &[
             ("help", None, "this list; ? too"),
             ("version", Some("version"), "which Hydra this is; ver too"),
+            ("savelogs", None, "its recording and player log on disk now"),
             ("stop", None, "stop everything on this character"),
         ],
     ),
@@ -248,6 +249,7 @@ pub fn install(
     let mut families: Vec<Handler> = vec![
         help(handle.clone()),
         version(handle.clone()),
+        savelogs(handle.clone(), roster_name.clone()),
         crate::history::family(handle.clone(), roster_name.clone(), rules),
         crate::theme_command::family(handle.clone(), roster_name.clone()),
         crate::targetid_command::family(handle.clone(), roster_name.clone()),
@@ -340,6 +342,36 @@ fn version(handle: SessionHandle) -> Handler {
             return None;
         }
         handle.say(Notice::line(NoticeKind::Info, version_said()).answering());
+        Some(Claimed::Done)
+    })
+}
+
+/// `.savelogs`: this character's recording and player log are put on disk
+/// as of now, rather than at the next five-minute save or the session's end.
+/// `.all .savelogs` does every character's.
+fn savelogs(handle: SessionHandle, character: String) -> Handler {
+    Arc::new(move |line: &str, _| {
+        if !line.trim().eq_ignore_ascii_case("savelogs") {
+            return None;
+        }
+        let handle = handle.clone();
+        let character = character.clone();
+        crate::commands::spawn(async move {
+            let recording = handle.save_recording().await;
+            let log_flushed = handle.flush_player_log().await;
+            let mut lines = Vec::new();
+            match recording {
+                Some(path) => lines.push(format!("Recording saved: {}", path.display())),
+                None => lines.push("Nothing is being recorded".to_owned()),
+            }
+            let log_dir = hydra_session::player_log::writer::dir(&hydra_net::log_dir(), &character);
+            if log_flushed {
+                lines.push(format!("Player log saved: {}", log_dir.display()));
+            } else {
+                lines.push("No player log is kept, or it did not answer in time".to_owned());
+            }
+            handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
+        });
         Some(Claimed::Done)
     })
 }

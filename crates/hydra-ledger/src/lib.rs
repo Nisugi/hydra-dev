@@ -495,7 +495,9 @@ impl Ledger {
     }
 
     /// Open the file at `path`, creating it and its folder when missing, and
-    /// apply every migration not yet applied.
+    /// apply every migration not yet applied. A table or column the file's
+    /// version says it has but it lacks, a build between releases having
+    /// numbered the schema differently, is made then, empty, and said.
     ///
     /// # Errors
     ///
@@ -515,6 +517,15 @@ impl Ledger {
         let ledger = Self { path };
         let mut conn = ledger.connect(false)?;
         migrate(&mut conn)?;
+        let made = repair(&mut conn)?;
+        if !made.is_empty() {
+            eprintln!(
+                "[hydra] the ledger at {} was missing {}, made now, empty: a build between \
+                 releases numbered its schema differently",
+                ledger.path.display(),
+                made.join(", ")
+            );
+        }
         Ok(ledger)
     }
 
@@ -625,6 +636,183 @@ impl Ledger {
         }
         Ok(conn)
     }
+}
+
+/// Every table a migration since the first release added, with the
+/// statements that make it in its current shape: the table, its columns
+/// including those later migrations added, and its indexes.
+///
+/// A file stamped at a version by a build between releases, whose
+/// migrations were numbered differently, has a table or two missing that
+/// the stamp says it has, so [`migrate`] skips the migration that would
+/// make it. [`repair`] makes each one missing here, empty, and leaves the
+/// rows the file holds as they are. Tables from the first migration are
+/// not listed: every build since made them the same way.
+const REPAIRS: &[(&str, &str)] = &[
+    (
+        "login_rewards",
+        "CREATE TABLE login_rewards (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at INTEGER NOT NULL,
+            game_time INTEGER,
+            instance TEXT NOT NULL,
+            character TEXT NOT NULL,
+            day TEXT NOT NULL,
+            streak INTEGER,
+            bridges INTEGER,
+            reward TEXT NOT NULL,
+            thanks TEXT NOT NULL,
+            line TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX login_rewards_day ON login_rewards(instance, character, day);",
+    ),
+    (
+        "store_visits",
+        "CREATE TABLE store_visits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at INTEGER NOT NULL,
+            account TEXT NOT NULL,
+            game TEXT NOT NULL,
+            claimed INTEGER NOT NULL,
+            message TEXT NOT NULL,
+            balance TEXT NOT NULL,
+            next_at INTEGER
+        );
+        CREATE INDEX store_visits_account ON store_visits(account, game, at);",
+    ),
+    (
+        "transactions",
+        "CREATE TABLE transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at INTEGER NOT NULL,
+            game_time INTEGER,
+            instance TEXT NOT NULL,
+            character TEXT NOT NULL,
+            day TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            line TEXT NOT NULL,
+            party TEXT,
+            found_by TEXT
+        );
+        CREATE INDEX transactions_who_day ON transactions(instance, character, day, id);",
+    ),
+    (
+        "items",
+        "CREATE TABLE items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            instance TEXT NOT NULL,
+            character TEXT NOT NULL,
+            name TEXT NOT NULL,
+            noun TEXT NOT NULL,
+            first_seen INTEGER NOT NULL,
+            last_seen INTEGER NOT NULL
+        );
+        CREATE INDEX items_who ON items(instance, character, id);",
+    ),
+    (
+        "item_ids",
+        "CREATE TABLE item_ids (
+            item_id INTEGER NOT NULL REFERENCES items(id),
+            exist_id TEXT NOT NULL,
+            first_seen INTEGER NOT NULL,
+            last_seen INTEGER NOT NULL,
+            PRIMARY KEY (item_id, exist_id)
+        );
+        CREATE INDEX item_ids_exist ON item_ids(exist_id, last_seen);",
+    ),
+    (
+        "loot_events",
+        "CREATE TABLE loot_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at INTEGER NOT NULL,
+            instance TEXT NOT NULL,
+            character TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            item_id INTEGER REFERENCES items(id),
+            subject TEXT,
+            exist TEXT,
+            amount INTEGER,
+            worth INTEGER
+        );
+        CREATE INDEX loot_events_who ON loot_events(instance, character, at);
+        CREATE INDEX loot_events_item ON loot_events(item_id, at);",
+    ),
+    (
+        "carried",
+        "CREATE TABLE carried (
+            instance TEXT NOT NULL,
+            character TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            exist TEXT NOT NULL,
+            place TEXT NOT NULL,
+            name TEXT NOT NULL,
+            at INTEGER NOT NULL,
+            PRIMARY KEY (instance, character, position)
+        );",
+    ),
+];
+
+/// Columns a migration added to a table an earlier one made, each with the
+/// statement that adds it: made when the table has the rest but not it.
+const COLUMN_REPAIRS: &[(&str, &str, &str)] = &[
+    (
+        "transactions",
+        "party",
+        "ALTER TABLE transactions ADD COLUMN party TEXT",
+    ),
+    (
+        "transactions",
+        "found_by",
+        "ALTER TABLE transactions ADD COLUMN found_by TEXT",
+    ),
+];
+
+/// Whether the file has a table called `name`.
+fn has_table(conn: &Connection, name: &str) -> Result<bool, Error> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [name],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+}
+
+/// Whether `table` has a column called `column`.
+fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, Error> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    for name in names {
+        if name? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Make every table and column the file's version says it has but it
+/// lacks ([`REPAIRS`], [`COLUMN_REPAIRS`]), each in its own transaction,
+/// the version left as it is. What was made, by name, for the caller to
+/// say.
+fn repair(conn: &mut Connection) -> Result<Vec<String>, Error> {
+    let mut made = Vec::new();
+    for (table, sql) in REPAIRS {
+        if has_table(conn, table)? {
+            continue;
+        }
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.commit()?;
+        made.push((*table).to_owned());
+    }
+    for (table, column, sql) in COLUMN_REPAIRS {
+        if !has_table(conn, table)? || has_column(conn, table, column)? {
+            continue;
+        }
+        conn.execute_batch(sql)?;
+        made.push(format!("{table}.{column}"));
+    }
+    Ok(made)
 }
 
 /// The schema version a connection's file is at: `user_version`.

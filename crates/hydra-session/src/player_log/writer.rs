@@ -22,16 +22,28 @@
 //! - **The stream tag is in brackets.** A reader greps `[death]`; a future
 //!   parser splits on the same bracket. One format serves both.
 //!
-//! # Buffered, and written every few seconds
+//! # Buffered, and written every few minutes
 //!
 //! A flush hands the lines to the operating system, whose cache decides when
 //! the disk is touched. Rather than hand it every line as it comes, lines
 //! gather in a [`BUFFER`]-byte buffer, which goes to the file when it fills,
 //! every [`FLUSH_EVERY`] while anything waits, when a reader asks first
 //! ([`PlayerLog::flush`](super::PlayerLog::flush), so the log window never
-//! reads short), and when the session ends. A crash loses at most the last
-//! [`FLUSH_EVERY`]. The timer lives in [`PlayerWriter::run`], which owns the
-//! writer and so is the only thing that can flush it.
+//! reads short, and `.savelogs`), and when the session ends. A crash loses at
+//! most the last [`FLUSH_EVERY`]. The interval is minutes, not seconds, so a
+//! spinning disk is not woken for every character every few seconds. The
+//! timer lives in [`PlayerWriter::run`], which owns the writer and so is the
+//! only thing that can flush it.
+//!
+//! # Blank lines
+//!
+//! A blank line the game sent is its spacing, and the story shows it; but
+//! a line of its own in the file would be a time and a tag around nothing.
+//! So a blank is not written: the next line with words on its stream
+//! carries it, as the two characters [`BLANK`] in front of its text, one
+//! pair for each blank before it. The reader puts the blanks back above
+//! the line ([`blanks_before`]), so the log window reads as the story did.
+//! A line's links are counted on the text as written, markers included.
 //!
 //! # What this does NOT do
 //!
@@ -54,9 +66,39 @@ use super::{Arrival, LogLine, LogSink};
 /// the timer's flushes.
 pub const BUFFER: usize = 64 * 1024;
 
+/// What stands in front of a line's text in the file for each blank line
+/// the game sent before it: the two characters `\n`, which no game text
+/// begins with. The reader turns each back into a blank line above.
+pub const BLANK: &str = "\\n";
+
+/// `text` as it is written with `blanks` blank lines before it: one
+/// [`BLANK`] in front for each.
+#[must_use]
+pub fn with_blanks(blanks: usize, text: &str) -> String {
+    let mut written = String::with_capacity(blanks * BLANK.len() + text.len());
+    for _ in 0..blanks {
+        written.push_str(BLANK);
+    }
+    written.push_str(text);
+    written
+}
+
+/// How many blank lines a written line carries before it, and its text
+/// without their marks.
+#[must_use]
+pub fn blanks_before(text: &str) -> (usize, &str) {
+    let mut blanks = 0;
+    let mut rest = text;
+    while let Some(after) = rest.strip_prefix(BLANK) {
+        blanks += 1;
+        rest = after;
+    }
+    (blanks, rest)
+}
+
 /// Flush at least this often while anything is buffered: how much an abrupt
 /// exit can lose. Not how stale a read is: a reader asks for a flush first.
-pub const FLUSH_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+pub const FLUSH_EVERY: std::time::Duration = std::time::Duration::from_mins(5);
 
 /// The subdirectory under the log directory that player logs live in.
 ///
@@ -78,6 +120,9 @@ pub struct PlayerWriter {
     /// created a file -- an empty log for a character who never played is a
     /// lie about which characters were used.
     day: Option<String>,
+    /// How often the buffer is flushed while anything waits:
+    /// [`FLUSH_EVERY`], or what a test set.
+    flush_every: std::time::Duration,
     file: Option<BufWriter<File>>,
     buffered: usize,
     redactions: Redactions,
@@ -93,10 +138,19 @@ impl PlayerWriter {
             root: root.into(),
             character: character.to_owned(),
             day: None,
+            flush_every: FLUSH_EVERY,
             file: None,
             buffered: 0,
             redactions: Redactions::new(),
         }
+    }
+
+    /// Flush every `every` while anything is buffered, instead of
+    /// [`FLUSH_EVERY`]: a test that waits for the timer cannot wait minutes.
+    #[must_use]
+    pub fn with_flush_every(mut self, every: std::time::Duration) -> Self {
+        self.flush_every = every;
+        self
     }
 
     /// Register a secret to strip from every line before it is written.
@@ -244,8 +298,8 @@ impl PlayerWriter {
         // buffer until the session ended, and a crash lost them.
         // From one interval out: an interval's first tick is at once, which
         // wrote the first lines the moment they came.
-        let mut tick =
-            tokio::time::interval_at(tokio::time::Instant::now() + FLUSH_EVERY, FLUSH_EVERY);
+        let every = self.flush_every;
+        let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {

@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 use hydra_session::player_log::writer::{self, PlayerWriter};
 use hydra_session::{LogLine, PlayerLog};
 
+/// The timer's interval for the tests that wait on it: the real one is
+/// minutes.
+const EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// A directory of this test's own. Named, not shared, and never removed at
 /// entry -- removing at entry is what makes two concurrent runs fight.
 fn temp_dir(test: &str) -> PathBuf {
@@ -286,10 +290,14 @@ async fn an_idle_writer_flushes_on_the_timer_while_the_session_lives() {
     // disk. Before the timer existed this file stayed empty until the end.
     let dir = temp_dir("idle-flush");
     let (log, sink) = PlayerLog::new();
-    let task = tokio::spawn(PlayerWriter::new(&dir, "Nisugi").run(sink));
+    let task = tokio::spawn(
+        PlayerWriter::new(&dir, "Nisugi")
+            .with_flush_every(EVERY)
+            .run(sink),
+    );
 
     log.record(line("main", "the last thing before going quiet"));
-    tokio::time::sleep(writer::FLUSH_EVERY * 3).await;
+    tokio::time::sleep(EVERY * 3).await;
 
     let (_, text) = only_file(&dir, "Nisugi").expect("read the log");
     assert!(
@@ -393,15 +401,19 @@ async fn a_line_waits_in_memory_until_the_timer() {
     // line is still in memory, and after it, on disk.
     let dir = temp_dir("timer");
     let (log, sink) = PlayerLog::new();
-    let task = tokio::spawn(PlayerWriter::new(&dir, "Nisugi").run(sink));
+    let task = tokio::spawn(
+        PlayerWriter::new(&dir, "Nisugi")
+            .with_flush_every(EVERY)
+            .run(sink),
+    );
 
     log.record(line("main", "in memory a while"));
-    tokio::time::sleep(writer::FLUSH_EVERY / 2).await;
+    tokio::time::sleep(EVERY / 2).await;
     let early = only_file(&dir, "Nisugi")
         .map(|(_, text)| text)
         .unwrap_or_default();
     assert!(!early.contains("in memory a while"), "written at once");
-    tokio::time::sleep(writer::FLUSH_EVERY).await;
+    tokio::time::sleep(EVERY).await;
     let (_, text) = only_file(&dir, "Nisugi").expect("read the log");
     assert!(text.contains("in memory a while"), "{text:?}");
     drop(log);

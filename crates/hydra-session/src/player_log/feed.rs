@@ -238,9 +238,41 @@ struct Held {
     feed: String,
     text: String,
     links: Vec<LogLink>,
+    /// The blank lines the game sent on its stream before it, since the
+    /// last line with words there: written in front of it
+    /// ([`super::writer::with_blanks`]).
+    blanks: usize,
     /// The part of a room's telling it began as: the lookout leaves a
     /// description out.
     room: Option<RoomPart>,
+}
+
+/// `line` as the log takes it, sorted `to` a stream when it was: its
+/// blank lines in front of its text, its links moved past them.
+fn logged(line: Held, to: Option<String>) -> LogLine {
+    let stream = match to {
+        Some(to) => format!("{}/{to}", line.feed),
+        None => line.feed,
+    };
+    let moved = line.blanks * super::writer::BLANK.len();
+    let links = if moved == 0 {
+        line.links
+    } else {
+        line.links
+            .into_iter()
+            .map(|link| LogLink {
+                from: link.from + moved,
+                to: link.to + moved,
+                does: link.does,
+            })
+            .collect()
+    };
+    LogLine {
+        at: line.at,
+        stream,
+        text: super::writer::with_blanks(line.blanks, &line.text),
+        links,
+    }
 }
 
 /// A line the lookout found new, as the windows are told it.
@@ -277,6 +309,9 @@ pub struct Feed {
     /// a room's telling it began as.
     unfinished: BTreeMap<String, (String, Vec<LogLink>, Option<RoomPart>)>,
     held: Vec<Held>,
+    /// Each stream's blank lines since its last line with words: the next
+    /// one carries them.
+    blanks: BTreeMap<String, usize>,
     /// What each readout last wrote, so an unchanged rewrite is not written.
     written: BTreeMap<String, Vec<String>>,
     /// The lookout its lines are shown to, once the game has said whose.
@@ -307,6 +342,7 @@ impl Feed {
             sorted: Vec::new(),
             unfinished: BTreeMap::new(),
             held: Vec::new(),
+            blanks: BTreeMap::new(),
             written: BTreeMap::new(),
             lookout: None,
             ready: None,
@@ -400,7 +436,13 @@ impl Feed {
                     let (whole, links) = (std::mem::take(line), std::mem::take(links));
                     let room = std::mem::take(room);
                     let mut at = 0;
-                    for (index, piece) in whole.split('\n').enumerate() {
+                    // The newline ending the line is its end, not a blank
+                    // line after it; one between two is.
+                    let mut pieces: Vec<&str> = whole.split('\n').collect();
+                    if pieces.len() > 1 && pieces.last() == Some(&"") {
+                        pieces.pop();
+                    }
+                    for (index, piece) in pieces.into_iter().enumerate() {
                         let piece_links = links::within(&links, (at, at + piece.len()));
                         self.linked(
                             &text.stream,
@@ -425,9 +467,12 @@ impl Feed {
     }
 
     /// [`Self::line`], with its links, and the part of a room's telling it
-    /// began as.
+    /// began as. A blank line is counted for the next with words on its
+    /// stream, not held.
     fn linked(&mut self, stream: &str, text: &str, links: Vec<LogLink>, room: Option<RoomPart>) {
-        if !text.trim().is_empty() {
+        if text.trim().is_empty() {
+            *self.blanks.entry(tag(stream).to_owned()).or_default() += 1;
+        } else {
             self.hold(tag(stream), text, links, room);
         }
     }
@@ -522,6 +567,7 @@ impl Feed {
             feed: feed.to_owned(),
             text: text.to_owned(),
             links,
+            blanks: self.blanks.remove(feed).unwrap_or(0),
             room,
         });
         if self.held.len() >= MAX_HELD {
@@ -634,16 +680,7 @@ impl Feed {
             if unchanged.contains(&line.feed) {
                 continue;
             }
-            let stream = match to {
-                Some(to) => format!("{}/{to}", line.feed),
-                None => line.feed,
-            };
-            log.record(LogLine {
-                at: line.at,
-                stream,
-                text: line.text,
-                links: line.links,
-            });
+            log.record(logged(line, to));
         }
     }
 

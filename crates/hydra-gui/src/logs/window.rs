@@ -78,6 +78,10 @@ pub(crate) struct Logs {
     /// The day's lines and what was found, as the filters leave them.
     pub(super) day_rows: super::view::Filtered,
     pub(super) found_rows: super::view::Filtered,
+    /// The character's highlights as the board has them, and their
+    /// generation: what the lines are painted and hidden by, when *Show*
+    /// says. None until the app hands them over.
+    pub(super) highlights: Option<(u64, Arc<hydra_ui::highlight::Matcher>)>,
     /// What it shows: the classes and senders ticked, the preset, *Dedup*,
     /// the parts of a line.
     pub(crate) view: View,
@@ -120,6 +124,31 @@ pub(super) struct LineMenu {
 
 impl Logs {
     /// A window for `character`, open on `view`, asking for its days.
+    /// Paint and hide the lines by `highlights`, the character's as the
+    /// board has them now: handed over whenever their generation moves.
+    pub(crate) fn highlight_with(&mut self, highlights: (u64, Arc<hydra_ui::highlight::Matcher>)) {
+        self.highlights = Some(highlights);
+    }
+
+    /// The generation of the highlights the window paints by; none yet.
+    #[must_use]
+    pub(crate) fn highlights_generation(&self) -> Option<u64> {
+        self.highlights.as_ref().map(|(generation, _)| *generation)
+    }
+
+    /// What the lines are painted and hidden by this frame: the highlights,
+    /// when *Show* says and any are set; none, every line plain. Held
+    /// apart from the window, which draws and changes while they are used.
+    pub(super) fn highlights(&self) -> Option<(u64, Arc<hydra_ui::highlight::Matcher>)> {
+        if !self.view.show.highlights {
+            return None;
+        }
+        self.highlights
+            .as_ref()
+            .filter(|(_, matcher)| !matcher.is_empty())
+            .cloned()
+    }
+
     pub(crate) fn new(character: &str, view: View) -> Self {
         Self {
             character: character.to_owned(),
@@ -146,6 +175,7 @@ impl Logs {
             generation: 0,
             day_rows: super::view::Filtered::default(),
             found_rows: super::view::Filtered::default(),
+            highlights: None,
             view: view.clone(),
             told: view,
             finding: None,

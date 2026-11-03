@@ -534,6 +534,10 @@ fn answer_between(
         Inbox::Snapshot(reply) => {
             let _ = reply.send(snapshot());
         }
+        // No connection, so nothing is being recorded.
+        Inbox::SaveRecording(reply) => {
+            let _ = reply.send(None);
+        }
         Inbox::Join(reply) => {
             let _ = reply.send((snapshot(), events.subscribe()));
         }

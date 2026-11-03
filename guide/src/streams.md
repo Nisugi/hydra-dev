@@ -145,6 +145,13 @@ same, in a search and an export too: the rules sort it again by its words
 as it is read. A rule that asks whether there was fighting, or for the
 combat reader's mark, cannot be tried on a past line, and is passed over.
 
+The log window shows a past day as the story showed it: each line coloured
+by your highlights as they are now, a line a highlight hides left out, and
+the game's blank lines between. Nothing sounds and no banner shows for a
+line read back. *Show* has a *Highlights* tick to see every line plain.
+A blank line is not a line of the file: the next line with words carries
+it, so a day's file stays as short as before.
+
 ## Triggers that moved lines
 
 A trigger does not move its line: the stream rules do. A trigger that did,

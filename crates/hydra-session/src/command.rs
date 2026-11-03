@@ -153,6 +153,9 @@ pub(crate) enum Inbox {
     },
     /// Hand back what the session holds.
     Snapshot(oneshot::Sender<Snapshot>),
+    /// Hand the recording to disk now, saying where its wire went: `None`
+    /// when the session records nothing.
+    SaveRecording(oneshot::Sender<Option<std::path::PathBuf>>),
     /// Hand back what the session holds, and every event from just after.
     Join(oneshot::Sender<(Snapshot, broadcast::Receiver<Event>)>),
     /// Drop every command still waiting to be sent, saying how many.
@@ -974,6 +977,15 @@ impl SessionHandle {
     #[must_use]
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.events.subscribe()
+    }
+
+    /// Put the recording on disk as of now, handed to its files' threads
+    /// and not waited on. Where its wire went; `None` when the session
+    /// records nothing or has ended.
+    pub async fn save_recording(&self) -> Option<std::path::PathBuf> {
+        let (reply, answer) = oneshot::channel();
+        self.commands.send(Inbox::SaveRecording(reply)).await.ok()?;
+        answer.await.ok().flatten()
     }
 
     /// What the session holds now; `None` once it has ended.
