@@ -65,6 +65,7 @@ fn brief(attacker: Attacker) -> Brief {
         first: 0,
         others: 0,
         left_over: Vec::new(),
+        told: Vec::new(),
     }
 }
 
@@ -104,6 +105,34 @@ fn another_players_fight_is_told_briefly_in_its_lines_place() {
             "  A troll is KILLED!",
             ">",
         ]
+    );
+}
+
+/// One line says who, the target, the roll, the damage and the crit.
+#[test]
+fn one_line_says_an_attack_whole() {
+    let mut said = brief(Attacker::You);
+    said.told = vec![hydra_session::brief::Told {
+        who: None,
+        doing: "fire at".to_owned(),
+        target: Some(Target {
+            exist: "123".to_owned(),
+            noun: "troll".to_owned(),
+            name: "ice troll".to_owned(),
+        }),
+        roll: Some((76, 466)),
+        outcome: Some("hit"),
+        damage: 71,
+        crit: Some("puncture R8 chest".to_owned()),
+        killed: true,
+    }];
+    let line: String = super::fights::one_line(&said)[0]
+        .iter()
+        .map(|run| run.text.clone())
+        .collect();
+    assert_eq!(
+        line,
+        "You fire at an ice troll: +76 = +466, hit, 71 dmg, puncture R8 chest, KILLED"
     );
 }
 

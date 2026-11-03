@@ -1732,7 +1732,10 @@ impl Story {
         }
         let block = match show {
             fights::Show::Hidden => Vec::new(),
-            fights::Show::Full | fights::Show::Brief => self.fights.block(brief, &lines),
+            fights::Show::OneLine if !brief.told.is_empty() => fights::one_line(brief),
+            fights::Show::Full | fights::Show::Brief | fights::Show::OneLine => {
+                self.fights.block(brief, &lines)
+            }
         };
         if block.len() > found.len() {
             return true;

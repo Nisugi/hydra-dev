@@ -28,15 +28,18 @@ pub enum Show {
     Full,
     /// The fight told briefly.
     Brief,
+    /// Each attack told on one line of its own.
+    OneLine,
     /// Left out of the story.
     Hidden,
 }
 
 impl Show {
     /// Every way, with what a player calls it.
-    pub const ALL: [(Self, &'static str); 3] = [
+    pub const ALL: [(Self, &'static str); 4] = [
         (Self::Full, "Full"),
         (Self::Brief, "Brief"),
+        (Self::OneLine, "One line"),
         (Self::Hidden, "Hidden"),
     ];
 
@@ -46,6 +49,7 @@ impl Show {
         match self {
             Self::Full => "full",
             Self::Brief => "brief",
+            Self::OneLine => "oneline",
             Self::Hidden => "hidden",
         }
     }
@@ -301,6 +305,72 @@ fn others(runs: &mut Vec<StyledRun>, others: usize) {
     runs.push(StyledRun::plain(&said));
 }
 
+/// `brief`'s attacks, each on one line: a linked target, the die and the
+/// endroll, how it resolved, the damage and the worst crit.
+#[must_use]
+pub fn one_line(brief: &Brief) -> Vec<Vec<StyledRun>> {
+    brief
+        .told
+        .iter()
+        .map(|told| {
+            let link = |exist: String, noun: String| {
+                Some(RunLink::Object {
+                    exist,
+                    noun,
+                    coord: None,
+                })
+            };
+            let mut runs = Vec::new();
+            match &told.who {
+                None => runs.push(StyledRun::plain("You")),
+                Some(who) => runs.push(StyledRun {
+                    text: who.name.clone(),
+                    link: who
+                        .id
+                        .and_then(|id| link(id.to_string(), who.noun.clone().unwrap_or_default())),
+                    ..StyledRun::default()
+                }),
+            }
+            runs.push(StyledRun::plain(&format!(" {} ", told.doing)));
+            if let Some(target) = &told.target {
+                let article = if target.name.starts_with(|c: char| "aeiouAEIOU".contains(c)) {
+                    "an "
+                } else {
+                    "a "
+                };
+                runs.push(StyledRun::plain(article));
+                runs.push(StyledRun {
+                    text: target.name.clone(),
+                    bold: true,
+                    link: link(target.exist.clone(), target.noun.clone()),
+                    ..StyledRun::default()
+                });
+            }
+            let mut said = Vec::new();
+            if let Some((die, result)) = told.roll {
+                said.push(format!("{die:+} = {result:+}"));
+            }
+            said.extend(told.outcome.map(str::to_owned));
+            if told.damage > 0 {
+                said.push(format!("{} dmg", told.damage));
+            }
+            said.extend(told.crit.clone());
+            if !said.is_empty() {
+                runs.push(StyledRun::plain(&format!(": {}", said.join(", "))));
+            }
+            if told.killed {
+                runs.push(StyledRun::plain(", "));
+                runs.push(StyledRun {
+                    text: "KILLED".to_owned(),
+                    bold: true,
+                    ..StyledRun::default()
+                });
+            }
+            runs
+        })
+        .collect()
+}
+
 /// A gesture told as the spell it cast, its links kept: `Zoleta casts Blood
 /// Burst at a warg.`. A line that is no gesture has the spell put after it.
 fn cast(runs: &mut Vec<StyledRun>, spell: &str) {
@@ -397,6 +467,7 @@ mod tests {
             first: 0,
             others: 2,
             left_over: Vec::new(),
+            told: Vec::new(),
         };
         let lines: Vec<Vec<StyledRun>> = brief
             .lines

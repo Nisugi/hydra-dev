@@ -64,7 +64,7 @@ const ATTACKERS: [(&str, &str, &str); 4] = [
 /// What the story's lines are while a fight is shown each way.
 const SHOWN_HELP: &str = "Full: the game's lines. Brief: the attack's first line, then for each \
                           target its rolls and flares, the damage it took and how it was left. \
-                          Hidden: left out of the story. The combat window always has the \
+                          One line: each attack on a line of its own, its roll, damage and crit. Hidden: left out of the story. The combat window always has the \
                           game's lines.";
 
 /// A choice's value, by `key`, in `fights`.

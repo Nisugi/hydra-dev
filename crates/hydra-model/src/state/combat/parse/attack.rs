@@ -62,7 +62,7 @@ impl Cursor<'_> {
                     .map(|a| Some(a.clone()))
             };
             if let Some(whose) = whose {
-                self.tracker.last_gesture = Some((whose, self.at));
+                self.tracker.rooms.last_gesture = Some((whose, self.at));
             }
         }
         let superseded_cast = self.supersede_bare_cast(ctx, &atk);
@@ -628,8 +628,8 @@ impl Cursor<'_> {
             if text.contains(" viciously at ") {
                 self.room_spell_appears(&atk.name);
             }
-            let key = (self.tracker.room.clone(), atk.name.clone());
-            let live = self.tracker.room_spells.get_mut(&key).filter(|(_, at)| {
+            let key = (self.tracker.rooms.room.clone(), atk.name.clone());
+            let live = self.tracker.rooms.spells.get_mut(&key).filter(|(_, at)| {
                 at.zip(now)
                     .is_none_or(|(at, now)| now.saturating_sub(at) <= ROOM_SPELL_SECONDS)
             });
@@ -696,18 +696,18 @@ impl Cursor<'_> {
     /// The room spell `name` appeared: it is whose gesture came just before,
     /// and nobody's when none did.
     fn room_spell_appears(&mut self, name: &str) {
-        let key = (self.tracker.room.clone(), name.to_owned());
-        match self.tracker.last_gesture.clone() {
+        let key = (self.tracker.rooms.room.clone(), name.to_owned());
+        match self.tracker.rooms.last_gesture.clone() {
             Some((whose, at)) if Self::fresh(at, self.at) => {
                 let now = self.at;
-                self.tracker.room_spells.retain(|_, (_, seen)| {
+                self.tracker.rooms.spells.retain(|_, (_, seen)| {
                     seen.zip(now)
                         .is_none_or(|(seen, now)| now.saturating_sub(seen) <= ROOM_SPELL_SECONDS)
                 });
-                self.tracker.room_spells.insert(key, (whose, now));
+                self.tracker.rooms.spells.insert(key, (whose, now));
             }
             _ => {
-                self.tracker.room_spells.remove(&key);
+                self.tracker.rooms.spells.remove(&key);
             }
         }
     }
@@ -727,8 +727,8 @@ impl Cursor<'_> {
             .map(|(_, whose)| whose.split([',', '.', '!']).next().unwrap_or(whose).trim())
         {
             let owner = (whose != "you").then(|| Actor::unlinked(whose));
-            let key = (self.tracker.room.clone(), "tangleweed".to_owned());
-            self.tracker.room_spells.insert(key, (owner, self.at));
+            let key = (self.tracker.rooms.room.clone(), "tangleweed".to_owned());
+            self.tracker.rooms.spells.insert(key, (owner, self.at));
         }
         if let Some((def, caps)) = defs().first_match_with_role("foreign_spell", Role::End, &text) {
             let caster = caps.name("attacker").map(|m| m.as_str().trim());

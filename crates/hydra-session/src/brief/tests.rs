@@ -295,6 +295,29 @@ fn a_spell_is_named_on_its_targets_line() {
     );
 }
 
+/// Each attack is told for its own line, from the reader's facts.
+#[test]
+fn each_attack_is_told_for_its_own_line() {
+    let creature = "a <a exist=\"12\" noun=\"warg\">giant warg</a>";
+    let wire = format!(
+        "<a exist=\"-5\" noun=\"Nisugi\">Nisugi</a> fires a faewood arrow at {creature}!\n\
+         \x20 AS: +609 vs DS: +422 with AvD: +38 + d100 roll: +85 = +310\n\
+         \x20  ... and hits for 40 points of damage!\n\
+         \x20  Nice puncture to the abdomen!\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    let brief = briefs(&wire).remove(0);
+    let told = &brief.told[0];
+    assert_eq!(
+        told.who.as_ref().map(|who| who.name.as_str()),
+        Some("Nisugi")
+    );
+    assert_eq!(told.doing, "fires at");
+    assert_eq!(told.target.as_ref().map(|t| t.exist.as_str()), Some("12"));
+    assert_eq!(told.roll, Some((85, 310)));
+    assert_eq!(told.damage, 40);
+}
+
 /// The arms' line says how the creature was left: that is not said again.
 #[test]
 fn the_arms_taking_a_creature_down_are_not_told_twice() {

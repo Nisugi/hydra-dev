@@ -59,6 +59,10 @@ line that ended its turn, and how it was left:
 
 ![Another player's kill told briefly](images/fights_brief.png)
 
+**One line** tells each attack on a line of its own, one for each target of a
+spell that reaches several: `You fire at a troll: +76 = +466, hit, 71 dmg,
+puncture R8 chest`.
+
 The combat window always has every line as the game said it. By default
 your own attacks and creatures' are shown in full, and your other
 characters' and other players' are told briefly.

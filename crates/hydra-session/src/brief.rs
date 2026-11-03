@@ -25,6 +25,8 @@
 use std::sync::OnceLock;
 
 use hydra_model::state::combat::event::EventTarget;
+use hydra_model::state::combat::outcome::OutcomeKind;
+use hydra_model::state::combat::target::Actor;
 use hydra_model::state::combat::{ChunkFacts, Fact};
 use regex::Regex;
 
@@ -90,6 +92,29 @@ pub enum BriefLine {
     },
 }
 
+/// One attack on one target, told on a line of its own from the combat
+/// reader's facts: `You fire at a troll: +76 = +466, hit, 71 dmg, puncture
+/// R8 chest`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    /// Who attacked; `None` the character.
+    pub who: Option<Actor>,
+    /// What they did, up to the target: `fires at`, `casts Bane at`.
+    pub doing: String,
+    /// The creature; `None` when the attack names none.
+    pub target: Option<Target>,
+    /// The die and the endroll.
+    pub roll: Option<(i64, i64)>,
+    /// How it resolved, when that is more than the damage says.
+    pub outcome: Option<&'static str>,
+    /// The damage it did.
+    pub damage: u32,
+    /// Its worst crit: `puncture R8 chest`.
+    pub crit: Option<String>,
+    /// It killed the target.
+    pub killed: bool,
+}
+
 /// A fight's chunk told briefly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Brief {
@@ -108,6 +133,8 @@ pub struct Brief {
     /// The lines the block left out that nothing here read as part of the
     /// fight, by their text.
     pub left_over: Vec<String>,
+    /// Each attack on each target, for a fight told in one line each.
+    pub told: Vec<Told>,
 }
 
 impl Brief {
@@ -221,6 +248,7 @@ impl Brief {
             first: 0,
             others: targets,
             left_over,
+            told: told(facts, &dead),
         })
     }
 }
@@ -246,6 +274,85 @@ fn name_spells(block: &mut [BriefLine], turns: &[Turn], facts: &[ChunkFacts]) {
         {
             *line = BriefLine::Cast { at: opener, spell };
         }
+    }
+}
+
+/// Each attack in `facts` that did something, told; `dead` the creatures
+/// that died, by id.
+fn told(facts: &[ChunkFacts], dead: &[String]) -> Vec<Told> {
+    facts
+        .iter()
+        .flat_map(|chunk| chunk.events.iter())
+        .filter(|event| event.total_damage() > 0 || !event.resolutions.is_empty())
+        .map(|event| {
+            let ours = event.is_ours();
+            let target = match &event.target {
+                EventTarget::Creature(actor) => actor.id.map(|id| Target {
+                    exist: id.to_string(),
+                    noun: actor.noun.clone().unwrap_or_default(),
+                    name: actor.name.clone(),
+                }),
+                _ => None,
+            };
+            let worst = event
+                .all_hits()
+                .filter_map(|hit| hit.crit.as_ref())
+                .max_by_key(|crit| crit.rank);
+            Told {
+                who: if ours { None } else { event.attacker.clone() },
+                doing: doing(&event.name, ours),
+                killed: target.as_ref().is_some_and(|t| dead.contains(&t.exist)),
+                target,
+                roll: event
+                    .resolutions
+                    .last()
+                    .and_then(|roll| roll.roll.zip(roll.result)),
+                outcome: event
+                    .outcomes
+                    .iter()
+                    .find_map(|outcome| outcome_word(*outcome)),
+                damage: event.total_damage(),
+                crit: worst.map(|crit| {
+                    let kind = crit
+                        .damage_type
+                        .map_or_else(String::new, |t| format!("{t} "));
+                    let rank = crit.rank.map_or_else(String::new, |r| format!("R{r} "));
+                    let place = format!("{:?}", crit.location).to_lowercase();
+                    format!("{kind}{rank}{place}")
+                }),
+            }
+        })
+        .collect()
+}
+
+/// What an attack the reader named `name` is called, by the character when
+/// `ours`.
+fn doing(name: &str, ours: bool) -> String {
+    let says = |you: &str, they: &str| if ours { you } else { they }.to_owned();
+    if let Some(spell) = spell_of(name) {
+        return format!("{} {spell} at", if ours { "cast" } else { "casts" });
+    }
+    match name {
+        "fire" | "hidden_fire" | "volley" => says("fire at", "fires at"),
+        "cast" => says("cast at", "casts at"),
+        "attack" | "uac" | "thrust" | "unknown" => says("attack", "attacks"),
+        other => {
+            let words = other.replace('_', " ");
+            format!("{} {words} on", if ours { "use" } else { "uses" })
+        }
+    }
+}
+
+/// The word for how an attack resolved, when the damage does not say it.
+const fn outcome_word(outcome: OutcomeKind) -> Option<&'static str> {
+    match outcome {
+        OutcomeKind::Miss => Some("miss"),
+        OutcomeKind::Hit => Some("hit"),
+        OutcomeKind::Evade => Some("evaded"),
+        OutcomeKind::Block => Some("blocked"),
+        OutcomeKind::Parry => Some("parried"),
+        OutcomeKind::Warded => Some("warded"),
+        _ => None,
     }
 }
 
