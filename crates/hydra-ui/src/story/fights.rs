@@ -224,6 +224,11 @@ impl Fights {
         for (place, said) in brief.block.iter().enumerate() {
             let mut runs = match said {
                 BriefLine::Line(at) => line(*at),
+                BriefLine::Cast { at, spell } => {
+                    let mut runs = line(*at);
+                    cast(&mut runs, spell);
+                    runs
+                }
                 BriefLine::Roll(at) if self.rolls() => line(*at),
                 BriefLine::Flare(at) if self.flares() => line(*at),
                 BriefLine::Roundtime(at) if self.roundtime() => line(*at),
@@ -294,6 +299,26 @@ fn others(runs: &mut Vec<StyledRun>, others: usize) {
         format!(" and {others} others.")
     };
     runs.push(StyledRun::plain(&said));
+}
+
+/// A gesture told as the spell it cast, its links kept: `Zoleta casts Blood
+/// Burst at a warg.`. A line that is no gesture has the spell put after it.
+fn cast(runs: &mut Vec<StyledRun>, spell: &str) {
+    for run in runs.iter_mut() {
+        if run.text.contains(" gestures at ") {
+            run.text = run
+                .text
+                .replace(" gestures at ", &format!(" casts {spell} at "));
+            return;
+        }
+        if run.text.starts_with("You gesture at ") {
+            run.text = run
+                .text
+                .replacen("You gesture at ", &format!("You cast {spell} at "), 1);
+            return;
+        }
+    }
+    runs.push(StyledRun::plain(&format!(" ({spell})")));
 }
 
 #[cfg(test)]

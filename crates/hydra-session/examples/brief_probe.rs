@@ -65,7 +65,7 @@ fn main() {
                 .sum();
 
             let first = &brief.lines[match brief.block.get(brief.first) {
-                Some(BriefLine::Line(at)) => *at,
+                Some(BriefLine::Line(at) | BriefLine::Cast { at, .. }) => *at,
                 _ => 0,
             }];
             let unnamed = said > 0 && !first.contains(" at ");
@@ -150,6 +150,7 @@ fn audit_rows(chunk: u32, brief: &hydra_session::brief::Brief, said: u32, reader
             | BriefLine::Flare(at)
             | BriefLine::Roundtime(at) => Some(*at),
             BriefLine::Damage { then, .. } => *then,
+            BriefLine::Cast { at, .. } => Some(*at),
             BriefLine::Left { .. } => None,
         })
         .collect();
@@ -169,7 +170,7 @@ fn audit_rows(chunk: u32, brief: &hydra_session::brief::Brief, said: u32, reader
         }
     }
     let opener = brief.block.iter().find_map(|l| match l {
-        BriefLine::Line(at) => Some(*at),
+        BriefLine::Line(at) | BriefLine::Cast { at, .. } => Some(*at),
         _ => None,
     });
     if let Some(at) = opener {

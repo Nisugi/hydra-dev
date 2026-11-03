@@ -43,6 +43,7 @@ fn told(brief: &Brief) -> Vec<String> {
             BriefLine::Roll(at) => format!("roll: {}", brief.lines[*at].trim()),
             BriefLine::Flare(at) => format!("flare: {}", brief.lines[*at].trim()),
             BriefLine::Roundtime(at) => format!("roundtime: {}", brief.lines[*at].trim()),
+            BriefLine::Cast { at, spell } => format!("{} ({spell})", brief.lines[*at]),
             BriefLine::Damage { damage, then } => format!(
                 "  .. {damage} damage!  {}",
                 then.map_or("", |at| brief.lines[at].trim())
@@ -215,6 +216,83 @@ fn an_aura_does_not_take_the_attacks_place() {
     assert!(said.contains(".. 49 damage!"), "{said}");
     assert!(said.contains("roundtime: Roundtime: 3 sec."), "{said}");
     assert!(brief.left_over.is_empty(), "{:?}", brief.left_over);
+}
+
+/// Light before the shot names the target, and the shot still opens the block.
+#[test]
+fn bloodstained_light_does_not_take_the_attacks_place() {
+    let creature = "a <a exist=\"12\" noun=\"warg\">giant warg</a>";
+    let wire = format!(
+        "Bloodstained light spills down from the heavens, bathing {creature}'s form!\n\
+         <a exist=\"-5\" noun=\"Nisugi\">Nisugi</a> fires a faewood arrow at {creature}!\n\
+         \x20 AS: +609 vs DS: +422 with AvD: +38 + d100 roll: +85 = +310\n\
+         \x20  ... and hits for 40 points of damage!\n\
+         \x20  Nice puncture to the abdomen!\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    let brief = briefs(&wire).remove(0);
+    let told = told(&brief);
+    assert_eq!(told[0], "Nisugi fires a faewood arrow at a giant warg!");
+    assert!(!told.join("\n").contains("Bloodstained"), "{told:?}");
+}
+
+/// The line that opens a block may itself state damage: it counts.
+#[test]
+fn damage_on_the_opening_line_counts() {
+    let creature = "a <a exist=\"12\" noun=\"warg\">giant warg</a>";
+    let wire = format!(
+        "The sickly green miasma around {creature} flares causing 28 points of damage!\n\
+         \x20  ... 10 points of damage!\n\
+         \x20  Attack removes flesh from surface of left leg.\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    let brief = briefs(&wire).remove(0);
+    let said = told(&brief).join("\n");
+    assert!(said.contains(".. 38 damage!"), "{said}");
+}
+
+/// A word about the target before the shot gives way to the attacker's line,
+/// and spiritual malady's total is not counted on top of its blow.
+#[test]
+fn the_attackers_line_opens_and_a_stated_total_is_not_added() {
+    let creature = "a <a exist=\"12\" noun=\"skald\">grim gigas skald</a>";
+    let wire = format!(
+        "A white glow rushes away from {creature}.\n\
+         <a exist=\"-5\" noun=\"Nisugi\">Nisugi</a> fires a faewood arrow at {creature}!\n\
+         \x20 AS: +627 vs DS: +486 with AvD: +32 + d100 roll: +58 = +231\n\
+         \x20  ... and hits for 55 points of damage!\n\
+         \x20  Shot knocks the head back!\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    assert_eq!(
+        told(&briefs(&wire).remove(0))[0],
+        "Nisugi fires a faewood arrow at a grim gigas skald!"
+    );
+    let wire = format!(
+        "A spiritual malady wracks {creature} causing 18 points of damage!\n\
+         \x20  ... 4 points of damage!\n\
+         \x20  Surface of right leg etched.\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    let said = told(&briefs(&wire).remove(0)).join("\n");
+    assert!(said.contains(".. 4 damage!"), "{said}");
+}
+
+/// A spell the reader knows is named on the target's opening line.
+#[test]
+fn a_spell_is_named_on_its_targets_line() {
+    let creature = "a <a exist=\"12\" noun=\"warg\">giant warg</a>";
+    let wire = format!(
+        "<a exist=\"-5\" noun=\"Dicate\">Dicate</a> gestures at {creature}.\n\
+         A sickly, violet haze encompasses {creature}.\n\
+         \x20 CS: +510 - TD: +432 + CvA: +19 + d100: +4 == +101\n\
+         \x20 Warding failed!\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    assert_eq!(
+        told(&briefs(&wire).remove(0))[0],
+        "Dicate gestures at a giant warg. (Bane)"
+    );
 }
 
 /// The arms' line says how the creature was left: that is not said again.

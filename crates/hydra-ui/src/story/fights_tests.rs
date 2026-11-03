@@ -107,6 +107,37 @@ fn another_players_fight_is_told_briefly_in_its_lines_place() {
     );
 }
 
+/// A gesture is told as the spell it cast; any other line has it after.
+#[test]
+fn a_cast_says_its_spell() {
+    let told = |line: &str| {
+        let mut block = brief(Attacker::Player("Zoleta".to_owned()));
+        block.lines = vec![line.to_owned()];
+        block.block = vec![BriefLine::Cast {
+            at: 0,
+            spell: "Blood Burst".to_owned(),
+        }];
+        let runs = vec![vec![hydra_ui_run(line)]];
+        Fights::default().block(&block, &runs)[0]
+            .iter()
+            .map(|run| run.text.clone())
+            .collect::<String>()
+    };
+    assert_eq!(
+        told("Zoleta gestures at a warg."),
+        "Zoleta casts Blood Burst at a warg."
+    );
+    assert_eq!(
+        told("You gesture at a warg."),
+        "You cast Blood Burst at a warg."
+    );
+    assert_eq!(told("A figure appears."), "A figure appears. (Blood Burst)");
+}
+
+fn hydra_ui_run(text: &str) -> crate::run::StyledRun {
+    crate::run::StyledRun::plain(text)
+}
+
 /// The empty lines the game put among a fight's, and after it, go with it.
 #[test]
 fn a_fight_told_briefly_leaves_no_empty_lines() {
