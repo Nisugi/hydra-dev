@@ -72,6 +72,9 @@ pub struct ForeignSpell {
     pub at: Option<u32>,
 }
 
+/// A spell left in a room: whose it is (`None` ours), and when last seen.
+pub(super) type RoomSpell = (Option<Actor>, Option<u32>);
+
 /// The combat consumer's state between chunks.
 #[derive(Clone, Default)]
 pub struct CombatTracker {
@@ -94,6 +97,14 @@ pub struct CombatTracker {
     /// nobody and come chunks apart, between our own swings: each is the
     /// caster's until the caster's closing line, or the rounds stop.
     pub(super) foreign_spell: Option<ForeignSpell>,
+    /// The room the character is in.
+    pub(super) room: Option<String>,
+    /// The last gesture seen: whose (`None` ours), and when.
+    pub(super) last_gesture: Option<(Option<Actor>, Option<u32>)>,
+    /// The spells left working in rooms, by room and def name: whose each
+    /// is (`None` ours), and when it was last seen. A spell stays in its
+    /// room while the character is away.
+    pub(super) room_spells: std::collections::HashMap<(Option<String>, String), RoomSpell>,
     /// Our own opening of a multi-round spell, by def name and chunk
     /// time: its rounds are ours whoever gestured nearby.
     pub(super) own_spell: Option<(String, u32)>,
@@ -119,6 +130,9 @@ impl std::fmt::Debug for CombatTracker {
             .field("volley_round", &self.volley_round)
             .field("tremors", &self.tremors)
             .field("foreign_spell", &self.foreign_spell)
+            .field("room", &self.room)
+            .field("last_gesture", &self.last_gesture)
+            .field("room_spells", &self.room_spells)
             .field("own_spell", &self.own_spell)
             .field("crit_tables", &self.crit.is_some())
             .field("pending", &self.pending.len())
@@ -199,6 +213,13 @@ impl CombatTracker {
     #[must_use]
     pub fn last_facts(&self) -> Option<&ChunkFacts> {
         self.pending.back()
+    }
+
+    /// The character is in the room `id`.
+    pub fn in_room(&mut self, id: Option<&str>) {
+        if self.room.as_deref() != id {
+            self.room = id.map(str::to_owned);
+        }
     }
 
     /// Parse one completed chunk into its facts, without publishing them.

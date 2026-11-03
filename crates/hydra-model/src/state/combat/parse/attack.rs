@@ -18,10 +18,13 @@ use crate::state::lines::ChunkLine;
 /// round, with no closing line seen.
 const FOREIGN_SPELL_SECONDS: u32 = 60;
 
-/// A spell whose later grabs name nobody and come chunks apart, as a
-/// multi-round spell's rounds do. Its opening has no line of its own to tell
-/// whose it is: a gesture of ours before its first grab says it is ours.
-const GRASP: &str = "grasp_of_the_grave";
+/// Spells left working in a room: their lines name nobody and come for as
+/// long as they last, while the caster may have gone and come back. Whose
+/// each is, is whose gesture came before it appeared.
+const ROOM_SPELLS: [&str; 2] = ["grasp_of_the_grave", "tangleweed"];
+
+/// How long a room spell stays its caster's after it was last seen.
+const ROOM_SPELL_SECONDS: u32 = 180;
 
 use super::TREMOR_SECONDS;
 use super::cursor::{Cursor, EvId, ReleasedParent, speaks_to_us, starts_you};
@@ -49,14 +52,20 @@ impl Cursor<'_> {
     /// The attack branch. `atk` is the line's initiation, already gated:
     /// `None` when an ambush or redirect prefix took the line.
     pub fn handle_attack(&mut self, ctx: &LineCtx, line: &ChunkLine, atk: AttackLine) {
-        let own_gesture = self.current.is_some_and(|cur| {
-            let e = self.ev(cur);
-            self.bare_cast(cur) && e.attacker.is_none() && !e.foreign_caster
-        });
-        let superseded_cast = self.supersede_bare_cast(ctx, &atk);
-        if own_gesture && superseded_cast && atk.name == GRASP {
-            self.tracker.own_spell = Some((atk.name.clone(), self.at.unwrap_or(0)));
+        if atk.name == "cast" && !atk.inbound {
+            let whose = if starts_you(&ctx.text) {
+                Some(None)
+            } else {
+                atk.attacker
+                    .as_ref()
+                    .filter(|a| a.is_player())
+                    .map(|a| Some(a.clone()))
+            };
+            if let Some(whose) = whose {
+                self.tracker.last_gesture = Some((whose, self.at));
+            }
         }
+        let superseded_cast = self.supersede_bare_cast(ctx, &atk);
         self.note_single_hit_parent(ctx, &atk);
         self.close_previous(ctx, line, &atk);
         let artifact_lineage = self.take_artifact_lineage(ctx);
@@ -615,11 +624,30 @@ impl Cursor<'_> {
         if !spell_round {
             return (eff_foreign, None, false);
         }
-        let latchable = atk.name == GRASP
-            || defs()
-                .family("foreign_spell")
-                .iter()
-                .any(|d| d.name == atk.name);
+        if ROOM_SPELLS.contains(&atk.name.as_str()) {
+            if text.contains(" viciously at ") {
+                self.room_spell_appears(&atk.name);
+            }
+            let key = (self.tracker.room.clone(), atk.name.clone());
+            let live = self.tracker.room_spells.get_mut(&key).filter(|(_, at)| {
+                at.zip(now)
+                    .is_none_or(|(at, now)| now.saturating_sub(at) <= ROOM_SPELL_SECONDS)
+            });
+            return match live {
+                Some((whose, at)) => {
+                    *at = now;
+                    match whose {
+                        None => (false, None, false),
+                        Some(caster) => (true, Some(caster.clone()), false),
+                    }
+                }
+                None => (false, None, true),
+            };
+        }
+        let latchable = defs()
+            .family("foreign_spell")
+            .iter()
+            .any(|d| d.name == atk.name);
         // A round that speaks to us ("the rainbow around you") is the
         // caster's own view of it: ours, whoever gestured nearby and
         // whether or not our opening was seen.
@@ -665,11 +693,43 @@ impl Cursor<'_> {
         (false, None, latchable)
     }
 
+    /// The room spell `name` appeared: it is whose gesture came just before,
+    /// and nobody's when none did.
+    fn room_spell_appears(&mut self, name: &str) {
+        let key = (self.tracker.room.clone(), name.to_owned());
+        match self.tracker.last_gesture.clone() {
+            Some((whose, at)) if Self::fresh(at, self.at) => {
+                let now = self.at;
+                self.tracker.room_spells.retain(|_, (_, seen)| {
+                    seen.zip(now)
+                        .is_none_or(|(seen, now)| now.saturating_sub(seen) <= ROOM_SPELL_SECONDS)
+                });
+                self.tracker.room_spells.insert(key, (whose, now));
+            }
+            _ => {
+                self.tracker.room_spells.remove(&key);
+            }
+        }
+    }
+
     /// A nearby player's multi-round spell let go: the caster's closing
     /// line names them; our own opening of that spell makes its rounds
     /// ours for a while, whoever gestured nearby.
     pub fn handle_foreign_spell(&mut self, line: &ChunkLine) {
         let text = line.text();
+        if text.contains(" suddenly sprouts from the ") {
+            self.room_spell_appears("tangleweed");
+        }
+        // The briar's strength goes to its caster, and the game says who.
+        if let Some(whose) = text
+            .strip_prefix("Thin tendrils of ")
+            .and_then(|rest| rest.split_once(" around "))
+            .map(|(_, whose)| whose.split([',', '.', '!']).next().unwrap_or(whose).trim())
+        {
+            let owner = (whose != "you").then(|| Actor::unlinked(whose));
+            let key = (self.tracker.room.clone(), "tangleweed".to_owned());
+            self.tracker.room_spells.insert(key, (owner, self.at));
+        }
         if let Some((def, caps)) = defs().first_match_with_role("foreign_spell", Role::End, &text) {
             let caster = caps.name("attacker").map(|m| m.as_str().trim());
             if self.tracker.foreign_spell.as_ref().is_some_and(|f| {

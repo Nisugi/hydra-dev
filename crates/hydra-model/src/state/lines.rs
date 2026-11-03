@@ -205,6 +205,7 @@ impl super::GameState {
                 .read_chunk(&chunk, |id| super::loot::listing(inventory, id));
             // Counted on its own: its patterns' matching keeps memory.
             hydra_mem::part(hydra_mem::Part::Combat, || {
+                self.combat.in_room(self.room.id.as_deref());
                 self.combat.parse_chunk(&chunk, at)
             })
         };

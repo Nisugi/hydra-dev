@@ -626,6 +626,79 @@ mod foreign_divine_wrath {
         assert!(!wrath.is_ours(), "never ours by default");
     }
 
+    /// A briar names nobody: it is whoever gestured before it sprang up,
+    /// and the game's word on whose strength it feeds settles it.
+    #[test]
+    fn a_briar_is_whoevers_gesture_came_before_it() {
+        let lash = || {
+            format!(
+                "The lashing emerald briar lashes out at {}, but is unable to grasp it.",
+                masto()
+            )
+        };
+        let sprout = "A violently lashing emerald briar suddenly sprouts from the ground and begins to thrash about violently!".to_owned();
+        let whose = |gesture: String, more: &[String]| {
+            let mut state = GameState::default();
+            run(&mut state, &refs(&[gesture, sprout.clone()]));
+            if !more.is_empty() {
+                run(&mut state, &refs(more));
+            }
+            let f = run(&mut state, &refs(&[lash()]));
+            f.events
+                .iter()
+                .find(|e| e.name == "tangleweed")
+                .cloned()
+                .unwrap_or_else(|| panic!("a lash, got {:?}", names(&f)))
+        };
+        assert!(whose(format!("You gesture at {}.", masto()), &[]).is_ours());
+        let other = format!(
+            "<a exist=\"-5\" noun=\"Nisugi\">Nisugi</a> gestures at {}.",
+            masto()
+        );
+        let theirs = whose(other, &[]);
+        assert!(!theirs.is_ours());
+        assert_eq!(theirs.attacker.map(|a| a.name).as_deref(), Some("Nisugi"));
+        let told = whose(
+            format!("You gesture at {}.", masto()),
+            &["Thin tendrils of briar briefly twine around Nisugi.".to_owned()],
+        );
+        assert!(!told.is_ours(), "the game said whose");
+        let mut state = GameState::default();
+        let f = run(&mut state, &refs(&[lash()]));
+        assert!(!f.events[0].is_ours(), "no cast seen");
+    }
+
+    /// A briar stays in its room: left and come back to, it is still its
+    /// caster's, and it is nobody's in a room it was never in.
+    #[test]
+    fn a_briar_stays_its_casters_in_its_room() {
+        let lash = || {
+            [format!(
+                "The lashing emerald briar lashes out at {}, but is unable to grasp it.",
+                masto()
+            )]
+        };
+        let mut state = GameState::default();
+        let enter = |state: &mut GameState, room: &str| {
+            let wire = format!("<nav rm='{room}'/>\n");
+            for frame in hydra_protocol::Parser::new().push_bytes(wire.as_bytes()) {
+                state.apply(&frame);
+            }
+        };
+        enter(&mut state, "1");
+        let cast = [
+            format!("You gesture at {}.", masto()),
+            "A violently lashing emerald briar suddenly sprouts from the ground and begins to thrash about violently!".to_owned(),
+        ];
+        run(&mut state, &refs(&cast));
+        enter(&mut state, "2");
+        let elsewhere = run(&mut state, &refs(&lash()));
+        assert!(!elsewhere.events[0].is_ours(), "not in this room");
+        enter(&mut state, "1");
+        let back = run(&mut state, &refs(&lash()));
+        assert!(back.events[0].is_ours(), "back in its room");
+    }
+
     /// The arms' later grabs name nobody: each is whoever cast them.
     #[test]
     fn the_arms_later_grabs_are_their_casters() {
