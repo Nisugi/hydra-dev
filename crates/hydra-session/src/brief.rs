@@ -342,7 +342,7 @@ impl Turn {
             .copied()
             .or_else(|| self.last.filter(|at| lines[*at].0 != lines[start].0))
             .filter(|at| *at != start && self.opener != Some(*at));
-        let told_down = said.is_some_and(|at| tells_down(lines[at].0))
+        let told_down = said.is_some_and(|at| tells_down(lines[at].0) || grabs_down(lines[at].0))
             || self.opener.is_some_and(|at| grabs_down(lines[at].0));
         if self.damage > 0 {
             block.push(BriefLine::Damage {
