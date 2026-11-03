@@ -2,7 +2,8 @@
 //! it took and how it was left, in the place of every line the game said.
 //!
 //! The block is the attack's first line, then for each target the line of
-//! its own nearest its damage, when it is not that one, its rolls and its
+//! its own that opens its telling, when it is not that one: the first to
+//! name it, or a later gesture at it. Then its rolls and its
 //! flares, the damage it took on the line that ended it (`  .. 45
 //! damage!  The blow shatters ...`), and its state after (`A troll is
 //! KILLED!`). Lines are given to a target as the game names it: a line that
@@ -62,6 +63,8 @@ pub enum BriefLine {
     Roll(usize),
     /// A flare's line, shown when the flares are.
     Flare(usize),
+    /// A roundtime's line, shown when the roundtimes are.
+    Roundtime(usize),
     /// The damage a target took, before the line its turn ended on, if
     /// any: `  .. 45 damage!  ` and that line.
     Damage {
@@ -146,7 +149,10 @@ impl Brief {
         // names anyone.
         let start = lines
             .iter()
-            .position(|(text, links)| named_in(text, links, None).is_some())
+            .position(|(text, links)| {
+                !text.contains("aura absorbs some of the damage")
+                    && named_in(text, links, None).is_some()
+            })
             .or_else(|| {
                 lines.iter().position(|(_, links)| {
                     links
@@ -181,6 +187,7 @@ impl Brief {
             turn.tell(lines, start, (&dead, &names), &mut block);
         }
         block.extend(builder.bounty.map(BriefLine::Line));
+        block.extend(builder.roundtimes.iter().copied().map(BriefLine::Roundtime));
         let left_over = left_over(lines, &builder.read, &block);
         // A target with a line of its own says itself.
         let targets = builder
@@ -203,7 +210,10 @@ impl Brief {
 fn left_over(lines: &[(&str, &[LogLink])], read: &[usize], block: &[BriefLine]) -> Vec<String> {
     let in_block = |at: usize| {
         block.iter().any(|line| match line {
-            BriefLine::Line(kept) | BriefLine::Roll(kept) | BriefLine::Flare(kept) => *kept == at,
+            BriefLine::Line(kept)
+            | BriefLine::Roll(kept)
+            | BriefLine::Flare(kept)
+            | BriefLine::Roundtime(kept) => *kept == at,
             BriefLine::Damage { then, .. } => *then == Some(at),
             BriefLine::Left { .. } => false,
         })
@@ -283,8 +293,6 @@ struct Turn {
     /// The line of its own that opens its telling: not a blow's, nor a
     /// flare's.
     opener: Option<usize>,
-    /// That line is a gesture at it.
-    gestured: bool,
     noun: String,
     damage: u32,
     rolls: Vec<usize>,
@@ -334,7 +342,8 @@ impl Turn {
             .copied()
             .or_else(|| self.last.filter(|at| lines[*at].0 != lines[start].0))
             .filter(|at| *at != start && self.opener != Some(*at));
-        let told_down = said.is_some_and(|at| tells_down(lines[at].0));
+        let told_down = said.is_some_and(|at| tells_down(lines[at].0))
+            || self.opener.is_some_and(|at| grabs_down(lines[at].0));
         if self.damage > 0 {
             block.push(BriefLine::Damage {
                 damage: self.damage,
@@ -396,6 +405,8 @@ struct Builder {
     /// Rolls read before a target was named, given to the next.
     rolls: Vec<usize>,
     bounty: Option<usize>,
+    /// The roundtimes' lines, by their place.
+    roundtimes: Vec<usize>,
     /// The lines read as part of the fight, by their place.
     read: Vec<usize>,
 }
@@ -415,11 +426,9 @@ impl Builder {
         &mut self.turns[at]
     }
 
-    /// The creature `exist`, of `noun`, named on line `at`: its turn, one
-    /// begun when it has none; the line its last said unless it `flared`.
-    fn turn_to(&mut self, exist: &str, noun: &str, at: usize, text: &str) {
-        let flared = text.contains("**");
-        let blow = text.starts_with(char::is_whitespace);
+    /// The turn under way made the creature `exist`'s, of `noun`, one begun
+    /// when it has none.
+    fn turn_for(&mut self, exist: &str, noun: &str) -> usize {
         let found = self
             .turns
             .iter()
@@ -433,15 +442,24 @@ impl Builder {
             self.turns.len() - 1
         });
         self.at = Some(index);
+        index
+    }
+
+    /// The creature `exist`, of `noun`, named on line `at`: its turn, one
+    /// begun when it has none; the line its last said unless it `flared`.
+    fn turn_to(&mut self, exist: &str, noun: &str, at: usize, text: &str) {
+        let flared = text.contains("**");
+        let blow = text.starts_with(char::is_whitespace);
+        let index = self.turn_for(exist, noun);
         let rolls = std::mem::take(&mut self.rolls);
         let turn = &mut self.turns[index];
         turn.rolls.extend(rolls);
-        // A chunk may hold several spells: the line that opens a target's
-        // telling is the one nearest its damage, a gesture at it over any.
+        // The first line to name a target opens its telling. A chunk may
+        // hold several spells: a later gesture at it, before its damage,
+        // takes that place.
         let gesture = text.contains(" gestures at ") || text.starts_with("You gesture at ");
-        if !flared && !blow && turn.damage == 0 && (gesture || !turn.gestured) {
+        if !flared && !blow && (turn.opener.is_none() || (gesture && turn.damage == 0)) {
             turn.opener = Some(at);
-            turn.gestured = gesture;
         }
         if flared {
             turn.flares.push(at);
@@ -466,7 +484,23 @@ impl Builder {
         {
             self.read.push(at);
         }
-        if text.trim().is_empty() || text.starts_with("Cast Roundtime") {
+        if text.trim().is_empty() {
+            return;
+        }
+        if text.starts_with("Cast Roundtime") || text.starts_with("Roundtime") {
+            self.read.push(at);
+            self.roundtimes.push(at);
+            return;
+        }
+        if passing(text) {
+            self.read.push(at);
+        }
+        // An aura's line turns to its creature and tells nothing of the blow.
+        if text.contains("aura absorbs some of the damage") {
+            if let Some((exist, noun)) = &named {
+                self.turn_for(exist, noun);
+            }
+            self.read.push(at);
             return;
         }
         if bounty_in(text) {
@@ -562,6 +596,23 @@ fn damage_in(text: &str) -> Option<u32> {
         .ok()
 }
 
+/// Whether a line is one a brief leaves out as known: a spell or a shot made
+/// ready, an attack dodged, a passing effect.
+fn passing(text: &str) -> bool {
+    static PASSING: OnceLock<Option<Regex>> = OnceLock::new();
+    finds(
+        &PASSING,
+        r"(?x)
+          reverent\ litany | forms?\ a\ sign | ^\S+\ traces?\  | ^You\ trace\  | \bnocks?\ a
+        | ^The\ arrow\ breaks | ^As\ the\ figure\ vanishes
+        | ^Numerous\ grotesque\ limbs | ^Your\ spell\ is\ ready | \ is\ blinded!$ | ^You\ blinded\  | ^A\ glint\ shimmers
+        | ^You\ (?:evade|dodge|barely\ dodge|gracefully\ avoid|skillfully\ dodge
+            |move\ slightly|move\ at\ the\ last)
+        ",
+        text,
+    )
+}
+
 /// Whether a line is one of rolls.
 fn rolls_in(text: &str) -> bool {
     static ROLLS: OnceLock<Option<Regex>> = OnceLock::new();
@@ -584,6 +635,17 @@ fn passed_over(text: &str) -> bool {
     finds(
         &PASSED,
         r"Roundtime|Forcing stance down|appears to gain succour|comdemnation lifts|Feeling nervous yet|A hit|Warding failed|breaks into tiny fragments|gain succor|^\s*You |(?:arrow|bolt) sticks|lands solidly in|fragrant haze",
+        text,
+    )
+}
+
+/// Whether a line is the arms of the grave taking a creature down, which
+/// says how it was left.
+fn grabs_down(text: &str) -> bool {
+    static GRABS: OnceLock<Option<Regex>> = OnceLock::new();
+    finds(
+        &GRABS,
+        r"snatch(?:es)? .*(?: and (?:pin|drag) |, (?:holding|dragging) )",
         text,
     )
 }

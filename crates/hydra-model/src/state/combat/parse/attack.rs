@@ -18,6 +18,11 @@ use crate::state::lines::ChunkLine;
 /// round, with no closing line seen.
 const FOREIGN_SPELL_SECONDS: u32 = 60;
 
+/// A spell whose later grabs name nobody and come chunks apart, as a
+/// multi-round spell's rounds do. Its opening has no line of its own to tell
+/// whose it is: a gesture of ours before its first grab says it is ours.
+const GRASP: &str = "grasp_of_the_grave";
+
 use super::TREMOR_SECONDS;
 use super::cursor::{Cursor, EvId, ReleasedParent, speaks_to_us, starts_you};
 use super::{LineCtx, SINGLE_HIT_ATTACKS, SUMMARY_DAMAGE_ATTACKS, UNOWNED_TICK_ATTACKS};
@@ -44,7 +49,14 @@ impl Cursor<'_> {
     /// The attack branch. `atk` is the line's initiation, already gated:
     /// `None` when an ambush or redirect prefix took the line.
     pub fn handle_attack(&mut self, ctx: &LineCtx, line: &ChunkLine, atk: AttackLine) {
+        let own_gesture = self.current.is_some_and(|cur| {
+            let e = self.ev(cur);
+            self.bare_cast(cur) && e.attacker.is_none() && !e.foreign_caster
+        });
         let superseded_cast = self.supersede_bare_cast(ctx, &atk);
+        if own_gesture && superseded_cast && atk.name == GRASP {
+            self.tracker.own_spell = Some((atk.name.clone(), self.at.unwrap_or(0)));
+        }
         self.note_single_hit_parent(ctx, &atk);
         self.close_previous(ctx, line, &atk);
         let artifact_lineage = self.take_artifact_lineage(ctx);
@@ -599,10 +611,11 @@ impl Cursor<'_> {
         if !spell_round {
             return (eff_foreign, None, false);
         }
-        let latchable = defs()
-            .family("foreign_spell")
-            .iter()
-            .any(|d| d.name == atk.name);
+        let latchable = atk.name == GRASP
+            || defs()
+                .family("foreign_spell")
+                .iter()
+                .any(|d| d.name == atk.name);
         // A round that speaks to us ("the rainbow around you") is the
         // caster's own view of it: ours, whoever gestured nearby and
         // whether or not our opening was seen.

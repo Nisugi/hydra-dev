@@ -81,6 +81,7 @@ fn value_of(fights: &Fights, key: &str) -> Option<String> {
         "creatures" => fights.creatures.map(|show| show.word().to_owned()),
         "rolls" => word(fights.rolls, ("on", "off")),
         "flares" => word(fights.flares, ("on", "off")),
+        "roundtime" => word(fights.roundtime, ("on", "off")),
         _ => None,
     }
 }
@@ -158,6 +159,12 @@ fn rows(own: &Fights, shown: &Fights, from: Option<&str>) -> Vec<Row> {
             "A brief block shows each target's flare lines, the ones between **.",
             RowKind::Toggle,
         ),
+        row(
+            "roundtime",
+            "Show the roundtime",
+            "A brief block shows the game's roundtime lines.",
+            RowKind::Toggle,
+        ),
     ]);
     rows
 }
@@ -185,6 +192,7 @@ fn built_in() -> Fights {
         creatures: Some(none.creatures()),
         rolls: Some(none.rolls()),
         flares: Some(none.flares()),
+        roundtime: Some(none.roundtime()),
     }
 }
 
@@ -293,6 +301,10 @@ fn set(fights: &mut Fights, key: &str, to: Option<&str>) -> Result<String, Strin
         "flares" => {
             fights.flares = switch(key, word)?;
             "Brief blocks' flares"
+        }
+        "roundtime" => {
+            fights.roundtime = switch(key, word)?;
+            "Brief blocks' roundtime"
         }
         other => return Err(format!("The Fights page has no setting {other}.")),
     };

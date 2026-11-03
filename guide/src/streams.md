@@ -70,7 +70,8 @@ character's alone until you put it back. Both pages also say whether fights
 and searches stay in the story as well as their windows: for every
 character that is the Combat and Loot rules' own choice, and a character
 can choose otherwise for itself. **Show the rolls** and **Show the flares**
-leave a brief fight's roll lines or flare lines out.
+leave a brief fight's roll lines or flare lines out; **Show the roundtime**,
+off at first, puts its roundtime lines in.
 
 ## Lines no reader knows
 

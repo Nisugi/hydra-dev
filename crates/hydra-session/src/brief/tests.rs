@@ -42,6 +42,7 @@ fn told(brief: &Brief) -> Vec<String> {
             BriefLine::Line(at) => brief.lines[*at].clone(),
             BriefLine::Roll(at) => format!("roll: {}", brief.lines[*at].trim()),
             BriefLine::Flare(at) => format!("flare: {}", brief.lines[*at].trim()),
+            BriefLine::Roundtime(at) => format!("roundtime: {}", brief.lines[*at].trim()),
             BriefLine::Damage { damage, then } => format!(
                 "  .. {damage} damage!  {}",
                 then.map_or("", |at| brief.lines[at].trim())
@@ -189,6 +190,51 @@ fn a_chunk_is_told_whole_and_what_is_left_over_is_named() {
     assert_eq!(
         brief.left_over,
         ["The deep blue glow leaves a deathsworn fanatic."]
+    );
+}
+
+/// The line of the attack opens the block: an aura's between it and the
+/// damage takes no place, and a roundtime is kept apart.
+#[test]
+fn an_aura_does_not_take_the_attacks_place() {
+    let creature = "a <a exist=\"12\" noun=\"skald\">grim gigas skald</a>";
+    let wire = format!(
+        "You fire a faewood arrow at {creature}!\n\
+         A <a exist=\"12\" noun=\"skald\">grim gigas skald's</a> aura absorbs some of the damage!\n\
+         \x20 AS: +612 vs DS: +520 with AvD: +32 + d100 roll: +96 = +220\n\
+         \x20  ... and hit for 49 points of damage!\n\
+         \x20  Strike pierces calf!\n\
+         Roundtime: 3 sec.\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    let brief = briefs(&wire).remove(0);
+    let told = told(&brief);
+    assert_eq!(told[0], "You fire a faewood arrow at a grim gigas skald!");
+    let said = told.join("\n");
+    assert!(!said.contains("aura"), "{said}");
+    assert!(said.contains(".. 49 damage!"), "{said}");
+    assert!(said.contains("roundtime: Roundtime: 3 sec."), "{said}");
+    assert!(brief.left_over.is_empty(), "{:?}", brief.left_over);
+}
+
+/// The arms' line says how the creature was left: that is not said again.
+#[test]
+fn the_arms_taking_a_creature_down_are_not_told_twice() {
+    let creature = "a <a exist=\"12\" noun=\"warg\">giant warg</a>";
+    let wire = format!(
+        "<a exist=\"-5\" noun=\"Zoleta\">Zoleta</a> gestures at {creature}.
+         The arms snatch viciously at {creature} and pin it to the snow!
+         <prompt time=\"1\">&gt;</prompt>
+"
+    );
+    let brief = briefs(&wire).remove(0);
+    assert!(
+        !brief
+            .block
+            .iter()
+            .any(|line| matches!(line, BriefLine::Left { .. })),
+        "{:?}",
+        told(&brief)
     );
 }
 

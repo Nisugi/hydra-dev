@@ -405,3 +405,5 @@ attack	area_cast		380		group=third_person_spell	(?<attacker>.+?) turns both palm
 attack	area_cast		381		group=third_person_spell	(?<attacker>.+?) releases an ululating note!
 attack	hidden_fire		382		group=third_person	An? .+? arrow flies out of the shadows toward (?<target>[^!]+)!
 attack	divine_wrath		383		group=spell	A shadowy figure briefly materializes behind (?<target>[^,]+), and .+? silently shudders\.
+attack	grasp_of_the_grave		384		group=spell	The (?:arms?|appendages?|claws?|limbs?|palpus|palpi|pincers?|tentacles?) snatch(?:es)? viciously at (?<target>.+?)(?: and (?:pin|drag) |, but )
+attack	grasp_of_the_grave		385		group=spell	^An? .*?(?:arms?|appendages?|claws?|limbs?|palpus|palpi|pincers?|tentacles?) quickly snatch(?:es)? at (?<target>[^,]+), (?:holding|dragging) .+? down before retreating into

@@ -499,3 +499,33 @@ fn an_unbolded_equipment_link_is_not_a_target() {
         "our own blade is equipment, not a target"
     );
 }
+
+/// Each way the arms of Grasp of the Grave reach a creature names it, whatever
+/// the appendage a customization makes them.
+#[test]
+fn the_arms_of_the_grave_name_their_target() {
+    let troll = bolded(452_450_877, "troll", "a cave troll");
+    let cases = [
+        format!("The arms snatch viciously at {troll} and drag it down to the snow!"),
+        format!("The arms snatch viciously at {troll} and pin it to the floor!"),
+        format!("The arms snatch viciously at {troll}, but it avoids their clutches."),
+        format!("The tentacles snatch viciously at {troll} and pin it to the floor!"),
+        format!(
+            "A burnt arm quickly snatches at {troll}, holding it down before retreating into the snow!"
+        ),
+        format!(
+            "A pair of bloody arms quickly snatch at {troll}, dragging it down before retreating into the ground!"
+        ),
+        format!(
+            "A hairy black tarantula palpus quickly snatches at {troll}, holding it down before retreating into the floor!"
+        ),
+        format!(
+            "A quartet of oil-slick black tentacles quickly snatch at {troll}, holding it down before retreating into the ice!"
+        ),
+    ];
+    for wire in &cases {
+        let attack = AttackLine::classify(&line_of(wire)).expect(wire);
+        assert_eq!(attack.name, "grasp_of_the_grave", "{wire}");
+        assert_eq!(target_id(&attack), Some(452_450_877), "{wire}");
+    }
+}

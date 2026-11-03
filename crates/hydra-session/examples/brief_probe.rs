@@ -1,5 +1,6 @@
 //! Probe: every fight of a recording told briefly, against what its lines
-//! and the combat reader say. `brief_probe <file> [--show]`.
+//! and the combat reader say. `brief_probe <file> [--show] [--audit]`;
+//! `--audit` writes a tab-separated row for each thing worth a look.
 #![allow(
     clippy::all,
     clippy::pedantic,
@@ -25,6 +26,7 @@ fn damage_of(line: &str) -> Option<u32> {
 fn main() {
     let path = std::env::args().nth(1).unwrap();
     let show = std::env::args().any(|a| a == "--show");
+    let audit = std::env::args().any(|a| a == "--audit");
     let bytes = std::fs::read(&path).unwrap();
     let mut parser = Parser::new();
     let mut state = GameState::default();
@@ -81,6 +83,9 @@ fn main() {
             if b {
                 off_reader += 1;
             }
+            if audit {
+                audit_rows(chunks, brief, said, reader);
+            }
             if show {
                 println!(
                     "--- chunk {chunks} {:?} brief={said} lines={held} reader={reader} others={}",
@@ -123,6 +128,61 @@ fn main() {
     println!(
         " brief != lines {off_lines}; brief != reader {off_reader}; first line names no target {nameless}; block longer than lines {long}; reader damage with no brief {no_brief_dmg}"
     );
+}
+
+/// A line's wording, its numbers gone, to count alike lines together.
+fn wording(line: &str) -> String {
+    let plain: String = line
+        .trim()
+        .chars()
+        .map(|c| if c.is_ascii_digit() { '#' } else { c })
+        .collect();
+    plain.chars().take(90).collect()
+}
+
+fn audit_rows(chunk: u32, brief: &hydra_session::brief::Brief, said: u32, reader: u32) {
+    let kept: Vec<usize> = brief
+        .block
+        .iter()
+        .filter_map(|l| match l {
+            BriefLine::Line(at)
+            | BriefLine::Roll(at)
+            | BriefLine::Flare(at)
+            | BriefLine::Roundtime(at) => Some(*at),
+            BriefLine::Damage { then, .. } => *then,
+            BriefLine::Left { .. } => None,
+        })
+        .collect();
+    let who = match &brief.attacker {
+        Attacker::You => "you",
+        Attacker::Player(_) => "player",
+        Attacker::Creature => "creature",
+    };
+    let attack = |t: &str| {
+        t.contains(" gestures at ")
+            || t.starts_with("You gesture at ")
+            || (t.starts_with("You ") && (t.contains(" at ") || t.ends_with('!')))
+    };
+    for (at, line) in brief.lines.iter().enumerate() {
+        if attack(line) && !kept.contains(&at) {
+            println!("lost_attack	{who}	{chunk}	{}", wording(line));
+        }
+    }
+    let opener = brief.block.iter().find_map(|l| match l {
+        BriefLine::Line(at) => Some(*at),
+        _ => None,
+    });
+    if let Some(at) = opener {
+        if at != 0 && !attack(&brief.lines[at]) {
+            println!("odd_opener	{who}	{chunk}	{}", wording(&brief.lines[at]));
+        }
+    }
+    if said != reader {
+        println!("damage_off	{who}	{chunk}	brief {said} reader {reader}");
+    }
+    for line in &brief.left_over {
+        println!("left_over	{who}	{chunk}	{}", wording(line));
+    }
 }
 
 fn feed_lines_damage(brief: &Option<hydra_session::brief::Brief>) -> u32 {

@@ -626,6 +626,40 @@ mod foreign_divine_wrath {
         assert!(!wrath.is_ours(), "never ours by default");
     }
 
+    /// The arms' later grabs name nobody: each is whoever cast them.
+    #[test]
+    fn the_arms_later_grabs_are_their_casters() {
+        let grabs = |opening: String| {
+            let mut state = GameState::default();
+            let cast = [
+                opening,
+                format!(
+                    "The arms snatch viciously at {} and pin it to the snow!",
+                    masto()
+                ),
+            ];
+            run(&mut state, &refs(&cast));
+            let later = [format!(
+                "A burnt arm quickly snatches at {}, holding it down before retreating into the snow!",
+                masto()
+            )];
+            let f = run(&mut state, &refs(&later));
+            f.events
+                .iter()
+                .find(|e| e.name == "grasp_of_the_grave")
+                .cloned()
+                .unwrap_or_else(|| panic!("a grab, got {:?}", names(&f)))
+        };
+        let ours = grabs(format!("You gesture at {}.", masto()));
+        assert!(ours.is_ours(), "our own cast");
+        let theirs = grabs(format!(
+            "<a exist=\"-5\" noun=\"Zoleta\">Zoleta</a> gestures at {}.",
+            masto()
+        ));
+        assert!(!theirs.is_ours(), "another's cast");
+        assert_eq!(theirs.attacker.map(|a| a.name).as_deref(), Some("Zoleta"));
+    }
+
     #[test]
     fn a_round_that_speaks_to_us_is_ours() {
         // Our own wrath as we see it: the rainbow around us.

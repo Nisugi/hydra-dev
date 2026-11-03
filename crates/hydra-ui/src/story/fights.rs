@@ -94,6 +94,9 @@ pub struct Fights {
     /// A brief block shows its flares; on when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flares: Option<bool>,
+    /// A brief block shows its roundtimes; off when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roundtime: Option<bool>,
 }
 
 impl Fights {
@@ -113,6 +116,7 @@ impl Fights {
             creatures: self.creatures.or(under.creatures),
             rolls: self.rolls.or(under.rolls),
             flares: self.flares.or(under.flares),
+            roundtime: self.roundtime.or(under.roundtime),
         }
     }
 
@@ -187,6 +191,12 @@ impl Fights {
         self.flares.unwrap_or(true)
     }
 
+    /// Whether a brief block shows its roundtimes.
+    #[must_use]
+    pub fn roundtime(&self) -> bool {
+        self.roundtime.unwrap_or(false)
+    }
+
     /// How a fight by `attacker` is shown, `companions` the names of Hydra's
     /// other characters.
     #[must_use]
@@ -216,7 +226,8 @@ impl Fights {
                 BriefLine::Line(at) => line(*at),
                 BriefLine::Roll(at) if self.rolls() => line(*at),
                 BriefLine::Flare(at) if self.flares() => line(*at),
-                BriefLine::Roll(_) | BriefLine::Flare(_) => continue,
+                BriefLine::Roundtime(at) if self.roundtime() => line(*at),
+                BriefLine::Roll(_) | BriefLine::Flare(_) | BriefLine::Roundtime(_) => continue,
                 BriefLine::Damage { damage, then } => {
                     let mut runs = vec![StyledRun::plain(&format!("  .. {damage} damage!"))];
                     if let Some(then) = then {
