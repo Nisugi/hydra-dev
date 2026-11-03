@@ -661,7 +661,10 @@ pub fn draw(
         }
         Widget::Compass => room::compass(buf, area, (seen, hits)),
         Widget::RoomTitle => room::title(buf, area, seen),
-        Widget::Room => return listed(room::room(seen), buf, hits, state),
+        Widget::Room => {
+            let tags = room::tags(seen, &mut shared.looks);
+            return listed(room::room(seen, tags), buf, hits, state);
+        }
         Widget::RoomDescription => return listed(room::description(seen), buf, hits, state),
         Widget::Exits => room::exits(buf, area, (seen, hits)),
         Widget::Creatures => {

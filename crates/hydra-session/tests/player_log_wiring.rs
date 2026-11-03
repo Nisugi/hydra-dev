@@ -232,7 +232,7 @@ You glance around.
     let tag = |starts: &str| {
         lines
             .iter()
-            .find(|(_, text)| text.starts_with(starts))
+            .find(|(tag, text)| tag != "brief/left_over" && text.starts_with(starts))
             .map(|(tag, _)| tag.clone())
     };
     assert_eq!(tag("A warg howls").as_deref(), Some("main/ambients"));

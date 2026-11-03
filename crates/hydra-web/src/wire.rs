@@ -1292,7 +1292,7 @@ pub fn card(
 pub fn view(
     snapshot: &Snapshot,
     lifecycle: State,
-    targets_look: &TargetsLook,
+    (targets_look, tags): (&TargetsLook, Option<hydra_model::targetid::Style>),
     chips: &[hydra_board::chips::Chip],
 ) -> View {
     let state = &snapshot.state;
@@ -1307,7 +1307,7 @@ pub fn view(
         left: hand(&state.left_hand),
         right: hand(&state.right_hand),
         prepared: state.prepared.clone(),
-        room: room(state),
+        room: room(state, tags),
         effects: effects(state),
         conditions: state
             .status
@@ -1397,10 +1397,11 @@ fn targets(state: &GameState, look: &TargetsLook) -> TargetsOut {
                 statuses: target
                     .statuses
                     .iter()
-                    .map(|(status, color)| Run {
-                        text: status.clone(),
+                    .map(|status| Run {
+                        text: status.words.clone(),
                         token: Some(Token::Muted.name()),
-                        color: color.map(hex),
+                        color: status.color.map(hex),
+                        background: status.background.map(hex),
                         ..Run::default()
                     })
                     .collect(),
@@ -1518,15 +1519,23 @@ fn hand(hand: &Hand) -> Option<Vec<Run>> {
 }
 
 /// `state`'s room, everything in it a link.
-fn room(state: &GameState) -> RoomOut {
+fn room(state: &GameState, tags: Option<hydra_model::targetid::Style>) -> RoomOut {
     let room = &state.room;
     let linked = |items: &[RoomItem], token: Token| -> Vec<Run> {
         items
             .iter()
             .map(|item| Run {
-                text: match &item.status {
-                    Some(status) => format!("{} ({status})", item.text),
-                    None => item.text.clone(),
+                text: {
+                    let mut text = item.text.clone();
+                    if token == Token::Creature
+                        && let Some(tag) = hydra_ui::room::tag(state, &item.id, tags)
+                    {
+                        text = format!("{text} ({tag})");
+                    }
+                    if let Some(status) = &item.status {
+                        text = format!("{text} ({status})");
+                    }
+                    text
                 },
                 token: Some(token.name()),
                 bold: token == Token::Creature,
@@ -1779,7 +1788,7 @@ mod tests {
         ) {
             state.apply(&frame);
         }
-        let room = room(&state);
+        let room = room(&state, None);
         assert_eq!(room.creatures.len(), 1, "{room:?}");
         assert_eq!(room.creatures[0].text, "kobold");
         assert_eq!(
@@ -1807,6 +1816,7 @@ mod tests {
                 status: "stunned".to_owned(),
                 shown: Some("STN".to_owned()),
                 color: Some([255, 0, 0]),
+                background: Some([0, 0, 64]),
             }],
             ..TargetsLook::default()
         };

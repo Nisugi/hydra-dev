@@ -143,6 +143,8 @@ pub(super) struct Cursor<'a> {
     pub cast_owner: BTreeMap<(String, String), Option<bool>>,
     /// A nearby player's `AoE` opener, while its actor-less lines fan out.
     pub foreign_latch: Option<String>,
+    /// Every creature the chunk links, each with its line.
+    pub linked: Vec<(usize, Actor)>,
     /// Facts with no recognised initiation anywhere in the chunk.
     pub orphan_hits: Vec<Hit>,
     pub orphan_outcomes: Vec<OutcomeKind>,
@@ -190,6 +192,7 @@ impl<'a> Cursor<'a> {
             chunk_deaths: Vec::new(),
             cast_owner: BTreeMap::new(),
             foreign_latch: None,
+            linked: Vec::new(),
             orphan_hits: Vec::new(),
             orphan_outcomes: Vec::new(),
             announced: Vec::new(),

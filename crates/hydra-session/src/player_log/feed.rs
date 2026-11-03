@@ -454,6 +454,22 @@ impl Feed {
         self.hold(&feed, text, Vec::new(), None);
     }
 
+    /// `lines`, left out of a fight told briefly and read as nothing,
+    /// written in the log's stream of their own, to be looked at.
+    pub fn left_over(&self, lines: &[String]) {
+        let Some(log) = &self.log else {
+            return;
+        };
+        for text in lines {
+            log.record(LogLine {
+                at: hydra_net::line_time(),
+                stream: "brief/left_over".to_owned(),
+                text: text.clone(),
+                links: Vec::new(),
+            });
+        }
+    }
+
     /// The chunk under way told briefly, as `facts` -- the combat reader's
     /// word on it -- tell of it ([`crate::brief`]): its main lines with
     /// words. `None` when there was no attack in it.

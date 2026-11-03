@@ -14,9 +14,11 @@
 //! (`-`, `/`), or nothing; and the creature's health as a percent, three
 //! digits, before or after, or not at all. `A7-042`, `042/A`, `A7K`.
 //!
-//! Not here yet: writing the tag into the lines a player is shown (it comes
-//! with the lines published to viewers), and the commands that name a creature
-//! by its tag (`tkill A7`; with the extras).
+//! The story writes the tag after a creature's name, for the player alone:
+//! what Lich is given stays as the game said it.
+//!
+//! Not here yet: the commands that name a creature by its tag (`tkill A7`;
+//! with the extras).
 
 /// The characters a tag is made of: the letters first, then the digits.
 const ALPHABET: &[u8; 36] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";

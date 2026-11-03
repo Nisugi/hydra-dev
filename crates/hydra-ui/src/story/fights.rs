@@ -360,6 +360,7 @@ mod tests {
             ],
             first: 0,
             others: 2,
+            left_over: Vec::new(),
         };
         let lines: Vec<Vec<StyledRun>> = brief
             .lines

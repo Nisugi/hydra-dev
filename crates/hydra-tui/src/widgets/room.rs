@@ -42,7 +42,7 @@ fn runs_row(runs: &[StyledRun], colors: &Colors) -> Row {
 
 /// The room as the game describes it: `[name] (number)`, its description
 /// with what is here run on after it, who else is here, the ways out.
-pub(super) fn room(seen: &Seen<'_>) -> Vec<Row> {
+pub(super) fn room(seen: &Seen<'_>, tags: Option<Tags>) -> Vec<Row> {
     let colors = seen.colors;
     let Some(state) = seen.state() else {
         return vec![note("Room unknown", colors)];
@@ -53,7 +53,8 @@ pub(super) fn room(seen: &Seen<'_>) -> Vec<Row> {
         said::heading(room),
         colors.text(Token::RoomName).add_modifier(Modifier::BOLD),
     )]);
-    let prose = said::prose(room, (true, true));
+    let mut prose = said::prose(room, (true, true));
+    said::tag_prose(&mut prose, state, tags);
     if !prose.is_empty() {
         rows.push(runs_row(&prose, colors));
     }

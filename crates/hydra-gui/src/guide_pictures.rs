@@ -700,6 +700,7 @@ fn fights_brief() {
         ],
         first: 0,
         others: 0,
+        left_over: Vec::new(),
     })));
     story.hear(&Event::ChunkDone);
     let mut harness = Harness::builder()

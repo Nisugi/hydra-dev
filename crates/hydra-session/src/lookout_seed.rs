@@ -280,10 +280,12 @@ mod tests {
                 "[00:04:00.000][main] A cold wind blows.\n",
                 "[00:09:00.000][main] Both heard this once.\n",
             );
-            std::fs::write(dir.join(format!("{name}_2026-10-01.log")), text).unwrap();
+            // A day to come: a line still learning is forgotten once it is
+            // old by the clock, and this test must not age.
+            std::fs::write(dir.join(format!("{name}_2126-10-01.log")), text).unwrap();
         }
         let mut said = Vec::new();
-        let seeded = seed(&root, &data, "2026-10-24", &mut |line| {
+        let seeded = seed(&root, &data, "2126-10-24", &mut |line| {
             said.push(line.to_owned());
         })
         .unwrap();
@@ -294,7 +296,7 @@ mod tests {
         // The other line came once, heard by both at the same moment: learning.
         assert_eq!(seeded[0].counts.learned, 1);
         assert_eq!(seeded[0].counts.learning, 1);
-        let again = seed(&root, &data, "2026-10-24", &mut |_| {}).unwrap();
+        let again = seed(&root, &data, "2126-10-24", &mut |_| {}).unwrap();
         assert_eq!(again[0].lines, 0, "no day twice");
         let _ = std::fs::remove_dir_all(&base);
     }

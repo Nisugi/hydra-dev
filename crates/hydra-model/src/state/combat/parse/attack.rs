@@ -267,6 +267,34 @@ impl Cursor<'_> {
     }
 
     /// Build the event from the line, and make it current.
+    /// The creature `named`, a line's words at no link, as the chunk links
+    /// it: the game names a spell's target bare on some lines, `Fiery debris
+    /// explodes from the ground beneath a troll!`, having linked it on
+    /// another. The nearest link before line `at`, else the first after,
+    /// else as an earlier chunk last linked it: a spell's later rounds may
+    /// come in a chunk with no link to it. A name with no article is a
+    /// player's, and is left.
+    fn linked_as(&self, named: &str, at: usize) -> Option<Actor> {
+        let bare = ["a ", "an ", "the "]
+            .iter()
+            .find_map(|article| named.strip_prefix(article))?;
+        let same = |actor: &&(usize, Actor)| {
+            let name = actor.1.name.as_str();
+            let name = ["a ", "an ", "the "]
+                .iter()
+                .find_map(|article| name.strip_prefix(article))
+                .unwrap_or(name);
+            name == bare
+        };
+        self.linked
+            .iter()
+            .filter(same)
+            .rfind(|(line, _)| *line < at)
+            .or_else(|| self.linked.iter().filter(same).find(|(line, _)| *line > at))
+            .map(|(_, actor)| actor.clone())
+            .or_else(|| self.tracker.linked_names.get(bare).cloned())
+    }
+
     fn open_attack_event(
         &mut self,
         ctx: &LineCtx,
@@ -304,7 +332,9 @@ impl Cursor<'_> {
 
         let target = match atk.target {
             TargetKind::Creature(a) => EventTarget::Creature(a),
-            TargetKind::Foreign(n) => EventTarget::Foreign(n),
+            TargetKind::Foreign(n) => self
+                .linked_as(&n, ctx.index)
+                .map_or(EventTarget::Foreign(n), EventTarget::Creature),
             TargetKind::None => EventTarget::None,
         };
         // A DoT tick with no owning cast of that spell on THIS victim is

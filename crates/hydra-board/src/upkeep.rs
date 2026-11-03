@@ -125,6 +125,7 @@ impl Upkeep {
             story.sort_looks(sorting);
             story.scrollback(scrollback);
             story.fights(fights, companions.clone());
+            story.creature_tags(self.looks.tags(&self.data, (instance, &seat.name)));
         }
         if sessions.wake().is_open() {
             // The windows wear their own, and press their own buttons.

@@ -1,14 +1,17 @@
 //! A fight's chunk told briefly: who attacked, then for each target what
 //! it took and how it was left, in the place of every line the game said.
 //!
-//! The block is the attack's first line, then for each target its rolls
-//! and its flares, the damage it took on the line that ended it (`  .. 45
+//! The block is the attack's first line, then for each target the line of
+//! its own nearest its damage, when it is not that one, its rolls and its
+//! flares, the damage it took on the line that ended it (`  .. 45
 //! damage!  The blow shatters ...`), and its state after (`A troll is
 //! KILLED!`). Lines are given to a target as the game names it: a line that
 //! links a creature other than the attacker turns to it, and what the game
 //! indents after it -- what each blow did -- is its until another is named.
-//! A line before the first that names a target is kept as it is, before
-//! the block.
+//! A chunk is told whole: a line not in the block is gone from the story,
+//! and one nothing here read is named in [`Brief::left_over`], to be looked
+//! at. A target's many blows are told by one: the last when it died, the
+//! first when it did not.
 //!
 //! The combat reader says who attacked ([`Attacker`]) and who died: a
 //! killing blow, or a death the room confirmed; the bestiary knows a
@@ -88,9 +91,12 @@ pub struct Brief {
     pub block: Vec<BriefLine>,
     /// The attack's first line, by its place in [`Brief::block`].
     pub first: usize,
-    /// How many targets beside the first the attack reached: the first
-    /// line says `and 2 others.` when there were more than one.
+    /// How many targets the attack reached that have no line of their own
+    /// to name them: the first line says `and 2 others.`.
     pub others: usize,
+    /// The lines the block left out that nothing here read as part of the
+    /// fight, by their text.
+    pub left_over: Vec<String>,
 }
 
 impl Brief {
@@ -119,12 +125,28 @@ impl Brief {
                 _ => None,
             })
         };
+        // A line may name a target with no link, `...beneath a troll!`: the
+        // one under way when it is that, else the first of that name.
+        let named_in = |text: &str, links: &[LogLink], under_way: Option<&str>| {
+            creature_in(links).or_else(|| {
+                let bare =
+                    |name: &str| !text.starts_with(char::is_whitespace) && text.contains(name);
+                names
+                    .iter()
+                    .find(|(id, name)| under_way == Some(id.as_str()) && bare(name))
+                    .or_else(|| names.iter().find(|(_, name)| bare(name)))
+                    .map(|(id, name)| {
+                        let noun = name.rsplit(' ').next().unwrap_or(name);
+                        (id.clone(), noun.to_owned())
+                    })
+            })
+        };
         // The block begins at the line that names a target, or failing
         // one -- a creature's attack on the character -- the first that
         // names anyone.
         let start = lines
             .iter()
-            .position(|(_, links)| creature_in(links).is_some())
+            .position(|(text, links)| named_in(text, links, None).is_some())
             .or_else(|| {
                 lines.iter().position(|(_, links)| {
                     links
@@ -135,73 +157,63 @@ impl Brief {
             .unwrap_or(0);
         let mut builder = Builder::default();
         // The attack's first line may name its target.
-        if let Some((exist, noun)) = creature_in(lines.get(start)?.1) {
-            builder.turn_to(&exist, &noun, start, false);
+        let (opening, opening_links) = lines.get(start)?;
+        if let Some((exist, noun)) = named_in(opening, opening_links, None) {
+            builder.turn_to(&exist, &noun, start, lines[start].0);
         }
-        for (at, (text, links)) in lines.iter().enumerate().skip(start + 1) {
-            builder.line(at, text, creature_in(links));
+        // What came before the line that names it is the same target's: a
+        // spell's damage may be said first.
+        for (at, (text, links)) in lines.iter().enumerate() {
+            if at != start {
+                let creature = named_in(text, links, builder.under_way());
+                builder.line(at, text, creature);
+            }
         }
-        let mut block: Vec<BriefLine> = (0..start).map(BriefLine::Line).collect();
-        block.push(BriefLine::Line(start));
-        let first = lines[start].0;
+        // A chunk's first line may be of another spell than any target's
+        // telling: then the tellings begin it.
+        let opens = builder.turns.iter().any(|turn| turn.opener == Some(start))
+            || builder.turns.iter().all(|turn| turn.opener.is_none());
+        let mut block: Vec<BriefLine> = opens
+            .then_some(BriefLine::Line(start))
+            .into_iter()
+            .collect();
         for turn in &builder.turns {
-            block.extend(turn.rolls.iter().copied().map(BriefLine::Roll));
-            block.extend(turn.flares.iter().copied().map(BriefLine::Flare));
-            let mut said: Vec<usize> = if turn.aimed.is_empty() {
-                turn.last
-                    .filter(|at| lines[*at].0 != first)
-                    .into_iter()
-                    .collect()
-            } else {
-                let mut aimed = turn.aimed.clone();
-                aimed.dedup_by(|a, b| lines[*a].0 == lines[*b].0);
-                aimed
-            };
-            said.retain(|at| *at != start);
-            let mut said = said.into_iter();
-            if turn.damage > 0 {
-                block.push(BriefLine::Damage {
-                    damage: turn.damage,
-                    then: said.next(),
-                });
-            }
-            let shown: Vec<usize> = said.collect();
-            let told_down = shown.iter().any(|at| {
-                let text = lines[*at].0;
-                tells_down(text)
-            });
-            block.extend(shown.into_iter().map(BriefLine::Line));
-            let Some(exist) = &turn.exist else {
-                continue;
-            };
-            if let Some(state) = turn.left(&dead, told_down) {
-                block.push(BriefLine::Left {
-                    target: Target {
-                        exist: exist.clone(),
-                        noun: turn.noun.clone(),
-                        name: names
-                            .iter()
-                            .find(|(id, _)| id == exist)
-                            .map_or_else(|| turn.noun.clone(), |(_, name)| name.clone()),
-                    },
-                    state,
-                });
-            }
+            turn.tell(lines, start, (&dead, &names), &mut block);
         }
         block.extend(builder.bounty.map(BriefLine::Line));
+        let left_over = left_over(lines, &builder.read, &block);
+        // A target with a line of its own says itself.
         let targets = builder
             .turns
             .iter()
-            .filter(|turn| turn.exist.is_some())
+            .filter(|turn| turn.exist.is_some() && turn.opener.is_none())
             .count();
         Some(Self {
             attacker,
             lines: lines.iter().map(|(text, _)| (*text).to_owned()).collect(),
             block,
-            first: start,
-            others: targets.saturating_sub(1),
+            first: 0,
+            others: targets,
+            left_over,
         })
     }
+}
+
+/// The lines of `lines` the `block` left out and nothing `read`.
+fn left_over(lines: &[(&str, &[LogLink])], read: &[usize], block: &[BriefLine]) -> Vec<String> {
+    let in_block = |at: usize| {
+        block.iter().any(|line| match line {
+            BriefLine::Line(kept) | BriefLine::Roll(kept) | BriefLine::Flare(kept) => *kept == at,
+            BriefLine::Damage { then, .. } => *then == Some(at),
+            BriefLine::Left { .. } => false,
+        })
+    };
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| !read.contains(at) && !in_block(*at))
+        .map(|(_, (text, _))| (*text).to_owned())
+        .collect()
 }
 
 /// Who made the attacks `facts` tell of: the character, when any is its
@@ -268,18 +280,87 @@ fn names(facts: &[ChunkFacts]) -> Vec<(String, String)> {
 struct Turn {
     /// The creature, by id; `None` for the turn before any is named.
     exist: Option<String>,
+    /// The line of its own that opens its telling: not a blow's, nor a
+    /// flare's.
+    opener: Option<usize>,
+    /// That line is a gesture at it.
+    gestured: bool,
     noun: String,
     damage: u32,
     rolls: Vec<usize>,
     flares: Vec<usize>,
     /// The last line said of it.
     last: Option<usize>,
+    /// That line tells what a blow did.
+    blow_said: bool,
     /// Lines of a blow to a part of it.
     aimed: Vec<usize>,
     states: Vec<String>,
 }
 
 impl Turn {
+    /// Its telling added to `block`: its own line unless it is the chunk's
+    /// first, at `start`, its rolls and flares, its damage with the one blow
+    /// that tells it, and how it was left. `dead` the creatures that died,
+    /// `names` each target's name by id.
+    fn tell(
+        &self,
+        lines: &[(&str, &[LogLink])],
+        start: usize,
+        (dead, names): (&[String], &[(String, String)]),
+        block: &mut Vec<BriefLine>,
+    ) {
+        let told_of = self.damage > 0
+            || !self.rolls.is_empty()
+            || !self.flares.is_empty()
+            || !self.aimed.is_empty()
+            || !self.states.is_empty();
+        if told_of {
+            block.extend(self.opener.filter(|at| *at != start).map(BriefLine::Line));
+        }
+        block.extend(self.rolls.iter().copied().map(BriefLine::Roll));
+        block.extend(self.flares.iter().copied().map(BriefLine::Flare));
+        let killed = self
+            .exist
+            .as_ref()
+            .is_some_and(|exist| dead.contains(exist))
+            || self.states.iter().any(|state| state == "dead");
+        let blow = if killed {
+            self.aimed.last()
+        } else {
+            self.aimed.first()
+        };
+        let said = blow
+            .copied()
+            .or_else(|| self.last.filter(|at| lines[*at].0 != lines[start].0))
+            .filter(|at| *at != start && self.opener != Some(*at));
+        let told_down = said.is_some_and(|at| tells_down(lines[at].0));
+        if self.damage > 0 {
+            block.push(BriefLine::Damage {
+                damage: self.damage,
+                then: said,
+            });
+        } else {
+            block.extend(said.map(BriefLine::Line));
+        }
+        let Some(exist) = &self.exist else {
+            return;
+        };
+        if let Some(state) = self.left(dead, told_down) {
+            block.push(BriefLine::Left {
+                target: Target {
+                    exist: exist.clone(),
+                    noun: self.noun.clone(),
+                    name: names
+                        .iter()
+                        .find(|(id, _)| id == exist)
+                        .map_or_else(|| self.noun.clone(), |(_, name)| name.clone()),
+                },
+                state,
+            });
+        }
+    }
+
     /// How its creature was left, in words: `KILLED` when `dead` names it
     /// or a line said so; else its states, unless a line said it was put
     /// down (`told_down`); `None` with nothing to say.
@@ -315,9 +396,16 @@ struct Builder {
     /// Rolls read before a target was named, given to the next.
     rolls: Vec<usize>,
     bounty: Option<usize>,
+    /// The lines read as part of the fight, by their place.
+    read: Vec<usize>,
 }
 
 impl Builder {
+    /// The creature of the turn under way.
+    fn under_way(&self) -> Option<&str> {
+        self.turns.get(self.at?)?.exist.as_deref()
+    }
+
     /// The turn under way, one begun for no one when none is.
     fn turn(&mut self) -> &mut Turn {
         let at = *self.at.get_or_insert_with(|| {
@@ -329,7 +417,9 @@ impl Builder {
 
     /// The creature `exist`, of `noun`, named on line `at`: its turn, one
     /// begun when it has none; the line its last said unless it `flared`.
-    fn turn_to(&mut self, exist: &str, noun: &str, at: usize, flared: bool) {
+    fn turn_to(&mut self, exist: &str, noun: &str, at: usize, text: &str) {
+        let flared = text.contains("**");
+        let blow = text.starts_with(char::is_whitespace);
         let found = self
             .turns
             .iter()
@@ -346,15 +436,36 @@ impl Builder {
         let rolls = std::mem::take(&mut self.rolls);
         let turn = &mut self.turns[index];
         turn.rolls.extend(rolls);
+        // A chunk may hold several spells: the line that opens a target's
+        // telling is the one nearest its damage, a gesture at it over any.
+        let gesture = text.contains(" gestures at ") || text.starts_with("You gesture at ");
+        if !flared && !blow && turn.damage == 0 && (gesture || !turn.gestured) {
+            turn.opener = Some(at);
+            turn.gestured = gesture;
+        }
         if flared {
             turn.flares.push(at);
-        } else {
+        } else if blow || !turn.blow_said {
+            // What a blow did is indented; a line of its own that names the
+            // creature -- a spell wearing off it -- takes no blow's place.
             turn.last = Some(at);
+            turn.blow_said = blow;
         }
     }
 
     /// Line `at`, `text`, which links the creature `named` if any.
     fn line(&mut self, at: usize, text: &str, named: Option<(String, String)>) {
+        let indented = text.starts_with(char::is_whitespace);
+        let states = states_in(text);
+        if text.trim().is_empty()
+            || text.starts_with("Cast Roundtime")
+            || indented
+            || !states.is_empty()
+            || text.contains("**")
+            || rolls_in(text)
+        {
+            self.read.push(at);
+        }
         if text.trim().is_empty() || text.starts_with("Cast Roundtime") {
             return;
         }
@@ -362,8 +473,8 @@ impl Builder {
             self.bounty = Some(at);
             return;
         }
-        let states = states_in(text);
         if let Some(damage) = damage_in(text) {
+            self.read.push(at);
             self.give_rolls();
             let turn = self.turn();
             turn.damage = turn.damage.saturating_add(damage);
@@ -372,12 +483,15 @@ impl Builder {
         }
         if let Some((exist, noun)) = named {
             let died = dies(&noun, text);
-            self.turn_to(&exist, &noun, at, text.contains("**"));
+            if died {
+                self.read.push(at);
+            }
+            self.turn_to(&exist, &noun, at, text);
             self.turn().states.extend(states);
             if died {
                 self.turn().states.push("dead".to_owned());
             }
-            if aimed(text) {
+            if indented && aimed(text) {
                 self.turn().aimed.push(at);
             }
             return;
@@ -392,11 +506,12 @@ impl Builder {
             // The game indents what a blow did; a line of its own that
             // names no one -- a spell wearing off -- is no target's word.
             self.turn().last = Some(at);
+            self.turn().blow_said = true;
             self.turn().states.extend(states);
         } else {
             self.turn().states.extend(states);
         }
-        if aimed(text) {
+        if indented && aimed(text) {
             self.turn().aimed.push(at);
         }
     }
@@ -415,6 +530,9 @@ impl Builder {
 /// bestiary has them.
 fn dies(noun: &str, text: &str) -> bool {
     use hydra_model::state::creature::{self, MessageKind};
+    if text.ends_with("before going lifeless.") {
+        return true;
+    }
     creature::by_noun(noun).into_iter().any(|creature| {
         hydra_model::state::creature_message::classify(creature, text, &[MessageKind::Death])
             .is_some()

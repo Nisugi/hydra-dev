@@ -123,6 +123,10 @@ struct TargetsLookFile {
     changed: Option<std::time::SystemTime>,
     /// When it was last looked at.
     looked: Option<Instant>,
+    /// The character's settings, for how its creatures' tags look.
+    looks: hydra_board::looks::Looks,
+    /// How its creatures' tags look while `.targetid` shows them.
+    tags: Option<hydra_model::targetid::Style>,
 }
 
 impl TargetsLookFile {
@@ -134,6 +138,11 @@ impl TargetsLookFile {
         }
         let first = self.looked.is_none();
         self.looked = Some(Instant::now());
+        self.tags = seat.instance.as_deref().and_then(|instance| {
+            let who = (instance, seat.name.as_str());
+            let _ = self.looks.sorting_now(data, who);
+            self.looks.tags(data, who)
+        });
         let layouts = data.join("layouts");
         let changed = std::fs::metadata(hydra_board::kept::file(
             &layouts,
@@ -157,7 +166,7 @@ impl TargetsLookFile {
         snapshot: &hydra_session::Snapshot,
         lifecycle: hydra_session::State,
     ) -> wire::View {
-        wire::view(snapshot, lifecycle, &self.look, &self.chips)
+        wire::view(snapshot, lifecycle, (&self.look, self.tags), &self.chips)
     }
 }
 

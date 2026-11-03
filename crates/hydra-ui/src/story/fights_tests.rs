@@ -64,6 +64,7 @@ fn brief(attacker: Attacker) -> Brief {
         ],
         first: 0,
         others: 0,
+        left_over: Vec::new(),
     }
 }
 
@@ -185,6 +186,87 @@ fn in_lichs_view_a_fight_is_told_once_lich_shows_its_lines() {
     );
 }
 
+/// The kill's chunk, by `who`, closed by a prompt of the second `time`.
+fn kill_at(who: &str, time: u32) -> (String, Brief) {
+    let lines = [
+        format!("{who} gestures at a troll."),
+        "  CS: +538 - TD: +434 + CvA: -10 + d100: +27 == +121".to_owned(),
+        "   ... 47 points of damage!".to_owned(),
+        "   The blow shatters the troll's skull.".to_owned(),
+    ];
+    let wire = format!(
+        "{}\n<prompt time=\"{time}\">&gt;</prompt>\n",
+        lines.join("\n")
+    );
+    let mut brief = brief(Attacker::Player(who.to_owned()));
+    brief.lines = lines.to_vec();
+    (wire, brief)
+}
+
+fn lich_shows(story: &mut Story, wire: &str) {
+    let mut parser = Parser::new();
+    for frame in parser.push_bytes(wire.as_bytes()) {
+        story.hear(&Event::LichShown {
+            frame: Box::new(frame),
+            mark: Mark::Game,
+        });
+    }
+}
+
+/// Lich runs whole chunks behind the game, each fight named apart: every
+/// one is told when its lines come, however many of Lich's prompts came
+/// before them.
+#[test]
+fn in_lichs_view_a_fight_waits_however_far_behind_lich_runs() {
+    let mut story = Story::default();
+    story.hold_chunks(true);
+    story.hear(&Event::LichBegun { login: false });
+    let chunks: Vec<_> = (0..8)
+        .map(|at| kill_at(&format!("Player{at}"), 100 + at))
+        .collect();
+    let mut shown_by_lich = 0;
+    for (at, (wire, told)) in chunks.iter().enumerate() {
+        game(&mut story, wire);
+        story.hear(&Event::Brief(Box::new(told.clone())));
+        story.hear(&Event::ChunkDone);
+        // Five chunks behind.
+        if at >= 5 {
+            lich_shows(&mut story, &chunks[shown_by_lich].0);
+            shown_by_lich += 1;
+        }
+    }
+    while shown_by_lich < chunks.len() {
+        lich_shows(&mut story, &chunks[shown_by_lich].0);
+        shown_by_lich += 1;
+    }
+    let shown = shown(&story);
+    assert_eq!(
+        shown
+            .iter()
+            .filter(|line| line.contains("47 damage!"))
+            .count(),
+        chunks.len(),
+        "{shown:#?}"
+    );
+    assert!(story.awaited_briefs.is_empty());
+}
+
+/// A fight whose lines a script took waits out the second it was said in,
+/// and is let go at the first prompt of a later one.
+#[test]
+fn in_lichs_view_a_fight_is_let_go_at_a_prompt_of_a_later_second() {
+    let mut story = Story::default();
+    story.hold_chunks(true);
+    story.hear(&Event::LichBegun { login: false });
+    let (wire, told) = kill_at("Ashryn", 100);
+    game(&mut story, &wire);
+    story.hear(&Event::Brief(Box::new(told)));
+    lich_shows(&mut story, "<prompt time=\"100\">&gt;</prompt>\n");
+    assert_eq!(story.awaited_briefs.len(), 1, "the same second");
+    lich_shows(&mut story, "<prompt time=\"101\">&gt;</prompt>\n");
+    assert!(story.awaited_briefs.is_empty(), "a later second");
+}
+
 #[test]
 fn a_characters_choice_keeps_or_moves_a_fight_but_a_room_in_one_stays() {
     let sorted = |text: &str, kept: bool| SortedLine {
@@ -222,4 +304,79 @@ fn a_characters_choice_keeps_or_moves_a_fight_but_a_room_in_one_stays() {
         "moved, and the room kept: {:?}",
         story.lines
     );
+}
+
+/// The mark a creature's tag is made from, for the tests.
+const VEN: hydra_model::targetid::Mark = hydra_model::targetid::Mark {
+    unique: 'V',
+    random: ['E', 'N', 'X'],
+};
+
+/// A line linking creature 123, in a story showing tags.
+fn tagged_story() -> Story {
+    let mut story = Story::default();
+    story.creature_tags(Some(hydra_model::targetid::Style::default()));
+    story.hear(&Event::CreatureMark {
+        exist: "123".to_owned(),
+        mark: VEN,
+    });
+    game(
+        &mut story,
+        "You see <a exist=\"123\" noun=\"troll\">a troll</a> here.\n",
+    );
+    story
+}
+
+/// The first line of `story`, as drawn.
+fn first_line(story: &Story) -> String {
+    story
+        .lines
+        .iter()
+        .find_map(|(_, shown)| match shown {
+            Shown::Game(runs) => Some(super::plain(runs)),
+            _ => None,
+        })
+        .expect("a line")
+}
+
+/// A creature's name in the story has its tag after it, as a run of its
+/// own, and the link is left whole.
+#[test]
+fn a_creature_in_the_story_has_its_tag() {
+    let story = tagged_story();
+    let tag = hydra_model::targetid::tag(VEN, hydra_model::targetid::Style::default(), None);
+    assert_eq!(first_line(&story), format!("You see a troll ({tag}) here."));
+}
+
+/// With `.targetid` off the line is as the game said it.
+#[test]
+fn no_tag_is_written_with_tags_off() {
+    let mut story = tagged_story();
+    story.creature_tags(None);
+    game(
+        &mut story,
+        "Then <a exist=\"123\" noun=\"troll\">a troll</a> left.\n",
+    );
+    assert!(story.lines.iter().any(|(_, shown)| matches!(
+        shown,
+        Shown::Game(runs) if super::plain(runs) == "Then a troll left."
+    )));
+}
+
+/// A script's tag on Lich's copy does not keep a fight from being told.
+#[test]
+fn a_fight_a_script_tagged_is_still_told() {
+    let mut story = Story::default();
+    story.fights(Fights::default(), Vec::new());
+    let tagged = wire().replace("a troll", "a troll (VEN)");
+    story.hear(&Event::LichBegun { login: false });
+    game(&mut story, &wire());
+    lich_shows(&mut story, &tagged);
+    story.hear(&Event::Brief(Box::new(brief(Attacker::Player(
+        "Ashryn".to_owned(),
+    )))));
+    assert!(story.lines.iter().any(|(_, shown)| matches!(
+        shown,
+        Shown::Game(runs) if super::plain(runs).contains("47 damage!")
+    )));
 }

@@ -83,6 +83,9 @@ pub const SINGLE_HIT_ATTACKS: [&str; 1] = ["mount_collapse"];
 /// The dispel family, for spell-loss cause attribution.
 pub const DISPEL_FLARES: [&str; 4] = ["dispel", "sigil_dispel", "dispel_flux", "sigil_bane"];
 
+/// The most creature names kept from chunk to chunk.
+const LINKED_NAMES: usize = 256;
+
 /// What one line established before the branches ran.
 pub(super) struct LineCtx {
     pub index: usize,
@@ -127,6 +130,24 @@ pub(super) fn parse_chunk(
     }
     c.pending_flares.append(&mut held_flares);
 
+    // Who the chunk links, for a line that names one without a link.
+    c.linked = lines
+        .iter()
+        .enumerate()
+        .flat_map(|(at, line)| {
+            target::creatures_in(line)
+                .into_iter()
+                .map(move |actor| (at, actor))
+        })
+        .collect();
+    if c.tracker.linked_names.len() > LINKED_NAMES {
+        c.tracker.linked_names.clear();
+    }
+    for (_, actor) in &c.linked {
+        c.tracker
+            .linked_names
+            .insert(actor.name.clone(), actor.clone());
+    }
     for (index, line) in lines.iter().enumerate() {
         let text = line.text();
         if text.trim().is_empty() || defs().is_narration(&text) {

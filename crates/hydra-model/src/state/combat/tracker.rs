@@ -75,6 +75,8 @@ pub struct ForeignSpell {
 /// The combat consumer's state between chunks.
 #[derive(Clone, Default)]
 pub struct CombatTracker {
+    /// Each creature name as last linked, for a line naming it bare.
+    pub(super) linked_names: std::collections::HashMap<String, super::target::Actor>,
     /// A bare `cast` gesture whose spell result has not arrived yet.
     pub(super) held_cast: Option<AttackEvent>,
     /// Pre-flares no swing claimed, held for the next chunk's first swing.
@@ -110,6 +112,7 @@ impl std::fmt::Debug for CombatTracker {
     /// whether the handle is set is the fact worth showing.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CombatTracker")
+            .field("linked_names", &self.linked_names.len())
             .field("held_cast", &self.held_cast)
             .field("held_pre_flares", &self.held_pre_flares)
             .field("active_assault", &self.active_assault)

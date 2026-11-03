@@ -131,6 +131,20 @@ pub struct StatusLook {
     /// Its colour; none, faint text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    /// The colour behind it; none, nothing behind it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<[u8; 3]>,
+}
+
+/// A status as a target's line shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusShown {
+    /// What stands for it.
+    pub words: String,
+    /// Its colour; none, faint text.
+    pub color: Option<[u8; 3]>,
+    /// The colour behind it; none, nothing behind it.
+    pub background: Option<[u8; 3]>,
 }
 
 /// The statuses as a layout file writes them: the list, or the map of
@@ -151,6 +165,7 @@ fn read_statuses<'de, D: Deserializer<'de>>(reader: D) -> Result<Vec<StatusLook>
                 status,
                 shown: Some(shown),
                 color: None,
+                background: None,
             })
             .collect(),
     })
@@ -312,6 +327,7 @@ impl TargetsLook {
                     status: word,
                     shown: None,
                     color: None,
+                    background: None,
                 });
             }
         }
@@ -349,14 +365,18 @@ impl TargetsLook {
     /// `statuses` as the line shows them: the most important first, no
     /// more than chosen, each as it is said and in its colour.
     #[must_use]
-    pub fn statuses_shown(&self, mut statuses: Vec<StatusName>) -> Vec<(String, Option<[u8; 3]>)> {
+    pub fn statuses_shown(&self, mut statuses: Vec<StatusName>) -> Vec<StatusShown> {
         statuses.sort_by_key(|status| self.importance(*status));
         if self.shown > 0 {
             statuses.truncate(self.shown as usize);
         }
         statuses
             .into_iter()
-            .map(|status| (self.status_shown(status), self.status_color(status)))
+            .map(|status| StatusShown {
+                words: self.status_shown(status),
+                color: self.status_color(status),
+                background: self.chosen(status).and_then(|look| look.background),
+            })
             .collect()
     }
 
@@ -441,7 +461,7 @@ pub struct Target {
     pub codex: Option<(String, Option<i32>, Option<String>)>,
     /// Its statuses, as the look says them: the most important first, no
     /// more than it shows, each in its colour when one was chosen.
-    pub statuses: Vec<(String, Option<[u8; 3]>)>,
+    pub statuses: Vec<StatusShown>,
     /// Its health, 0-100, when the game states it.
     pub health: Option<u32>,
 }
@@ -631,11 +651,13 @@ mod tests {
                     status: "stunned".to_owned(),
                     shown: Some("STN".to_owned()),
                     color: Some([255, 0, 0]),
+                    background: None,
                 },
                 StatusLook {
                     status: "prone".to_owned(),
                     shown: None,
                     color: None,
+                    background: None,
                 },
             ],
             ..TargetsLook::default()
@@ -651,7 +673,7 @@ mod tests {
             StatusName::Prone,
             StatusName::Stunned,
         ]);
-        let words: Vec<&str> = shown.iter().map(|(word, _)| word.as_str()).collect();
+        let words: Vec<&str> = shown.iter().map(|status| status.words.as_str()).collect();
         assert_eq!(words, ["STN", "prone", "webbed"]);
         look.shown = 2;
         assert_eq!(

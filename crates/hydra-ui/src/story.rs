@@ -186,6 +186,10 @@ const TYPED_FOR: Duration = Duration::from_secs(10);
 /// than this many wait.
 const AWAITED: usize = 32;
 
+/// The most creatures' tag characters kept: the session says them again
+/// before each line that links one.
+const CREATURE_MARKS: usize = 1024;
+
 /// A highlight's sound or notification, for whoever plays them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
@@ -238,6 +242,18 @@ pub enum Shown {
     /// A line of the game's the story leaves out, its runs kept: one of a
     /// fight told briefly or hidden ([`fights`]). Drawn nowhere.
     Left(Vec<StyledRun>),
+}
+
+/// `line` as the game said it, whatever a Lich script wrote in: without the
+/// tags such a script puts after a creature's name, ` (VEN)`, so the line
+/// is still known for the game's.
+fn untagged(line: &str) -> String {
+    static TAG: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    let tag = TAG.get_or_init(|| regex::Regex::new(r" \([A-Z0-9/-]{1,8}\)").ok());
+    tag.as_ref().map_or_else(
+        || line.trim().to_owned(),
+        |tag| tag.replace_all(line.trim(), "").into_owned(),
+    )
 }
 
 /// What a window shows of one character's story.
@@ -321,9 +337,12 @@ pub struct Story {
     /// fight told briefly finds its lines among.
     recent_main: VecDeque<(String, u64)>,
     /// In Lich's view, the fights told briefly whose lines Lich has not
-    /// shown yet, each with the prompts of Lich's it has waited, oldest
-    /// first, at most [`AWAITED`].
-    awaited_briefs: VecDeque<(hydra_session::brief::Brief, u8)>,
+    /// shown yet, each with the time on its prompt, oldest first, at most
+    /// [`AWAITED`].
+    awaited_briefs: VecDeque<(hydra_session::brief::Brief, Option<u64>)>,
+    /// The time on the game's last prompt: a fight told briefly is that
+    /// prompt's.
+    game_prompt: Option<u64>,
     /// How fights are shown.
     fights: fights::Fights,
     /// The names of Hydra's other characters: a fight of theirs is a
@@ -343,6 +362,11 @@ pub struct Story {
     listed: crate::sorter::Listed,
     /// When each highlight last called.
     called: HashMap<String, Instant>,
+    /// How its creatures' tags look while `.targetid` shows them.
+    tags: Option<hydra_model::targetid::Style>,
+    /// Each creature's tag characters, by id, as the session said them; at
+    /// most [`CREATURE_MARKS`], then begun again.
+    creature_marks: HashMap<String, hydra_model::targetid::Mark>,
     /// The character as last seen, for the highlights' conditions.
     seen: Option<Arc<hydra_session::Snapshot>>,
     /// The flags the triggers set.
@@ -411,9 +435,13 @@ const ECHOES_KEPT: u8 = 2;
 /// its lines among.
 const RECENT_MAIN: usize = 256;
 
-/// The prompts of Lich's a fight told briefly waits for its lines, in
-/// Lich's view, before it is let go and the fight shown as it came.
-const BRIEF_WAITS: u8 = 2;
+/// The time a prompt `frame` states.
+fn prompt_time(frame: &Frame) -> Option<u64> {
+    match frame {
+        Frame::Prompt { time, .. } => time.parse().ok(),
+        _ => None,
+    }
+}
 
 /// The most commands kept for a sort to find.
 const ECHOES_MOST: usize = 16;
@@ -818,7 +846,11 @@ impl Story {
     pub fn hear(&mut self, event: &Event) {
         match event {
             Event::Clock(at) => self.clock = Some(*at),
+            Event::CreatureMark { exist, mark } => self.creature_marked(exist, *mark),
             Event::Frame(frame) => {
+                if let Some(time) = prompt_time(frame) {
+                    self.game_prompt = Some(time);
+                }
                 self.listed.hear(frame);
                 if let (Some(sent), Some(at)) = (self.sent_at, self.clock)
                     && at > sent
@@ -957,7 +989,7 @@ impl Story {
                 if let Frame::Prompt { text, .. } = frame {
                     self.prompted(text);
                     self.combat_done(text);
-                    self.brief_awaited();
+                    self.brief_awaited(prompt_time(frame));
                     self.release();
                 }
             }
@@ -1367,6 +1399,7 @@ impl Story {
                 self.chunk_streamed
                     .push((stream.to_owned(), text, Some(number)));
             }
+            self.tag_creatures(&mut runs);
             self.show(match sort {
                 Some(sort) if !stays => Shown::From(sort.to, runs),
                 _ if main => Shown::Game(runs),
@@ -1579,6 +1612,53 @@ impl Story {
         true
     }
 
+    /// The creature `exist` carries `mark`.
+    fn creature_marked(&mut self, exist: &str, mark: hydra_model::targetid::Mark) {
+        if self.creature_marks.len() >= CREATURE_MARKS {
+            self.creature_marks.clear();
+        }
+        self.creature_marks.insert(exist.to_owned(), mark);
+    }
+
+    /// Tag creatures' names in the story with `tags` from now on; `None`,
+    /// not (`.targetid`).
+    pub fn creature_tags(&mut self, tags: Option<hydra_model::targetid::Style>) {
+        self.tags = tags;
+    }
+
+    /// `runs` with each creature's tag after its name, as a run of its own
+    /// so a line's links stay as they came. The tag is the one the creature
+    /// has as the line comes, without its health: a line is never drawn
+    /// again as the creature's health changes.
+    fn tag_creatures(&self, runs: &mut Vec<StyledRun>) {
+        let Some(style) = self.tags else {
+            return;
+        };
+        let mut at = 0;
+        while at < runs.len() {
+            let Some(crate::run::RunLink::Object { exist, .. }) = &runs[at].link else {
+                at += 1;
+                continue;
+            };
+            let exist = exist.clone();
+            // A name a highlight painted in parts is one name.
+            let same = |run: &StyledRun| matches!(&run.link, Some(crate::run::RunLink::Object { exist: other, .. }) if *other == exist);
+            while runs.get(at + 1).is_some_and(same) {
+                at += 1;
+            }
+            at += 1;
+            let Some(mark) = self.creature_marks.get(&exist) else {
+                continue;
+            };
+            let tag = format!(" ({})", hydra_model::targetid::tag(*mark, style, None));
+            if runs.get(at).is_some_and(|run| run.text == tag) {
+                continue;
+            }
+            runs.insert(at, StyledRun::plain(&tag));
+            at += 1;
+        }
+    }
+
     /// Show fights as `fights` says from now on, `companions` the names of
     /// Hydra's other characters.
     pub fn fights(&mut self, fights: fights::Fights, companions: Vec<String>) {
@@ -1610,18 +1690,22 @@ impl Story {
             if self.awaited_briefs.len() == AWAITED {
                 self.awaited_briefs.pop_front();
             }
-            self.awaited_briefs.push_back((brief.clone(), 0));
+            self.awaited_briefs
+                .push_back((brief.clone(), self.game_prompt));
         }
     }
 
-    /// Lich's prompt: each fight waiting for Lich to show its lines told
-    /// now that it has, and one that has waited [`BRIEF_WAITS`] prompts let
-    /// go, its lines shown as they came.
-    fn brief_awaited(&mut self) {
+    /// Lich's prompt, of the time `time`: each fight waiting for Lich to
+    /// show its lines told now that it has. Lich keeps the game's order and
+    /// its prompt times, however far behind it runs, so a prompt of a later
+    /// second than a fight's is past the fight: lines still not shown were
+    /// taken or changed by a script, and the fight is let go.
+    fn brief_awaited(&mut self, time: Option<u64>) {
         let awaited = std::mem::take(&mut self.awaited_briefs);
-        for (brief, waited) in awaited {
-            if !self.tell_briefly(&brief) && waited + 1 < BRIEF_WAITS {
-                self.awaited_briefs.push_back((brief, waited + 1));
+        for (brief, said) in awaited {
+            let past = matches!((said, time), (Some(said), Some(time)) if time > said);
+            if !self.tell_briefly(&brief) && !past {
+                self.awaited_briefs.push_back((brief, said));
             }
         }
     }
@@ -1653,6 +1737,14 @@ impl Story {
         if block.len() > found.len() {
             return true;
         }
+        // The lines kept have their tags; the line a block adds has its own.
+        let block: Vec<Vec<StyledRun>> = block
+            .into_iter()
+            .map(|mut runs| {
+                self.tag_creatures(&mut runs);
+                runs
+            })
+            .collect();
         let mut block = block.into_iter();
         for ((_, number), runs) in found.iter().zip(lines) {
             let Some(shown) = self.line_mut(*number) else {
@@ -1677,19 +1769,19 @@ impl Story {
     /// that holds them all: each one's place there and its number in the
     /// story; `None` when they are not all shown.
     fn recent_lines(&self, lines: &[String]) -> Option<Vec<(usize, u64)>> {
-        let first = lines.first()?.trim();
+        let first = untagged(lines.first()?);
         for start in (0..self.recent_main.len()).rev() {
-            if self.recent_main[start].0.trim() != first {
+            if untagged(&self.recent_main[start].0) != first {
                 continue;
             }
             let mut found = vec![(start, self.recent_main[start].1)];
             let mut from = start + 1;
             for line in &lines[1..] {
-                let text = line.trim();
+                let text = untagged(line);
                 let Some(at) = self
                     .recent_main
                     .range(from..)
-                    .position(|(seen, _)| seen.trim() == text)
+                    .position(|(seen, _)| untagged(seen) == text)
                 else {
                     break;
                 };

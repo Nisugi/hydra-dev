@@ -621,7 +621,7 @@ what the review said, to be confirmed first:
   companion's are brief by default, the character's own and creatures' full. The block is
   built from the lines and the combat reader's attackers and deaths; a chunk the chunk
   kinds made a fight, with no attack the reader found, is shown as it came. In Lich's view
-  a brief waits two of Lich's prompts for its lines, then the fight is shown as it came.
+  a brief waits for its lines until a prompt of Lich's states a later second than its own, then the fight is shown as it came.
   A line before the attack's first (a spell's preparation) is kept before the block. The
   combat widget's *Keep fights in the story* switch shows and sets every character's
   choice, not a character's own from its Fights page. Check a group hunt with each kind of
@@ -1071,3 +1071,5 @@ An item that teleports between the places is not used.
   each and add it to the page
   tests. The recorder joins its session just after it is made; the login lines come well
   after the connection opens, so none should be missed, but a first live login is the check.
+
+- **Fights, next**: the fights where a brief's per-target damage still differs from the combat reader's (`crates/hydra-session/examples/brief_probe.rs` lists them over a recording); a bare name in a chunk with no link takes the creature of that name last linked, which may be the wrong one of several alike; tall empty gaps where a fight's lines were; sorting the `brief/left_over` lines into known noise and lines worth reading. Then **One line**: a fourth choice beside Full, Brief and Hidden, each attack told as `You ambush a troll: +76 = +466, hit, 71 dmg, Puncture R8 chest`, written from the combat reader's facts, one line for each target of a spell reaching several.

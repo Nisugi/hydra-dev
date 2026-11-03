@@ -23,7 +23,7 @@
 
 use egui::Color32;
 use egui::text::{LayoutJob, TextFormat};
-use hydra_board::targets::{NAMES, NameShown, PARTS, Part, StatusLook, TargetsLook};
+use hydra_board::targets::{NAMES, NameShown, PARTS, Part, StatusLook, StatusShown, TargetsLook};
 pub(crate) use hydra_board::targets::{Target, targets as targets_in};
 use hydra_model::{GameState, StatusName};
 use hydra_session::Snapshot;
@@ -342,12 +342,13 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
         help: "Every status the game can say, the most important first: move one up or \
                down to rank it. What stands for it on the line: the game's word as it \
                comes, or put anything in its place, STN or a glyph. Its colour; none, \
-               faint text."
+               faint text. The colour behind it; none, nothing behind it."
             .to_owned(),
         kind: RowKind::Table(vec![
             Column::words("Status"),
             Column::words("Shown as"),
             Column::colour_or_none("Colour"),
+            Column::colour_or_none("Behind"),
         ]),
         value: Value::Table(
             look.listed()
@@ -357,6 +358,7 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
                         status.status.clone(),
                         status.shown.unwrap_or(status.status),
                         status.color.map(crate::menu::hex).unwrap_or_default(),
+                        status.background.map(crate::menu::hex).unwrap_or_default(),
                     ]
                 })
                 .collect(),
@@ -424,16 +426,17 @@ fn color(to: Option<&str>) -> Result<Option<[u8; 3]>, String> {
 }
 
 /// The statuses the table `written` says, in its order: each row the
-/// game's word, what stands for it and its colour. Kept as chosen: every
-/// row when the order is not the game's, so the order is; else only the
-/// rows that say something other than the word, or a colour.
+/// game's word, what stands for it, its colour and the colour behind it.
+/// Kept as chosen: every row when the order is not the game's, so the order
+/// is; else only the rows that say something other than the word, or a
+/// colour.
 fn statuses(written: &str) -> Result<Vec<StatusLook>, String> {
     use hydra_board::targets::{status_named, word};
     let rows: Vec<Vec<String>> =
         serde_json::from_str(written).map_err(|_| "not rows of cells".to_owned())?;
     let mut listed: Vec<StatusLook> = Vec::new();
     for mut cells in rows {
-        cells.resize(3, String::new());
+        cells.resize(4, String::new());
         let status = cells[0].trim();
         if status.is_empty() {
             continue;
@@ -449,6 +452,7 @@ fn statuses(written: &str) -> Result<Vec<StatusLook>, String> {
         listed.push(StatusLook {
             shown: (!shown.is_empty() && shown != status).then(|| shown.to_owned()),
             color: color(Some(&cells[2]))?,
+            background: color(Some(&cells[3]))?,
             status,
         });
     }
@@ -463,7 +467,9 @@ fn statuses(written: &str) -> Result<Vec<StatusLook>, String> {
         .collect::<Vec<_>>()
         == game_order;
     if in_game_order {
-        listed.retain(|look| look.shown.is_some() || look.color.is_some());
+        listed.retain(|look| {
+            look.shown.is_some() || look.color.is_some() || look.background.is_some()
+        });
     }
     Ok(listed)
 }
@@ -554,7 +560,7 @@ pub(super) fn draw_targets(
 
 /// The statuses as one run of text: each in its colour, faint unless one
 /// was chosen, a comma between.
-fn statuses_job(ui: &egui::Ui, statuses: &[(String, Option<[u8; 3]>)]) -> LayoutJob {
+fn statuses_job(ui: &egui::Ui, statuses: &[StatusShown]) -> LayoutJob {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let weak = ui.visuals().weak_text_color();
     let format = |color: Color32| TextFormat {
@@ -563,12 +569,24 @@ fn statuses_job(ui: &egui::Ui, statuses: &[(String, Option<[u8; 3]>)]) -> Layout
         ..TextFormat::default()
     };
     let mut job = LayoutJob::default();
-    for (at, (status, color)) in statuses.iter().enumerate() {
+    for (at, status) in statuses.iter().enumerate() {
         if at > 0 {
             job.append(", ", 0.0, format(weak));
         }
-        let color = color.map_or(weak, |[r, g, b]| Color32::from_rgb(r, g, b));
-        job.append(status, 0.0, format(color));
+        let color = status
+            .color
+            .map_or(weak, |[r, g, b]| Color32::from_rgb(r, g, b));
+        let background = status
+            .background
+            .map_or(Color32::TRANSPARENT, |[r, g, b]| Color32::from_rgb(r, g, b));
+        job.append(
+            &status.words,
+            0.0,
+            TextFormat {
+                background,
+                ..format(color)
+            },
+        );
     }
     job
 }
@@ -630,7 +648,7 @@ fn line_words(target: &Target, look: &TargetsLook) -> String {
             target
                 .statuses
                 .iter()
-                .map(|(status, _)| status.as_str())
+                .map(|status| status.words.as_str())
                 .collect::<Vec<_>>()
                 .join(", "),
         );
@@ -861,7 +879,8 @@ mod tests {
             assert!(rows.contains(&vec![
                 "stunned".to_owned(),
                 "STN".to_owned(),
-                "#ff0000".to_owned()
+                "#ff0000".to_owned(),
+                String::new()
             ]));
             assert_eq!(rows[0][0], "natures decay", "the chosen come first");
             assert_eq!(rows[1][0], "stunned");
@@ -891,7 +910,7 @@ mod tests {
             StatusName::Stunned,
             StatusName::Prone,
         ]);
-        let words: Vec<&str> = shown.iter().map(|(word, _)| word.as_str()).collect();
+        let words: Vec<&str> = shown.iter().map(|status| status.words.as_str()).collect();
         assert_eq!(words, ["STN", "prone", "blind", "webbed"]);
         set(&mut look, "shown", Some("2")).expect("set");
         let shown = look.targets.statuses_shown(vec![
@@ -900,7 +919,7 @@ mod tests {
             StatusName::Stunned,
         ]);
         assert_eq!(shown.len(), 2);
-        assert_eq!(shown[0].0, "STN");
+        assert_eq!(shown[0].words, "STN");
         assert!(set(&mut look, "shown", Some("41")).is_err());
         set(&mut look, "shown", None).expect("back");
         assert_eq!(look.targets.shown, 0);
@@ -1012,7 +1031,11 @@ mod tests {
                 statuses: [
                     "prone", "stunned", "webbed", "blinded", "sleeping", "calmed",
                 ]
-                .map(|status| (status.to_owned(), None))
+                .map(|status| StatusShown {
+                    words: status.to_owned(),
+                    color: None,
+                    background: None,
+                })
                 .to_vec(),
                 health: Some(49),
             };

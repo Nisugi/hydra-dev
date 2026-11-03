@@ -38,6 +38,14 @@ pub enum Event {
     /// the moment it arrived, and before each line written, the moment it
     /// was. For a window to time itself by (`hydra_ui::perf`).
     Clock(std::time::Instant),
+    /// The creature `exist` carries `mark`: said before a line that links
+    /// it, for the story to write its tag after its name (`.targetid`).
+    CreatureMark {
+        /// The creature's id, as its links give it.
+        exist: String,
+        /// Its tag's characters.
+        mark: hydra_model::targetid::Mark,
+    },
     /// A frame the game sent, after the game state has taken it.
     Frame(Box<Frame>),
     /// A prompt: its text. Also sent as a frame; this is the one a frontend

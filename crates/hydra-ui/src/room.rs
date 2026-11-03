@@ -123,6 +123,23 @@ pub fn tag(state: &GameState, id: &str, tags: Option<Tags>) -> Option<String> {
     Some(hydra_model::targetid::tag(mark, style, Some(health)))
 }
 
+/// `runs`, the room's words as the game joins them, with each creature's
+/// tag after its name, in the look `tags`.
+pub fn tag_prose(runs: &mut Vec<StyledRun>, state: &GameState, tags: Option<Tags>) {
+    let mut at = 0;
+    while at < runs.len() {
+        let marked = match &runs[at].link {
+            Some(RunLink::Object { exist, .. }) => tag(state, exist, tags),
+            _ => None,
+        };
+        at += 1;
+        if let Some(marked) = marked {
+            runs.insert(at, StyledRun::plain(&format!(" ({marked})")));
+            at += 1;
+        }
+    }
+}
+
 /// Words said after a name, in `aside` when it is given, plainly otherwise.
 fn said_aside(text: String, aside: Option<Rgb>) -> StyledRun {
     StyledRun {

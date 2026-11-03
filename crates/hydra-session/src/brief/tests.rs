@@ -59,16 +59,8 @@ fn another_players_kill_is_their_attack_its_rolls_flares_damage_and_the_kill() {
     let told = told(kill);
     assert_eq!(
         told.first().map(String::as_str),
-        Some(
-            "Ashryn traces a sign that contorts in the air while she forcefully incants a dark \
-             invocation..."
-        ),
-        "a line before the attack's is kept: {told:#?}"
-    );
-    assert_eq!(
-        told.get(1).map(String::as_str),
         Some("Ashryn gestures at a brawny gigas shield-maiden."),
-        "{told:#?}"
+        "the attack's own line begins it: {told:#?}"
     );
     assert!(
         told.iter()
@@ -143,4 +135,91 @@ fn a_chunk_with_no_attack_is_not_told_briefly() {
         "<prompt time=\"1\">&gt;</prompt>\nA breeze blows by.\n<prompt time=\"2\">&gt;</prompt>\n",
     );
     assert!(briefs.is_empty(), "{briefs:#?}");
+}
+
+/// A blow's line is the fight's last word: a spell wearing off its target
+/// after, on a line of its own, does not take its place.
+#[test]
+fn a_line_of_its_own_about_the_target_takes_no_blows_place() {
+    let troll = "<pushBold/>the <a exist=\"123\" noun=\"warrior\">shan warrior</a><popBold/>";
+    let wire = format!(
+        "<a exist=\"-5\" noun=\"Songz\">Songz</a> attempts to punch {troll}!\n  \
+         UAF: 331 vs UDF: 344 = 0.962 * MM: 102 + d100: 50 = 148\n  \
+         ... and hit for 52 points of damage!\n  \
+         Larynx crushed!  Looks like {troll} won't be getting the last laugh now!\n\
+         A {troll} appears dazed and unsure.\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    let briefs = briefs(&wire);
+    let said = told(briefs.last().expect("a brief"));
+    assert!(
+        said.iter()
+            .any(|line| line.contains("52 damage!") && line.contains("Larynx crushed")),
+        "{said:#?}"
+    );
+}
+
+/// A chunk is told whole: many blows by the one that killed, nothing loose
+/// after it, and a line nothing read is named to be looked at.
+#[test]
+fn a_chunk_is_told_whole_and_what_is_left_over_is_named() {
+    let creature = "a <a exist=\"12\" noun=\"fanatic\">deathsworn fanatic</a>";
+    let wire = format!(
+        "<a exist=\"-5\" noun=\"Shyvana\">Shyvana</a> gestures at {creature}.\n\
+         [SMR result: 285 (Open d100: 82, Bonus: 117)]\n\
+         \x20  ... 45 points of damage!\n\
+         \x20  Right leg aflame.\n\
+         \x20  ... 60 points of damage!\n\
+         \x20  Left leg completely charred.\n\
+         \x20  ... 55 points of damage!\n\
+         \x20  Steam cooks the eye evenly.\n\
+         The deep blue glow leaves {creature}.\n\
+         The eyes of {creature} momentarily return to normal before going lifeless.\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    let brief = briefs(&wire).remove(0);
+    let told = told(&brief).join("\n");
+    assert!(told.contains("160 damage"), "{told}");
+    assert!(told.contains("Steam cooks"), "{told}");
+    assert!(told.contains("KILLED"), "{told}");
+    assert!(!told.contains("Right leg"), "{told}");
+    assert!(!told.contains("Left leg"), "{told}");
+    assert!(!told.contains("lifeless"), "{told}");
+    assert!(!told.contains("glow"), "{told}");
+    assert_eq!(
+        brief.left_over,
+        ["The deep blue glow leaves a deathsworn fanatic."]
+    );
+}
+
+/// A spell's line naming its target bare is that target's: each creature
+/// keeps its own damage, and the first line says there were others.
+#[test]
+fn a_target_named_bare_keeps_its_own_damage() {
+    let fanatic = "<pushBold/>a <a exist=\"12\" noun=\"fanatic\">deathsworn fanatic</a><popBold/>";
+    let sentinel = "<pushBold/>a <a exist=\"13\" noun=\"sentinel\">veiled sentinel</a><popBold/>";
+    let wire = format!(
+        "<a exist=\"-5\" noun=\"Shyvana\">Shyvana</a> gestures at {fanatic}.\n\
+         The ground beneath {fanatic} begins to boil violently!\n\
+         Craggy debris explodes from the ground beneath a deathsworn fanatic!\n\
+         [SMR result: 214 (Open d100: 27, Bonus: 100)]\n\
+         \x20  ... 50 points of damage!\n\
+         \x20  Right leg collapses as the bones turn to dust!\n\
+         <a exist=\"-5\" noun=\"Shyvana\">Shyvana</a> gestures at {sentinel}.\n\
+         The ground beneath {sentinel} begins to boil violently!\n\
+         Craggy debris explodes from the ground beneath a veiled sentinel!\n\
+         [SMR result: 250 (Open d100: 64, Bonus: 100)]\n\
+         \x20  ... 40 points of damage!\n\
+         \x20  Blow removes the left hand neatly!\n\
+         <prompt time=\"1\">&gt;</prompt>\n"
+    );
+    let brief = briefs(&wire).remove(0);
+    let told = told(&brief).join("\n");
+    assert!(told.contains(".. 50 damage!"), "{told}");
+    assert!(told.contains(".. 40 damage!"), "{told}");
+    assert!(!told.contains("90 damage"), "{told}");
+    assert!(told.contains("gestures at a deathsworn fanatic"), "{told}");
+    assert!(told.contains("gestures at a veiled sentinel"), "{told}");
+    assert!(!told.contains("boil"), "{told}");
+    assert_eq!(brief.others, 0, "each has its own line: {told}");
 }

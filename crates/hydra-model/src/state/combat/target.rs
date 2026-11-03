@@ -137,6 +137,16 @@ pub fn link_in(line: &ChunkLine, span: Range<usize>, pick: Pick) -> Option<Actor
     }
 }
 
+/// Every creature `line` links, in order.
+#[must_use]
+pub fn creatures_in(line: &ChunkLine) -> Vec<Actor> {
+    spans(line)
+        .into_iter()
+        .filter_map(|(_, run)| actor_of(run))
+        .filter(|actor| actor.id.is_some_and(|id| id > 0))
+        .collect()
+}
+
 /// The first **bolded** `exist` link on the line, with a positive id.
 ///
 /// ONLY bolded creatures are targets. Non-bolded links are equipment,

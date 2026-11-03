@@ -363,6 +363,24 @@ impl<S: ByteSource> SessionActor<S> {
     /// then, quiet from it when it is the answer's first. A prompt lets a
     /// line still held go as it is.
     fn publish(&mut self, frame: Frame) {
+        // The story writes a creature's tag beside its name; the frame, and
+        // so what Lich is given, stays as the game said it.
+        if let Frame::Text(text) = &frame
+            && let Some(hydra_protocol::frame::Link {
+                kind: hydra_protocol::frame::LinkKind::Exist { id, .. },
+                ..
+            }) = text.object()
+            && let Some(mark) = id
+                .parse()
+                .ok()
+                .and_then(|id| self.state.creatures().get(id))
+                .and_then(hydra_model::CreatureInstance::mark)
+        {
+            let _ = self.events.send(Event::CreatureMark {
+                exist: id.clone(),
+                mark,
+            });
+        }
         if let Some(hushed) = self.quiet.as_mut()
             && hushed.start.is_some()
             && let Frame::Text(text) = &frame
@@ -486,6 +504,9 @@ impl<S: ByteSource> SessionActor<S> {
                     ours: crate::stream_rules::ours(&facts),
                 };
                 let brief = self.feed.brief(&facts);
+                if let Some(brief) = &brief {
+                    self.feed.left_over(&brief.left_over);
+                }
                 self.feed.close(chunk, &marks);
                 // The facts whole, for a recorder.
                 for facts in facts {

@@ -98,7 +98,8 @@ pub(super) fn room(
                 .strong(),
         );
     }
-    let prose = hydra_ui::room::prose(room, (parts.description, parts.objects && !parts.apart));
+    let mut prose = hydra_ui::room::prose(room, (parts.description, parts.objects && !parts.apart));
+    hydra_ui::room::tag_prose(&mut prose, &snapshot.state, tags);
     if !prose.is_empty() {
         said(ui, &prose);
     }
