@@ -390,7 +390,11 @@ impl Cursor<'_> {
             ev.attacker = Some(c.clone());
             ev.foreign_caster = true;
         }
-        ev.unowned = unowned || nobodys;
+        // A creature falling on another is ours only when our attack felled it.
+        let fell_unfelled = SINGLE_HIT_ATTACKS.contains(&atk.name.as_str())
+            && !eff_foreign
+            && self.single_hit_parent.is_none();
+        ev.unowned = unowned || nobodys || fell_unfelled;
         ev.ambush = self.pending_ambush.as_ref().is_some_and(|a| a.hidden);
         ev.attack_kind = self.pending_ambush.as_ref().map(|a| a.kind);
         ev.redirect = self.pending_redirect.take();

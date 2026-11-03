@@ -107,6 +107,32 @@ fn another_players_fight_is_told_briefly_in_its_lines_place() {
     );
 }
 
+/// The empty lines the game put among a fight's, and after it, go with it.
+#[test]
+fn a_fight_told_briefly_leaves_no_empty_lines() {
+    let mut story = Story::default();
+    let wire = format!(
+        "{}
+
+{}
+
+{}
+{}
+
+{PROMPT}",
+        KILL[0], KILL[1], KILL[2], KILL[3]
+    );
+    game(&mut story, &wire);
+    story.hear(&Event::Brief(Box::new(brief(Attacker::Player(
+        "Ashryn".to_owned(),
+    )))));
+    let shown = shown(&story);
+    assert!(
+        shown.iter().all(|line| !line.trim().is_empty()),
+        "{shown:?}"
+    );
+}
+
 #[test]
 fn the_characters_own_fight_is_shown_as_it_came() {
     let mut story = Story::default();

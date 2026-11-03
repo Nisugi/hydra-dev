@@ -1756,6 +1756,19 @@ impl Story {
                 (None, _) => Shown::Left(runs),
             };
         }
+        // The empty lines among the fight's, and one after, go with them.
+        if let (Some((_, first)), Some((_, last))) = (found.first(), found.last()) {
+            for number in *first..=last.saturating_add(1) {
+                let Some(shown) = self.line_mut(number) else {
+                    continue;
+                };
+                if let Shown::Game(runs) | Shown::From(_, runs) = &*shown
+                    && runs.iter().all(|run| run.text.trim().is_empty())
+                {
+                    *shown = Shown::Left(runs.clone());
+                }
+            }
+        }
         // Told once: a fight like it after finds its own lines.
         let mut taken: Vec<usize> = found.iter().map(|(at, _)| *at).collect();
         taken.sort_unstable();

@@ -340,4 +340,22 @@ mod glowbark_chain {
         // the swing's own crit stun is not the dispel pre-flare's doing
         assert_eq!(seq_of(StatusName::Stunned), [(Some(129_649_881), None)]);
     }
+
+    /// A creature falling on another, with no attack of ours felling it, is
+    /// not ours.
+    #[test]
+    fn a_fall_no_attack_of_ours_caused_is_not_ours() {
+        let masto = bolded(130_483_104, "mastodon", "a heavily armored battle mastodon");
+        let maiden = bolded(130_483_100, "shield-maiden", "a brawny gigas shield-maiden");
+        let f = parse(&[
+            &format!("{maiden} is pinned beneath {masto} as it falls!"),
+            "   ... 5 points of damage!",
+        ]);
+        let fall = f
+            .events
+            .iter()
+            .find(|e| e.name == "mount_collapse")
+            .expect("the fall");
+        assert!(!fall.is_ours());
+    }
 }
