@@ -644,7 +644,10 @@ fn cap(valued: &Valuation, who: &Who, from: i64, to: i64, now: i64) -> Report {
     let (account, known) = account_for(valued, who);
     let (y, m, _) = eastern::date(from);
     let mut report = Report::default();
-    report.heading(format!("Loot cap, {account}, {y:04}-{m:02}"));
+    report.heading(format!(
+        "Loot cap, {}, {y:04}-{m:02}",
+        valued.played_on(account)
+    ));
     let items: Vec<&crate::value::Item> = valued
         .seen_in(from, to)
         .filter(|item| credited(valued, item, account))
@@ -669,7 +672,7 @@ fn cap(valued: &Valuation, who: &Who, from: i64, to: i64, now: i64) -> Report {
         ("days left".to_owned(), Cell::Number(days_left)),
     ]));
     if items.is_empty() {
-        report.note("No item credited to this account this month is on file.");
+        report.note("No item credited to this character's account this month is on file.");
         return report;
     }
     let mut ordered: Vec<(&str, Sums)> = by_type.into_iter().collect();
@@ -678,7 +681,8 @@ fn cap(valued: &Valuation, who: &Who, from: i64, to: i64, now: i64) -> Report {
     report.push(Block::Chart(cap_by_type(&ordered)));
     report.push(Block::Chart(cap_over_days(&items, from, to, now)));
     let mut note = String::from(
-        "Credited to the finder, grouped by the finder's account; realised is what sold, as paid. \
+        "Credited to the finder, counted with every character played on the finder's account, \
+         which is named by its characters; realised is what sold, as paid. \
          An item's own value is its loresong, the gem shop's word, a refusal (the pawn cap), \
          an appraisal or a sale with the bonus divided out; one with none takes the price \
          book's figure for its name.",
@@ -816,7 +820,8 @@ fn cap_over_days(items: &[&crate::value::Item], from: i64, to: i64, now: i64) ->
     }
 }
 
-/// Every account's cap over `[from, to)`, side by side.
+/// Every account's cap over `[from, to)`, side by side, each named by
+/// the characters played on it.
 fn cap_all(valued: &Valuation, from: i64, to: i64) -> Report {
     let (y, m, _) = eastern::date(from);
     let mut report = Report::default();
@@ -835,7 +840,7 @@ fn cap_all(valued: &Valuation, from: i64, to: i64) -> Report {
         return report;
     }
     let mut table = Table::new(vec![
-        Column::left("account"),
+        Column::left("account's characters"),
         Column::left("finders"),
         Column::right("items"),
         Column::right("estimated"),
@@ -844,7 +849,7 @@ fn cap_all(valued: &Valuation, from: i64, to: i64) -> Report {
     ]);
     for (account, (sums, finders)) in &by_account {
         table.rows.push(vec![
-            Cell::Text((*account).to_owned()),
+            Cell::Text(valued.played_on(account)),
             Cell::Text(
                 finders
                     .iter()
@@ -864,7 +869,7 @@ fn cap_all(valued: &Valuation, from: i64, to: i64) -> Report {
         kind: ChartKind::Bars,
         title: "estimated against realised, by account".to_owned(),
         unit: "silver".to_owned(),
-        categories: by_account.keys().map(|k| (*k).to_owned()).collect(),
+        categories: by_account.keys().map(|k| valued.played_on(k)).collect(),
         series: vec![
             Series {
                 name: "estimated".to_owned(),
@@ -887,7 +892,10 @@ fn cap_all(valued: &Valuation, from: i64, to: i64) -> Report {
         ],
         notes: Vec::new(),
     }));
-    report.note("A character with no account on file is its own column until a login names one.");
+    report.note(
+        "Each account is named by the characters played on it; a character with no account on \
+         file is its own column until a login names one.",
+    );
     report
 }
 
@@ -1092,8 +1100,16 @@ mod tests {
         );
         let cap = answer(&ledger, &who, "cap", now).unwrap_or_else(|e| panic!("{e}"));
         assert!(
-            cap.iter().any(|line| line.contains("second")),
-            "the account is named: {cap:?}"
+            cap.iter().any(|line| line.starts_with("Loot cap, Zoleta,")),
+            "the account's character is named: {cap:?}"
+        );
+        assert!(
+            !cap.iter().any(|line| line.contains("second")),
+            "the account is never named: {cap:?}"
+        );
+        assert!(
+            !pace.iter().any(|line| line.contains("second")),
+            "the account is never named: {pace:?}"
         );
         assert!(answer_report(&ledger, &who, "box", now).is_err());
         assert!(answer_report(&ledger, &who, "nonsense", now).is_err());

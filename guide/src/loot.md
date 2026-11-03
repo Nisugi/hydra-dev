@@ -37,7 +37,9 @@ Ask for it on the command line:
   and the locksmith pool's fee and tip. `.loot box <number>` opens one.
 - `.loot cap` shows this month's loot cap for your account. The game thins
   loot per account by who searches, whoever sells, so every item is
-  credited to its finder and grouped by the finder's account. It shows
+  credited to its finder and counted with every character played on the
+  finder's account. The account is never named in a report: it goes by its
+  characters. It shows
   what the month's finds are worth before any bonus (estimated) against
   what they sold for (realised), by type and day by day. An item's own
   value is its loresong, the gem shop's word, a refusal as too valuable

@@ -429,6 +429,25 @@ impl Valuation {
         self.accounts.get(character).map(String::as_str)
     }
 
+    /// The characters played on `account`, as the ledger knows them, joined
+    /// by "&": the name an account goes by in a report, which never prints
+    /// the account itself. A key no character is played on is a character
+    /// standing in for an account and is its own name.
+    #[must_use]
+    pub fn played_on(&self, account: &str) -> String {
+        let mut names: Vec<&str> = self
+            .accounts
+            .iter()
+            .filter(|(_, a)| a.as_str() == account)
+            .map(|(c, _)| c.as_str())
+            .collect();
+        if names.is_empty() {
+            return account.to_owned();
+        }
+        names.sort_unstable();
+        names.join(" & ")
+    }
+
     /// The items first seen in `[from, to)`.
     pub fn seen_in(&self, from: i64, to: i64) -> impl Iterator<Item = &Item> {
         self.items

@@ -248,10 +248,10 @@ pub fn report(
     }
     for (name, looter) in &looters {
         report.heading(name.clone());
-        report.push(Block::Facts(facts(valued, name, looter, signal)));
+        report.push(Block::Facts(facts(looter, signal)));
     }
     report.push(Block::Chart(chart(&looters, signal)));
-    report.push(Block::Table(table(valued, &looters)));
+    report.push(Block::Table(table(&looters)));
     report.push(Block::Chart(weeks(conn, valued, instance, to)?));
     report.note(
         "Silver is what searches found; item value is the estimate of what they carried (own \
@@ -263,15 +263,11 @@ pub fn report(
 }
 
 /// One looter's card: the decision at a glance.
-fn facts(valued: &Valuation, name: &str, looter: &Looter, signal: Signal) -> Vec<(String, Cell)> {
+fn facts(looter: &Looter, signal: Signal) -> Vec<(String, Cell)> {
     let total = looter.total();
     let shares = looter.shares(signal);
     let now = looter.windows.last().map_or(0.0, |w| w.signal(signal));
     let mut facts = vec![
-        (
-            "account".to_owned(),
-            Cell::Text(valued.account_of(name).unwrap_or("?").to_owned()),
-        ),
         ("searches".to_owned(), Cell::Number(total.searches)),
         (
             format!("{} now", signal.name()),
@@ -343,10 +339,9 @@ fn chart(looters: &BTreeMap<String, Looter>, signal: Signal) -> Chart {
 }
 
 /// A looter a row, the household under a rule.
-fn table(valued: &Valuation, looters: &BTreeMap<String, Looter>) -> Table {
+fn table(looters: &BTreeMap<String, Looter>) -> Table {
     let mut table = Table::new(vec![
         Column::left("looter"),
-        Column::left("account"),
         Column::right("searches"),
         Column::right("empty"),
         Column::right("silver"),
@@ -368,7 +363,6 @@ fn table(valued: &Valuation, looters: &BTreeMap<String, Looter>) -> Table {
         sold_all += looter.sold;
         table.rows.push(vec![
             Cell::Text(name.clone()),
-            Cell::Text(valued.account_of(name).unwrap_or("?").to_owned()),
             Cell::Number(t.searches),
             Cell::Number(t.empty),
             Cell::Number(t.silver),

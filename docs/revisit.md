@@ -507,7 +507,8 @@ heading held in it, not over rooms alone. Open with it:
   with the bonus divided out; a box its coins and contents; else the price
   book's average by name, boxes by noun), credited to the finder and
   grouped by the finder's account from `character_facts` (a character with
-  none stands in for one), facts, by-type table, bars and a cumulative
+  none stands in for one; the account is named by its characters, never
+  itself), facts, by-type table, bars and a cumulative
   Lines chart, `cap last` and `cap all`; `book` lists the book; `pace`
   (`pace.rs`): searched rows a window of a hundred, three signals (silver
   a search, empty share, value a search), each looter normalised to its
