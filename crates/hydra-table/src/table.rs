@@ -290,6 +290,9 @@ impl Table {
         if let Some(log) = log {
             seat.keep_log(log);
         }
+        // Its Lich's own lines sorted by the same rules as the game's.
+        seat.story()
+            .sort_lich_by(Some(self.sessions.stream_rules()));
         // Before it is seated, so its windows open where the team keeps
         // them.
         if let Some(team) = &team {

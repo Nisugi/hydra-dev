@@ -64,6 +64,11 @@
 //! a rule copies stays where it was too. In Lich's view the word comes
 //! before Lich's copy of the chunk does, and each waits for its line.
 //!
+//! A line of Lich's own, a script's words, comes in no chunk of the game's,
+//! so no word comes for it: the story asks the rules itself as it places
+//! the line ([`Story::sort_lich_by`]), passing over a rule that asks for
+//! fighting, looting or a mark, which only a chunk can say.
+//!
 //! # The player's Lich
 //!
 //! While the player's Lich runs, the story shows one of two texts
@@ -302,6 +307,15 @@ pub struct Story {
     held: Option<Held>,
     /// The character's highlights.
     highlights: Option<Arc<crate::highlight::Matcher>>,
+    /// The stream rules, which sort Lich's own lines as the story places
+    /// them ([`Self::sort_lich_by`]); `None`, Lich's lines stay where they
+    /// came.
+    lich_rules: Option<hydra_session::stream_rules::StreamRules>,
+    /// The rules sorting the frame being taken, while it is a line of
+    /// Lich's own, a script's words, not Lich's copy of the game's: sorted
+    /// as it is placed, since no chunk of the game's carries it. `None`
+    /// for any other frame, and when there are no rules.
+    sorting_lich: Option<Arc<hydra_session::stream_rules::Compiled>>,
     /// The game's main lines shown since the last prompt, each with its
     /// text and its number in the story: what the combat reader's marks for
     /// this chunk find their lines among ([`crate::combat_line`]).
@@ -580,6 +594,14 @@ impl Story {
     /// Look at each line from now with `highlights`; `None`, none.
     pub fn highlight_with(&mut self, highlights: Option<Arc<crate::highlight::Matcher>>) {
         self.highlights = highlights.filter(|matcher| !matcher.is_empty());
+    }
+
+    /// Sort each of Lich's own lines from now by `rules` as it is placed,
+    /// as the session sorts the game's; `None`, leave them where they came.
+    /// A rule that asks whether there was fighting, looting or a mark is
+    /// passed over: a script's line comes in no chunk of the game's.
+    pub fn sort_lich_by(&mut self, rules: Option<hydra_session::stream_rules::StreamRules>) {
+        self.lich_rules = rules;
     }
 
     /// Sort each container look from now as `sorting` says
@@ -985,7 +1007,17 @@ impl Story {
         }
         match self.view {
             View::Lich => {
+                // Lich's own line, which the rules sort as it is placed;
+                // one it may have copied waits for the session's word.
+                self.sorting_lich = (mark == Mark::Lich)
+                    .then(|| {
+                        self.lich_rules
+                            .as_ref()
+                            .map(hydra_session::stream_rules::StreamRules::current)
+                    })
+                    .flatten();
                 self.take(frame, Role::Look);
+                self.sorting_lich = None;
                 if let Frame::Prompt { text, .. } = frame {
                     self.prompted(text);
                     self.combat_done(text);
@@ -1003,7 +1035,14 @@ impl Story {
                     frame,
                     Frame::Text(_) | Frame::ClearStream { .. } | Frame::InlineImage(_)
                 ) {
+                    // Shown here only when Lich's own: a guess the game
+                    // said lately is left out as it is taken.
+                    self.sorting_lich = self
+                        .lich_rules
+                        .as_ref()
+                        .map(hydra_session::stream_rules::StreamRules::current);
                     self.take(frame, role);
+                    self.sorting_lich = None;
                 }
             }
         }
@@ -1330,7 +1369,9 @@ impl Story {
         };
         let mut shown = false;
         for (text, mut runs) in lines {
-            let sort = self.awaited_sort_for(stream, &text);
+            let sort = self
+                .awaited_sort_for(stream, &text)
+                .or_else(|| self.lich_sort_for(stream, &text));
             // A line a mark has taken is not looked for again: a flare's
             // line comes word for word chunk after chunk.
             let marked = main
@@ -2028,6 +2069,37 @@ impl Story {
             .position(|sorted| sorted.stream == stream && sorted.text.trim() == text)?;
         self.awaited_sorts.drain(..at);
         self.awaited_sorts.pop_front()
+    }
+
+    /// Where the stream rules put `text`, a line of Lich's own on `stream`,
+    /// if one sorts it ([`Self::sort_lich_by`]): the session's word never
+    /// comes for a script's line, so the story asks the rules itself, as
+    /// for a line read back from a log. `None` for the game's lines, which
+    /// the session sorts, and for a line no rule moves.
+    fn lich_sort_for(&self, stream: &str, text: &str) -> Option<SortedLine> {
+        let rules = self.sorting_lich.as_ref()?;
+        if text.trim().is_empty() {
+            return None;
+        }
+        let stream = if is_main(stream) { MAIN } else { stream };
+        let line = hydra_session::stream_rules::Line {
+            stream,
+            text,
+            links: &[],
+            fighting: false,
+            looted: false,
+            marked: false,
+        };
+        let sorted = rules
+            .sort_past(&line)
+            .filter(|sorted| sorted.to != stream)?;
+        Some(SortedLine {
+            stream: stream.to_owned(),
+            text: text.to_owned(),
+            to: sorted.to.to_owned(),
+            copy: sorted.copy,
+            kept: false,
+        })
     }
 
     /// The awaited mark whose line is `text`, if one waits: taken, and every

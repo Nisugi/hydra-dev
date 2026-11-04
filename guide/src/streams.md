@@ -15,6 +15,12 @@ sorts it.
 The log follows the rules too: a line a rule moved is written as
 `main/ambients`, where the game sent it, then where it went.
 
+What a Lich script writes, its own words beside the game's, is sorted by
+the same rules: a rule that finds a script's line moves or copies it like
+the game's. A rule that asks for fighting, a search or a skin, or the
+combat reader's mark is passed over for a script's line, which comes in no
+chunk of the game's that could say.
+
 ## Fights in a window of their own
 
 One rule is built in: **Combat** copies every line of the story that comes

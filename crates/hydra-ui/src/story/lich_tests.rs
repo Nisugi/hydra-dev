@@ -763,3 +763,120 @@ fn an_echo_names_its_script() {
     assert_eq!(super::script_echo("[bigshot]>fire #1"), Some("fire #1"));
     assert_eq!(super::script_echo("[LNet]: hi"), None);
 }
+
+/// The lines of `stream`, as text.
+fn streamed(story: &Story, stream: &str) -> Vec<String> {
+    story
+        .streams
+        .get(stream)
+        .map(|kept| {
+            kept.lines
+                .iter()
+                .map(|(_, runs)| runs.iter().map(|run| run.text.as_str()).collect())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A story whose Lich lines are sorted by `rules`, a rules file.
+fn sorting_lich(rules: &str) -> Story {
+    let rules = hydra_session::stream_rules::Rules::parse(rules).expect("rules");
+    let (rules, left_out) = hydra_session::stream_rules::StreamRules::new(&rules);
+    assert!(left_out.is_empty(), "{left_out:?}");
+    let mut story = Story::default();
+    story.sort_lich_by(Some(rules));
+    story
+}
+
+const SCRIPT_RULE: &str =
+    "[[rule]]\nname = \"Scripts\"\nregex = '^\\[\\w+\\]: '\nto = \"scripts\"\n";
+
+/// A line of Lich's own a rule finds is moved into the rule's stream, as a
+/// game line would be, and leaves the story as the stream's own; one no
+/// rule finds stays.
+#[test]
+fn lichs_own_lines_are_sorted_by_the_stream_rules() {
+    let mut story = sorting_lich(SCRIPT_RULE);
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Game));
+    game(&mut story, &format!("The room.\n{PROMPT}"));
+    lich(
+        &mut story,
+        "[bigshot]: resting now\nHello from Lich.\n",
+        Mark::Lich,
+    );
+    assert_eq!(streamed(&story, "scripts"), ["[bigshot]: resting now"]);
+    assert!(
+        story.lines.iter().any(|(_, shown)| matches!(
+            shown,
+            Shown::From(stream, runs) if stream == "scripts" && runs[0].text == "[bigshot]: resting now"
+        )),
+        "moved: in the story as the stream's own"
+    );
+    assert_eq!(
+        shown(&story),
+        [
+            "The room.",
+            ">",
+            "[bigshot]: resting now",
+            "Hello from Lich."
+        ]
+    );
+}
+
+/// A copy rule keeps the line in the story as well.
+#[test]
+fn a_copy_rule_keeps_lichs_line_in_the_story() {
+    let mut story = sorting_lich(
+        "[[rule]]\nname = \"Scripts\"\nregex = '^\\[\\w+\\]: '\nto = \"scripts\"\ncopy = true\n",
+    );
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Game));
+    lich(&mut story, "[bigshot]: resting now\n", Mark::Lich);
+    assert_eq!(streamed(&story, "scripts"), ["[bigshot]: resting now"]);
+    assert!(
+        story
+            .lines
+            .iter()
+            .any(|(_, shown)| matches!(shown, Shown::Game(_))),
+        "copied: still the story's own"
+    );
+}
+
+/// In Lich's view too, its own lines are sorted; its copy of the game's
+/// waits for the session's word, as before.
+#[test]
+fn lichs_view_sorts_lichs_own_lines_only() {
+    let mut story = sorting_lich(SCRIPT_RULE);
+    story.hear(&Event::LichBegun { login: false });
+    game(&mut story, &format!("[kobold]: growls\n{PROMPT}"));
+    lich(&mut story, "[kobold]: growls\n", Mark::Game);
+    lich(&mut story, "[bigshot]: resting now\n", Mark::Lich);
+    lich(&mut story, PROMPT, Mark::Game);
+    assert_eq!(streamed(&story, "scripts"), ["[bigshot]: resting now"]);
+}
+
+/// A rule that asks for fighting cannot be tried on a script's line, which
+/// comes in no chunk: passed over.
+#[test]
+fn a_rule_asking_for_fighting_passes_over_lichs_lines() {
+    let mut story = sorting_lich(
+        "[[rule]]\nname = \"Fights\"\nregex = '^\\[\\w+\\]: '\nfighting = true\nto = \"combat\"\n",
+    );
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Game));
+    lich(&mut story, "[bigshot]: resting now\n", Mark::Lich);
+    assert!(streamed(&story, "combat").is_empty());
+    assert_eq!(shown(&story), ["[bigshot]: resting now"]);
+}
+
+/// With no rules given, Lich's lines stay where they came.
+#[test]
+fn without_rules_lichs_lines_stay() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Game));
+    lich(&mut story, "[bigshot]: resting now\n", Mark::Lich);
+    assert!(streamed(&story, "scripts").is_empty());
+    assert_eq!(shown(&story), ["[bigshot]: resting now"]);
+}
