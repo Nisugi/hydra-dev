@@ -117,8 +117,7 @@ async fn at_sea(
     }
     let mut state = handle.snapshot().await.map(|snapshot| snapshot.state);
     if let Some(state) = state.as_mut() {
-        let known = ships_of(state);
-        if known.is_empty() {
+        if ships_of(state).is_empty() {
             // What this login has not been told, the last one was.
             for (hull, port) in &saved {
                 state.ship.owned.insert(
@@ -130,13 +129,86 @@ async fn at_sea(
                     },
                 );
             }
-        } else if known != saved
+        }
+        if let Some(ocean) = ocean {
+            berth_known(ocean, state);
+        }
+        let known = ships_of(state);
+        if known != saved
             && let Some((instance, name)) = who
         {
             let _ = file::save_ships(dir, instance, name, &known);
         }
     }
     (ocean, own_ship, state)
+}
+
+/// The port the ship lies at by the berth the game last gave it, in place
+/// of the one SHIP INFO said: the berth is the later word, told as the
+/// ship came in from the sea or as a dock handler put it at a pier. The
+/// ship it is of is the hull stood on, or the one ship owned.
+fn berth_known(ocean: &'static Ocean, state: &mut GameState) {
+    let Some(port) = berthed_port(ocean, state) else {
+        return;
+    };
+    let hull = aboard(&state.room)
+        .filter(|deck| !deck.enemy)
+        .map(|deck| deck.hull)
+        .or_else(|| {
+            let mut hulls = state.ship.owned.keys();
+            let one = hulls.next().cloned();
+            hulls.next().is_none().then_some(one).flatten()
+        });
+    let Some(hull) = hull else {
+        return;
+    };
+    let key = state
+        .ship
+        .owned
+        .keys()
+        .find(|known| known.eq_ignore_ascii_case(&hull))
+        .cloned()
+        .unwrap_or(hull);
+    state
+        .ship
+        .owned
+        .entry(key.clone())
+        .or_insert_with(|| hydra_model::state::ship::reports::ShipInfo {
+            hull: key,
+            ..Default::default()
+        })
+        .docked_at = Some(port.name.clone());
+}
+
+/// The port of the berth the game last gave the ship: by how it described
+/// the port as the ship came in, `diverse`, or by the pier a dock handler
+/// named, `Kraken's Fall, Fourth Pier`.
+fn berthed_port(ocean: &'static Ocean, state: &GameState) -> Option<&'static Port> {
+    let berth = state.ship.berth.as_ref()?;
+    berth
+        .port
+        .as_deref()
+        .and_then(|looks| ocean.port_looking(looks))
+        .or_else(|| ocean.port_of_pier_titled(&berth.pier))
+}
+
+/// The port `hull` lies at, written to the character's travel file now,
+/// so a later login sails from there: the ship was just put at a pier, or
+/// came in from the sea.
+fn remember_port(dir: &Path, roster_name: &str, hull: &str, port: &str) {
+    let Ok((instance, name)) = crate::pages::who(roster_name) else {
+        return;
+    };
+    let mut ships = file::load(dir, instance, name)
+        .map(|notes| notes.ships)
+        .unwrap_or_default();
+    let key = ships
+        .keys()
+        .find(|known| known.eq_ignore_ascii_case(hull))
+        .cloned()
+        .unwrap_or_else(|| hull.to_owned());
+    ships.insert(key, port.to_owned());
+    let _ = file::save_ships(dir, instance, name, &ships);
 }
 
 /// The ships the model knows of, by hull, with the port each is docked at.
@@ -867,7 +939,11 @@ async fn voyage(
             );
             return Ok(());
         }
-        Sailed::Arrived => {}
+        Sailed::Arrived => {
+            if let Some(deck) = aboard(&state_of(handle).await?.room) {
+                remember_port(dir, roster_name, &deck.hull, &to.name);
+            }
+        }
         Sailed::Stopped => return Err(Halt::Because("stopped. The wheel is yours.".to_owned())),
         Sailed::Lost => {
             return Err(Halt::Because(
@@ -1039,7 +1115,10 @@ async fn to_the_ship(
         asked = ask(handle, stop, &hull).await?;
     }
     let pier = match asked {
-        Asked::Pier(pier) => pier,
+        Asked::Pier(pier) => {
+            remember_port(dir, roster_name, &hull, &port.name);
+            pier
+        }
         Asked::Refused => {
             return Err(Halt::Because(format!(
                 "the dock handler still will not launch your {hull}: the bank did not give me \
@@ -1268,6 +1347,118 @@ mod tests {
         assert_eq!(
             docked_at(ocean, &state).map(|port| port.name.as_str()),
             Some("Solhaven")
+        );
+    }
+
+    /// The berth the game last gave the ship is the later word than SHIP
+    /// INFO's: a dock handler's pier at Kraken's Fall puts the ship there,
+    /// though SHIP INFO said Solhaven, and the sea's own word for the port
+    /// does the same. The ship is the one owned, or the hull stood on.
+    #[test]
+    fn the_berth_the_game_last_gave_overrides_where_ship_info_said_it_lies() {
+        let ocean = hydra_map::ocean().as_ref().expect("the ocean built in");
+        let mut state = GameState::default();
+        state.ship.owned.insert(
+            "SLOOP".to_owned(),
+            hydra_model::state::ship::reports::ShipInfo {
+                hull: "SLOOP".to_owned(),
+                docked_at: Some("Solhaven".to_owned()),
+                ..Default::default()
+            },
+        );
+        berth_known(ocean, &mut state);
+        assert_eq!(
+            docked_at(ocean, &state).map(|port| port.name.as_str()),
+            Some("Solhaven"),
+            "no berth: SHIP INFO's word stands"
+        );
+        state.ship.berth = Some(hydra_model::state::ship::Berth {
+            port: None,
+            pier: "Kraken's Fall, Fourth Pier".to_owned(),
+            as_of: 0,
+        });
+        berth_known(ocean, &mut state);
+        assert_eq!(
+            docked_at(ocean, &state).map(|port| port.name.as_str()),
+            Some("Kraken's Fall"),
+            "the pier a handler named"
+        );
+        assert_eq!(ships_of(&state).keys().collect::<Vec<_>>(), ["SLOOP"]);
+        state.ship.berth = Some(hydra_model::state::ship::Berth {
+            port: Some("diverse".to_owned()),
+            pier: "North 'Haven Quay, Green Pier".to_owned(),
+            as_of: 3,
+        });
+        berth_known(ocean, &mut state);
+        assert_eq!(
+            docked_at(ocean, &state).map(|port| port.name.as_str()),
+            Some("Solhaven"),
+            "the port as the sea describes it"
+        );
+        // Two ships owned and none stood on: whose berth it is, nothing says.
+        state.ship.owned.insert(
+            "BRIGANTINE".to_owned(),
+            hydra_model::state::ship::reports::ShipInfo {
+                hull: "BRIGANTINE".to_owned(),
+                docked_at: Some("Teras Isle".to_owned()),
+                ..Default::default()
+            },
+        );
+        state.ship.berth = Some(hydra_model::state::ship::Berth {
+            port: None,
+            pier: "Kraken's Fall, Fourth Pier".to_owned(),
+            as_of: 4,
+        });
+        berth_known(ocean, &mut state);
+        assert_eq!(
+            state.ship.owned["SLOOP"].docked_at.as_deref(),
+            Some("Solhaven")
+        );
+        // Stood on the brigantine: its berth.
+        state.room.title = Some("Brigantine, Main Deck".to_owned());
+        berth_known(ocean, &mut state);
+        assert_eq!(
+            state.ship.owned["BRIGANTINE"].docked_at.as_deref(),
+            Some("Kraken's Fall")
+        );
+        assert_eq!(
+            state.ship.owned["SLOOP"].docked_at.as_deref(),
+            Some("Solhaven")
+        );
+    }
+
+    /// The port a ship is put at or comes in to is written to the travel
+    /// file at once, under the hull as the file already names it.
+    #[test]
+    fn the_port_the_ship_came_to_is_remembered_at_once() {
+        let dir = std::env::temp_dir().join(format!("hydra-sea-remember-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        let (instance, name) = crate::pages::who("GS3:Nerten").expect("a roster name");
+        let ships = |dir: &Path| file::load(dir, instance, name).expect("loads").ships;
+        remember_port(&dir, "GS3:Nerten", "sloop", "Kraken's Fall");
+        assert_eq!(
+            ships(&dir),
+            std::collections::BTreeMap::from([("sloop".to_owned(), "Kraken's Fall".to_owned())])
+        );
+        file::save_ships(
+            &dir,
+            instance,
+            name,
+            &std::collections::BTreeMap::from([("SLOOP".to_owned(), "Solhaven".to_owned())]),
+        )
+        .expect("saved");
+        remember_port(&dir, "GS3:Nerten", "sloop", "Kraken's Fall");
+        assert_eq!(
+            ships(&dir),
+            std::collections::BTreeMap::from([("SLOOP".to_owned(), "Kraken's Fall".to_owned())]),
+            "the hull as the file names it"
+        );
+        remember_port(&dir, "not a roster name", "sloop", "Teras Isle");
+        assert_eq!(
+            ships(&dir).len(),
+            1,
+            "a name not of the roster writes nothing"
         );
     }
 
