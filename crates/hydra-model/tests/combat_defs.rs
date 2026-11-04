@@ -26,8 +26,8 @@ use hydra_model::{AmbushKind, AssaultName, OutcomeKind, ResolutionKind, Sequence
 fn every_family_loads_with_its_count() {
     let table = defs();
     let expected: &[(&str, usize)] = &[
-        ("attack", 408),
-        ("outcome", 250),
+        ("attack", 414),
+        ("outcome", 254),
         ("flare", 160),
         ("status", 144),
         ("damage", 34),
@@ -58,8 +58,8 @@ fn every_family_loads_with_its_count() {
     let total: usize = table.families().map(|f| table.family(f).len()).sum();
     assert_eq!(
         total,
-        1092 + 277,
-        "1092 rows across the three def files, 277 mirror flares"
+        1102 + 277,
+        "1102 rows across the three def files, 277 mirror flares"
     );
 }
 

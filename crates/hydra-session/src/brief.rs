@@ -156,6 +156,9 @@ impl Brief {
     /// nothing to tell.
     #[must_use]
     pub fn of(lines: &[(&str, &[LogLink])], facts: &[ChunkFacts]) -> Option<Self> {
+        if only_stray_rolls(facts) {
+            return None;
+        }
         let attacker = attacker(facts)?;
         let attacker_id = facts
             .iter()
@@ -611,6 +614,15 @@ fn left_over(lines: &[(&str, &[LogLink])], read: &[usize], block: &[BriefLine]) 
         .collect()
 }
 
+/// Whether `facts` hold only stray rolls with nothing to them, a balance
+/// kept on a log: no fight.
+fn only_stray_rolls(facts: &[ChunkFacts]) -> bool {
+    facts
+        .iter()
+        .flat_map(|chunk| chunk.events.iter())
+        .all(|event| event.orphan && event.total_damage() == 0)
+}
+
 /// The first attack's own line of `lines` that `also` holds of.
 fn attack_line(
     lines: &[(&str, &[LogLink])],
@@ -618,7 +630,9 @@ fn attack_line(
 ) -> Option<usize> {
     let defs = hydra_model::state::combat::defs::defs();
     lines.iter().position(|(text, links)| {
-        !beside_the_attack(text) && defs.any_match("attack", text) && also(text, links)
+        !beside_the_attack(text)
+            && (defs.any_match("attack", text) || defs.any_match("flare", text))
+            && also(text, links)
     })
 }
 
@@ -1128,7 +1142,9 @@ fn passing(text: &str) -> bool {
     finds(
         &PASSING,
         r"(?x)
-          \ leaps\ from\ hiding\ to\ attack! | ^A\ dark\ shadowy\ tendril\ rises | ^The\ motes\ rapidly\ sink | \ as\ you\ prepare\
+          \ leaps\ from\ hiding\ to\ attack! | \ lashes\ out\ with\ a\ [\w-]+\ shield\ bash!
+        | ^One\ of\ the\ thorns\ jabs | \ falls\ to\ the\ floor\.$ | nightshade\ anklet
+        | misshapen\ hands\ that\ gesture | ^A\ dark\ shadowy\ tendril\ rises | ^The\ motes\ rapidly\ sink | \ as\ you\ prepare\
         | ^Your\ attack\ is\ hindered | \ raises\ (?:her|his|its)\ .+\ and\ throws\ | ^Several\ of\b
         | desperate\ windmilling | ^Dark\ tendrils\ lash | \ hangs\ back\ for\ a\ moment
         | ^One\ of\ the\ vines\ surrounding | \ snatches\ up\  | ^The\ lustrous\ sphere | seems\ to\ intensify\ the
