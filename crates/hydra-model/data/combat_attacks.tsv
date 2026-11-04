@@ -418,3 +418,7 @@ attack	thorn_recoil		391		group=third_person	As your .+? leaves your (?:left|rig
 attack	mug		392		group=third_person	(?<attacker>.+?) boldly accosts (?<target>.+?)!
 attack	natural		393		group=third_person	(?<attacker>.+?) tucks its wings and crashes down toward (?<target>you|.+?) in a devastating aerial charge!
 attack	natural		394		group=third_person	Leading with one shoulder, (?<attacker>.+?) hurtles toward (?<target>you|.+?) in a devastating charge!
+attack	attack		395		group=third_person	The hazy film around (?<target>.+?) fluxes chaotically!
+attack	companion		396		group=third_person	^(?<attacker>An? .+?) pounces on (?<target>[^!]+)!
+attack	companion		397		group=third_person	^(?<attacker>An? .+?) slashes (?:his|her|its) claws at (?<target>.+?), but they pass through nothing but air
+attack	natural		398		group=third_person	(?<attacker>.+?) leaps towards (?<target>you|.+?), but misses and sprawls to the ground!

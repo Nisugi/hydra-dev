@@ -30,7 +30,7 @@ damage	environmental		28			quickly (?:arcs?|swirls?|orbits?) around (?<target>[^
 damage	environmental		29			quickly (?:arcs?|swirls?|orbits?) (?<target>[^,]+), causing (?<damage>\d+) points? of damage!
 damage	fallback		30			(?<target>.+?) for (?<damage>\d+) points? of damage[.!]
 damage	fallback		31			causing (?<damage>\d+) points? of damage!
-damage	fallback		32			inflicting (?<damage>\d+) points? of damage(?: in their wake)?!
+damage	fallback		32			(?:inflicting|suffers) (?<damage>\d+) points? of damage(?: in their wake)?!
 damage	fallback		33			(?<target>.+?) for (?<damage>\d+) damage!
 damage	fallback		34			 (?<damage>\d+) hits!
 resolution	as_ds		1			AS: (?<as>[+\-\d]+) vs DS: (?<ds>[+\-\d]+) with AvD: (?<avd>[+\-\d]+) \+ (?:(?<bonus>\d+) \+ )?d\d+ roll: (?<roll>[+\-\d]+) = (?<result>[+\-\d]+)
@@ -285,3 +285,10 @@ outcome	evade		239			Effortlessly anticipating .+? move, .+? steps aside just as
 outcome	evade		240			You manage to stay low enough to avoid the wave
 outcome	evade		241			^(?:You|[A-Z][^.!]*, you) [^.!]*(?:dodg|evad|avoid)\w* (?:the attack|the onslaught|the missile)
 outcome	evade		242			As you move to attack .+?, it disperses
+outcome	evade		243			^With a reflexive sidestep, \S+ eludes the attack
+outcome	evade		244			^\S+ evades a burning projectile
+outcome	miss		245			 completely misses \S+, stumbles, and flails around
+outcome	evade		246			^You manage to evade 
+outcome	evade		247			^You narrowly manage to avoid 
+outcome	evade		248			^Flames flare up around you, but you manage to avoid
+outcome	evade		249			 leans to one side and dodges the missile

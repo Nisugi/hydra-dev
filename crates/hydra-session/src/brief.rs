@@ -268,7 +268,7 @@ impl Brief {
             first: 0,
             others: targets,
             left_over,
-            told: told_of(facts, &dead, first_named),
+            told: told_of(facts, &dead, first_named, says_your(lines[start].0)),
             shooter: None,
         })
     }
@@ -433,13 +433,40 @@ fn told(facts: &[ChunkFacts], dead: &[String]) -> Vec<Told> {
 }
 
 /// Each attack of `facts` told in one line, `named` the creature its first line names.
-fn told_of(facts: &[ChunkFacts], dead: &[String], named: Option<(String, String)>) -> Vec<Told> {
-    named_by_the_line(without_the_silent(&told(facts, dead)), named)
+fn told_of(
+    facts: &[ChunkFacts],
+    dead: &[String],
+    named: Option<(String, String)>,
+    first_says_you: bool,
+) -> Vec<Told> {
+    named_by_the_line(
+        without_the_silent(&told(facts, dead)),
+        named,
+        first_says_you,
+    )
+}
+
+/// Whether `text` is of the character's own body.
+fn says_your(text: &str) -> bool {
+    text.starts_with("Your ") || text.contains(" your ")
 }
 
 /// `told` with an attack that names no one aimed at the creature its
 /// fight's first line names: a tick the reader has no target for.
-fn named_by_the_line(mut told: Vec<Told>, named: Option<(String, String)>) -> Vec<Told> {
+fn named_by_the_line(
+    mut told: Vec<Told>,
+    named: Option<(String, String)>,
+    first_says_you: bool,
+) -> Vec<Told> {
+    // A bleed on the character says `your right leg`, and names no one.
+    if first_says_you && named.is_none() {
+        for one in told
+            .iter_mut()
+            .filter(|one| one.target.is_none() && one.at.is_none() && one.who.is_none())
+        {
+            one.inbound = true;
+        }
+    }
     if let Some((exist, noun)) = named {
         for one in told.iter_mut().filter(|one| {
             one.target.is_none() && one.at.is_none() && !one.inbound && one.who.is_none()
@@ -571,7 +598,9 @@ fn left_over(lines: &[(&str, &[LogLink])], read: &[usize], block: &[BriefLine]) 
     lines
         .iter()
         .enumerate()
-        .filter(|(at, (text, _))| !read.contains(at) && !in_block(*at) && unknown_attack(text))
+        .filter(|(at, (text, _))| {
+            !read.contains(at) && !in_block(*at) && !passing(text) && unknown_attack(text)
+        })
         .map(|(_, (text, _))| (*text).to_owned())
         .collect()
 }
@@ -1059,6 +1088,8 @@ fn damage_in(text: &str) -> Option<u32> {
 /// aura taking some of the blow, or light any caster's spell may bring.
 fn beside_the_attack(text: &str) -> bool {
     text.contains("aura absorbs some of the damage")
+        || text.ends_with(" comes out of hiding.")
+        || text == "Your spell is ready."
         || text.starts_with("Bloodstained light spills down")
 }
 
@@ -1069,7 +1100,7 @@ fn passing(text: &str) -> bool {
     finds(
         &PASSING,
         r"(?x)
-          ^Your\ attack\ is\ hindered | \ raises\ (?:her|his|its)\ .+\ and\ throws\ | ^Several\ of\
+          ^Your\ attack\ is\ hindered | \ raises\ (?:her|his|its)\ .+\ and\ throws\ | ^Several\ of\b
         | desperate\ windmilling | ^Dark\ tendrils\ lash | \ hangs\ back\ for\ a\ moment
         | ^One\ of\ the\ vines\ surrounding | \ snatches\ up\  | ^The\ lustrous\ sphere | seems\ to\ intensify\ the
         | ^(?:Light,\ bruising|Quick,\ powerful)\ slash | ^The\ residual\ psychic | intensifies\ the\ attack
