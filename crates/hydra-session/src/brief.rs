@@ -195,18 +195,14 @@ impl Brief {
         // The block begins at the line that names a target, or failing
         // one -- a creature's attack on the character -- the first that
         // names anyone.
-        let start = lines
-            .iter()
-            .position(|(text, links)| {
-                !beside_the_attack(text) && named_in(text, links, None).is_some()
-            })
+        let start = attack_line(lines, |text, links| named_in(text, links, None).is_some())
+            .or_else(|| attack_line(lines, |_, _| true))
             .or_else(|| {
-                lines.iter().position(|(_, links)| {
-                    links
-                        .iter()
-                        .any(|link| matches!(link.does, Does::Object { .. }))
+                lines.iter().position(|(text, links)| {
+                    !beside_the_attack(text) && named_in(text, links, None).is_some()
                 })
             })
+            .or_else(|| unnamed_start(lines))
             .unwrap_or(0);
         let mut builder = Builder {
             attacker: match &attacker {
@@ -467,6 +463,16 @@ fn named_by_the_line(
             one.inbound = true;
         }
     }
+    // A tick the line links no one for: its damage, and who the reader cannot say.
+    for one in told.iter_mut().filter(|one| {
+        named.is_none()
+            && !first_says_you
+            && one.doing == "Attack on"
+            && one.target.is_none()
+            && one.at.is_none()
+    }) {
+        "Damage:".clone_into(&mut one.doing);
+    }
     if let Some((exist, noun)) = named {
         for one in told.iter_mut().filter(|one| {
             one.target.is_none() && one.at.is_none() && !one.inbound && one.who.is_none()
@@ -603,6 +609,28 @@ fn left_over(lines: &[(&str, &[LogLink])], read: &[usize], block: &[BriefLine]) 
         })
         .map(|(_, (text, _))| (*text).to_owned())
         .collect()
+}
+
+/// The first attack's own line of `lines` that `also` holds of.
+fn attack_line(
+    lines: &[(&str, &[LogLink])],
+    also: impl Fn(&str, &[LogLink]) -> bool,
+) -> Option<usize> {
+    let defs = hydra_model::state::combat::defs::defs();
+    lines.iter().position(|(text, links)| {
+        !beside_the_attack(text) && defs.any_match("attack", text) && also(text, links)
+    })
+}
+
+/// Where a fight opens when no line is an attack's or names a target: the
+/// first to link anything that is not beside the attack.
+fn unnamed_start(lines: &[(&str, &[LogLink])]) -> Option<usize> {
+    lines.iter().position(|(text, links)| {
+        !beside_the_attack(text)
+            && links
+                .iter()
+                .any(|link| matches!(link.does, Does::Object { .. }))
+    })
 }
 
 /// Whether `text` is a spell being prepared, not yet cast.
@@ -1100,7 +1128,8 @@ fn passing(text: &str) -> bool {
     finds(
         &PASSING,
         r"(?x)
-          ^Your\ attack\ is\ hindered | \ raises\ (?:her|his|its)\ .+\ and\ throws\ | ^Several\ of\b
+          \ leaps\ from\ hiding\ to\ attack! | ^A\ dark\ shadowy\ tendril\ rises | ^The\ motes\ rapidly\ sink | \ as\ you\ prepare\
+        | ^Your\ attack\ is\ hindered | \ raises\ (?:her|his|its)\ .+\ and\ throws\ | ^Several\ of\b
         | desperate\ windmilling | ^Dark\ tendrils\ lash | \ hangs\ back\ for\ a\ moment
         | ^One\ of\ the\ vines\ surrounding | \ snatches\ up\  | ^The\ lustrous\ sphere | seems\ to\ intensify\ the
         | ^(?:Light,\ bruising|Quick,\ powerful)\ slash | ^The\ residual\ psychic | intensifies\ the\ attack

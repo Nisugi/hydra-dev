@@ -552,8 +552,16 @@ impl Ledger {
         }
         let ledger = Self { path };
         let mut conn = ledger.connect(false)?;
+        if convert_early_combat(&mut conn)? {
+            eprintln!(
+                "[hydra] the ledger at {} held its combat tables as the first builds made them: \
+                 brought to the settled shape, every row kept",
+                ledger.path.display()
+            );
+        }
+        let mut made = repair(&mut conn)?;
         migrate(&mut conn)?;
-        let made = repair(&mut conn)?;
+        made.extend(repair(&mut conn)?);
         if !made.is_empty() {
             eprintln!(
                 "[hydra] the ledger at {} was missing {}, made now, empty: a build between \
@@ -848,6 +856,145 @@ const COLUMN_REPAIRS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The combat tables as the first builds made them, before the schema was
+/// settled: `flares` a table holding each flare's name as text, no `names`
+/// table, and none of the gemstone, effect or gear tables. Such a file is
+/// stamped at a version whose migrations read `flare_rows` and `names`, so
+/// it would not open. This brings it to the settled shape, every row kept,
+/// in one transaction: `names` filled from the flares' names, each flare a
+/// `flare_rows` row under its own id, so the hits that point at it still
+/// do; `flares` the view over them; the attacks given the columns added
+/// since, empty; the tables that never existed made, empty. Whether there
+/// was anything to convert.
+fn convert_early_combat(conn: &mut Connection) -> Result<bool, Error> {
+    if version(conn)? == 0 || has_table(conn, "names")? || !has_table(conn, "flares")? {
+        return Ok(false);
+    }
+    let tx = conn.transaction()?;
+    tx.execute_batch(EARLY_FLARES)?;
+    for (column, sql) in EARLY_ATTACK_COLUMNS {
+        if !has_column(&tx, "attacks", column)? {
+            tx.execute_batch(sql)?;
+        }
+    }
+    for (table, sql) in EARLY_MISSING_TABLES {
+        if !has_table(&tx, table)? {
+            tx.execute_batch(sql)?;
+        }
+    }
+    tx.commit()?;
+    Ok(true)
+}
+
+/// The early `flares` table turned into `names`, `flare_rows` and the
+/// `flares` view, every row under its id.
+const EARLY_FLARES: &str = "CREATE TABLE names (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            number INTEGER,
+            mnemonic TEXT
+        );
+        CREATE UNIQUE INDEX names_kind_name ON names(kind, name);
+        CREATE INDEX names_mnemonic ON names(kind, mnemonic);
+        INSERT INTO names (kind, name) SELECT DISTINCT 'flare', name FROM flares ORDER BY name;
+        CREATE TABLE flare_rows (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            attack_id INTEGER NOT NULL REFERENCES attacks(id),
+            seq INTEGER NOT NULL,
+            name_id INTEGER NOT NULL REFERENCES names(id),
+            damaging INTEGER NOT NULL DEFAULT 0,
+            creature_id INTEGER REFERENCES creatures(id),
+            weapon TEXT,
+            outcome TEXT,
+            ours INTEGER NOT NULL DEFAULT 0,
+            eligible INTEGER,
+            source TEXT
+        );
+        INSERT INTO flare_rows (id, attack_id, seq, name_id, damaging, creature_id, weapon,
+                                outcome, ours, eligible)
+            SELECT f.id, f.attack_id, f.seq, n.id, f.damaging, f.creature_id, f.weapon,
+                   f.outcome, f.ours, f.eligible
+            FROM flares f JOIN names n ON n.kind = 'flare' AND n.name = f.name
+            ORDER BY f.id;
+        CREATE INDEX flare_rows_attack ON flare_rows(attack_id);
+        CREATE INDEX flare_rows_name ON flare_rows(name_id);
+        DROP TABLE flares;
+        CREATE VIEW flares AS
+            SELECT f.id, f.attack_id, f.seq, n.name, f.damaging, f.creature_id, f.weapon,
+                   f.outcome, f.ours, f.eligible, f.source, f.name_id
+            FROM flare_rows f JOIN names n ON n.id = f.name_id;";
+
+/// The columns the attacks gained after the early builds, each with the
+/// statement that adds it.
+const EARLY_ATTACK_COLUMNS: &[(&str, &str)] = &[
+    ("round", "ALTER TABLE attacks ADD COLUMN round INTEGER"),
+    (
+        "right_item",
+        "ALTER TABLE attacks ADD COLUMN right_item INTEGER",
+    ),
+    (
+        "right_gear",
+        "ALTER TABLE attacks ADD COLUMN right_gear INTEGER REFERENCES names(id)",
+    ),
+    (
+        "left_item",
+        "ALTER TABLE attacks ADD COLUMN left_item INTEGER",
+    ),
+    (
+        "left_gear",
+        "ALTER TABLE attacks ADD COLUMN left_gear INTEGER REFERENCES names(id)",
+    ),
+];
+
+/// The tables the early builds never had, each with the statements that
+/// make it, its indexes and its view.
+const EARLY_MISSING_TABLES: &[(&str, &str)] = &[
+    (
+        "gemstone_rows",
+        "CREATE TABLE gemstone_rows (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+                number INTEGER NOT NULL,
+                description TEXT NOT NULL,
+                binding TEXT,
+                property_id INTEGER NOT NULL REFERENCES names(id),
+                rank INTEGER,
+                ranks INTEGER
+            );
+            CREATE INDEX gemstone_rows_hunt ON gemstone_rows(hunt_id);
+            CREATE INDEX gemstone_rows_property ON gemstone_rows(property_id);
+            CREATE VIEW hunt_gemstones AS
+                SELECT g.id, g.hunt_id, g.number, g.description, g.binding, n.mnemonic, n.name,
+                       g.rank, g.ranks, g.property_id
+                FROM gemstone_rows g JOIN names n ON n.id = g.property_id;",
+    ),
+    (
+        "hunt_effects",
+        "CREATE TABLE hunt_effects (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+                name_id INTEGER NOT NULL REFERENCES names(id),
+                began_at INTEGER NOT NULL,
+                ended_at INTEGER
+            );
+            CREATE INDEX hunt_effects_hunt ON hunt_effects(hunt_id, name_id);",
+    ),
+    (
+        "hunt_gear",
+        "CREATE TABLE hunt_gear (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+                gear_id INTEGER NOT NULL REFERENCES names(id),
+                exist_id INTEGER,
+                slot TEXT NOT NULL,
+                began_at INTEGER NOT NULL,
+                ended_at INTEGER
+            );
+            CREATE INDEX hunt_gear_hunt ON hunt_gear(hunt_id, gear_id);",
+    ),
+];
+
 /// Whether the file has a table called `name`.
 fn has_table(conn: &Connection, name: &str) -> Result<bool, Error> {
     conn.query_row(
@@ -873,9 +1020,18 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, Erro
 /// Make every table and column the file's version says it has but it
 /// lacks ([`REPAIRS`], [`COLUMN_REPAIRS`]), each in its own transaction,
 /// the version left as it is. What was made, by name, for the caller to
-/// say.
+/// say. A file at version zero is new and gets nothing here: its
+/// migrations make it whole.
+///
+/// This runs before the migrations as well as after, since a migration
+/// that alters a table the file lacks fails before any repair could make
+/// it. A table made here in its current shape is one a later migration
+/// may try to make or widen again; [`migrate`] takes that as done.
 fn repair(conn: &mut Connection) -> Result<Vec<String>, Error> {
     let mut made = Vec::new();
+    if version(conn)? == 0 {
+        return Ok(made);
+    }
     for (table, sql) in REPAIRS {
         if has_table(conn, table)? {
             continue;
@@ -900,8 +1056,17 @@ fn version(conn: &Connection) -> Result<u32, Error> {
     conn.query_row("PRAGMA user_version", [], |row| row.get(0))
 }
 
+/// Whether a migration failed because what it makes is there already: a
+/// table or a column [`repair`] made before it ran. The migration's work
+/// is done, so it is taken as applied.
+fn already_there(error: &Error) -> bool {
+    let message = error.to_string();
+    message.contains("already exists") || message.contains("duplicate column name")
+}
+
 /// Apply every migration past the file's version, each in its own
-/// transaction with the version bumped inside it.
+/// transaction with the version bumped inside it. One whose table or
+/// column the repair made already is taken as applied.
 fn migrate(conn: &mut Connection) -> Result<(), Error> {
     let at = version(conn)?;
     // A file from a schema this Hydra does not know: made by a newer one,
@@ -918,7 +1083,11 @@ fn migrate(conn: &mut Connection) -> Result<(), Error> {
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(at as usize) {
         let next = u32::try_from(index + 1).unwrap_or(u32::MAX);
         let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
+        match tx.execute_batch(sql) {
+            Ok(()) => {}
+            Err(e) if already_there(&e) => {}
+            Err(e) => return Err(e),
+        }
         tx.pragma_update(None, "user_version", next)?;
         tx.commit()?;
     }

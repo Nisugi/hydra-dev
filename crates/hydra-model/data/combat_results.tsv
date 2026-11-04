@@ -292,3 +292,4 @@ outcome	evade		246			^You manage to evade
 outcome	evade		247			^You narrowly manage to avoid 
 outcome	evade		248			^Flames flare up around you, but you manage to avoid
 outcome	evade		249			 leans to one side and dodges the missile
+outcome	evade		250			^You easily move out of .+?'s way and its attack catches only air

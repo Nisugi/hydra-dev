@@ -414,3 +414,156 @@ fn a_column_the_version_says_is_there_but_is_not_is_added_at_open() {
     assert!(columns.iter().any(|c| c == "party"), "{columns:?}");
     assert!(columns.iter().any(|c| c == "found_by"), "{columns:?}");
 }
+
+/// A file stamped at a version from before `transactions` was made, by a
+/// build between releases that numbered its schema differently, opens: the
+/// table is made before the migration that would widen it runs.
+#[test]
+fn a_file_stamped_before_a_table_it_lacks_opens_and_gets_it() {
+    let scratch = Scratch::new("repair-before-migrate");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let conn = ledger.writing().unwrap();
+    let kept = hydra_ledger::name_id(&conn, "flare", "barkskin", None, None).unwrap();
+    conn.execute_batch(
+        "DROP TABLE transactions; DROP TABLE items; DROP TABLE item_ids;
+         DROP TABLE loot_events; DROP TABLE character_facts; DROP TABLE carried;
+         PRAGMA user_version = 4;",
+    )
+    .unwrap();
+    drop(conn);
+    drop(ledger);
+
+    let ledger = Ledger::open(scratch.file()).expect("opened, the tables made");
+    let conn = ledger.writing().unwrap();
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 13);
+    for table in [
+        "transactions",
+        "items",
+        "item_ids",
+        "loot_events",
+        "character_facts",
+        "carried",
+    ] {
+        let n: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0, "{table}");
+    }
+    let columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(loot_events)")
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    for column in ["bonus", "town", "shop_kind", "room", "note"] {
+        assert!(columns.iter().any(|c| c == column), "{columns:?}");
+    }
+    let again = hydra_ledger::name_id(&conn, "flare", "barkskin", None, None).unwrap();
+    assert_eq!(kept, again, "the rows the file held are as they were");
+}
+
+/// A file whose combat tables are as the first builds made them, `flares`
+/// a table of names and no `names` table, opens with every row kept: the
+/// flares under their ids, so the hits still point at them, and the
+/// `flares` view saying each name. The migrations then run over the rows
+/// as over any file's: a burn with no flare of ours before it on the
+/// creature stops being ours.
+#[test]
+fn early_combat_tables_are_brought_to_the_settled_shape_with_their_rows() {
+    let scratch = Scratch::new("early-combat");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let conn = ledger.writing().unwrap();
+    conn.execute_batch(
+        "DROP VIEW flares; DROP VIEW hunt_gemstones;
+         DROP TABLE hits; DROP TABLE statuses; DROP TABLE resolutions; DROP TABLE flare_rows;
+         DROP TABLE attacks; DROP TABLE creatures; DROP TABLE hunts;
+         DROP TABLE gemstone_rows; DROP TABLE hunt_effects; DROP TABLE hunt_gear;
+         DROP TABLE names;",
+    )
+    .unwrap();
+    conn.execute_batch(include_str!("early_combat.sql"))
+        .unwrap();
+    conn.execute_batch(
+        "INSERT INTO hunts (id, instance, character, started_at) VALUES (1, 'prime', 'Rysk', 100);
+         INSERT INTO creatures (id, hunt_id, noun, name) VALUES (1, 1, 'warg', 'a warg');
+         INSERT INTO attacks (id, hunt_id, seq, occurred_at, name, target_kind, aimed, ambush,
+             inbound, orphan, foreign_caster, unowned, ours, creature_id)
+             VALUES (7, 1, 1, 101, 'attack', 'creature', 0, 0, 0, 0, 0, 0, 1, 1);
+         INSERT INTO flares (id, attack_id, seq, name, damaging, creature_id, ours)
+             VALUES (3, 7, 1, 'minorfire906_burn', 1, 1, 1), (4, 7, 2, 'vulnerability', 0, 1, 1),
+                    (5, 7, 3, 'minorfire906_burn', 1, 1, 1);
+         INSERT INTO hits (id, attack_id, flare_id, hunt_id, creature_id, seq, damage, fatal, amputated)
+             VALUES (1, 7, 3, 1, 1, 1, 12, 0, 0), (2, 7, NULL, 1, 1, 2, 30, 0, 0);
+         PRAGMA user_version = 8;",
+    )
+    .unwrap();
+    drop(conn);
+    drop(ledger);
+
+    let ledger = Ledger::open(scratch.file()).expect("opened, the tables converted");
+    let conn = ledger.writing().unwrap();
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 13);
+    let names: Vec<(String, String)> = conn
+        .prepare("SELECT kind, name FROM names ORDER BY name")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            ("flare".to_owned(), "minorfire906_burn".to_owned()),
+            ("flare".to_owned(), "vulnerability".to_owned())
+        ]
+    );
+    let flares: Vec<(i64, String, i64)> = conn
+        .prepare("SELECT id, name, ours FROM flares ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        flares,
+        vec![
+            (3, "minorfire906_burn".to_owned(), 0),
+            (4, "vulnerability".to_owned(), 1),
+            (5, "minorfire906_burn".to_owned(), 0)
+        ]
+    );
+    let hit_flare: String = conn
+        .query_row(
+            "SELECT f.name FROM hits h JOIN flares f ON f.id = h.flare_id WHERE h.id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(hit_flare, "minorfire906_burn");
+    let hits: i64 = conn
+        .query_row("SELECT SUM(damage) FROM hits", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(hits, 42);
+    for table in [
+        "gemstone_rows",
+        "hunt_effects",
+        "hunt_gear",
+        "hunt_gemstones",
+    ] {
+        let n: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0, "{table}");
+    }
+    let round: Option<i64> = conn
+        .query_row("SELECT round FROM attacks WHERE id = 7", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(round, None);
+}

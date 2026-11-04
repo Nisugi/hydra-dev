@@ -378,7 +378,7 @@ attack_class	area_cast	room_targeted	14
 attack_class	hidden_fire	anothers	15			
 coup_kill	neck		1			You stiffen your fingers and drive them into .+? neck, tearing out a handful of dripping trachea!
 coup_kill	neck		2			.+? jams (?:his|her) stiffened fingers into .+?'s neck, tearing out a handful of dripping trachea!
-coup_kill	body		3			.+? jams (?:his|her) stiffened fingers into .+?'s body, 
+coup_kill	body		3			.+? jams (?:his|her) stiffened fingers into .+?'s body[,.] 
 ambush_prefix	ambush		1			\AYou leap from hiding to (?:attack|strike)!
 ambush_prefix	ambush		2			\AYou quickly leap from hiding to deliver your attack!
 ambush_prefix	ambush		3			\AYou step from hiding and attack!
@@ -422,3 +422,13 @@ attack	attack		395		group=third_person	The hazy film around (?<target>.+?) fluxe
 attack	companion		396		group=third_person	^(?<attacker>An? .+?) pounces on (?<target>[^!]+)!
 attack	companion		397		group=third_person	^(?<attacker>An? .+?) slashes (?:his|her|its) claws at (?<target>.+?), but they pass through nothing but air
 attack	natural		398		group=third_person	(?<attacker>.+?) leaps towards (?<target>you|.+?), but misses and sprawls to the ground!
+attack	natural		399		group=third_person	With a vicious strike (?<attacker>.+?) slashes at (?<target>you)r (?:left|right) leg!
+attack	natural		400		group=third_person	With a vicious strike (?<attacker>.+?) slashes at (?<target>.+?)'s (?:left|right) leg!
+attack	attack		401		group=third_person	(?<attacker>.+?) makes a powerful double thrust with (?:his|her) weapons at (?<target>.+?)'s 
+attack	attack		402		group=third_person	(?<attacker>.+?) attempts to attack (?<target>you|.+?), but fails miserably
+attack	shield_bash		403		group=third_person	(?<attacker>.+?) lashes at (?<target>you|.+?) with a half-hearted shield bash!
+attack	natural		404		group=third_person	(?<attacker>.+?) rears back and tries to stomp (?<target>you|.+?) with a great foot!
+attack	natural		405		group=third_person	(?<attacker>.+?) glares at (?<target>you|.+?) and lets out a nerve-shattering bellow!
+attack	natural		406		group=third_person	(?<attacker>.+?) swoops down, wings aglow, and snaps at (?<target>you|.+?) with blunt teeth!
+attack	natural		407		group=third_person	(?<attacker>.+?) thrusts a blocky fist toward (?<target>you|.+?)!
+attack	shield_bash		408		group=third_person	(?<attacker>.+?) lashes out with a (?:sharp|half-hearted) shield bash!

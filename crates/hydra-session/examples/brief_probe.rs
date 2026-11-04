@@ -209,7 +209,12 @@ fn audit_rows(chunk: u32, brief: &hydra_session::brief::Brief, said: u32, reader
     for t in &brief.told {
         let doing = t.doing.as_str();
         println!("oneline_doing	{who}	{chunk}	{doing}");
-        if t.target.is_none() && t.at.is_none() && !t.inbound && !doing.contains("thorns") {
+        if t.target.is_none()
+            && t.at.is_none()
+            && !t.inbound
+            && !doing.contains("thorns")
+            && doing != "Damage:"
+        {
             println!("oneline_no_target	{who}	{chunk}	{doing}");
         }
         // A gesture with nothing after it is all the game showed.
