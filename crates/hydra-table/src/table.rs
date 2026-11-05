@@ -258,6 +258,7 @@ impl Table {
             self.running(),
             &self.lichs,
             self.sessions.stream_rules(),
+            self.sessions.wake(),
         );
         give_typing(&handle, &login.game_code, &character, &login.account);
         let log = session.player_log();

@@ -11,7 +11,7 @@
 //! The families so far: `help`, `version`, `history`, `theme`, `targetid`,
 //! `sorter`, `alias`, `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
 //! (`travel_command`), `quick`, `timer`, `inventory`, `bestiary`, `exp`, `rewards`, `silver`,
-//! `loot`, `enhancives`, `cstats`, `lookout`, and `stop`.
+//! `loot`, `enhancives`, `cstats`, `lookout`, `windows`, and `stop`.
 
 use std::sync::Arc;
 
@@ -141,6 +141,11 @@ pub const HELP: &[(&str, &[Entry])] = &[
                 "enhancive charges, their rate and run-out day",
             ),
             (
+                "windows here",
+                Some("windows help"),
+                "every window back on the screen",
+            ),
+            (
                 "lookout help",
                 Some("lookout help"),
                 "lines never seen before: a script check",
@@ -248,6 +253,7 @@ pub fn install(
     characters: crate::relay::Characters,
     lichs: &crate::lich_command::Lichs,
     rules: hydra_session::stream_rules::StreamRules,
+    wake: hydra_board::Wake,
 ) {
     let roster_name = format!("{}:{}", login.game_code, login.character);
     let (symbol, lich) = crate::pages::symbols(&crate::account::data_dir(), &roster_name);
@@ -283,6 +289,7 @@ pub fn install(
         crate::lookout_command::family(handle.clone(), roster_name.clone()),
         crate::push_command::family(handle.clone(), roster_name.clone()),
         crate::rtprobe_command::family(handle.clone(), roster_name.clone()),
+        crate::windows_command::family(handle.clone(), wake),
         stop(handle.clone(), roster_name.clone()),
     ];
     if SURVEY {
@@ -493,6 +500,7 @@ mod tests {
             alone,
             &crate::lich_command::Lichs::default(),
             hydra_session::stream_rules::StreamRules::default(),
+            hydra_board::Wake::default(),
         );
         let mut events = handle.subscribe();
         let deadline = Duration::from_secs(1);
@@ -564,6 +572,7 @@ mod stop_tests {
             alone,
             &crate::lich_command::Lichs::default(),
             hydra_session::stream_rules::StreamRules::default(),
+            hydra_board::Wake::default(),
         );
         let mut lich = handle.lich_door().attach().expect("a Lich");
         let mut events = handle.subscribe();
@@ -626,6 +635,7 @@ mod stop_tests {
             alone,
             &crate::lich_command::Lichs::default(),
             hydra_session::stream_rules::StreamRules::default(),
+            hydra_board::Wake::default(),
         );
         let _lich = handle.lich_door().attach().expect("a Lich");
         // Typed for it until it holds no more, none of it read.

@@ -214,6 +214,10 @@ impl App {
             // A play window's own, done by the window.
             (Choice::Layout(_), _) => {}
             (Choice::Performance(on), _) => self.hub.perf = on,
+            // Done by the next frame, as the tray's and `.windows here` are.
+            (Choice::Gather, _) => {
+                let _ = self.sessions.wake().gather();
+            }
         }
     }
 

@@ -184,6 +184,7 @@ async fn a_relay_sends_on_the_character_it_names() {
         characters,
         &crate::lich_command::Lichs::default(),
         hydra_session::stream_rules::StreamRules::default(),
+        hydra_board::Wake::default(),
     );
     tokio::spawn(ashryn.run());
     tokio::spawn(baelor.run());

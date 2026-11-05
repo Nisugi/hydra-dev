@@ -404,6 +404,7 @@ mod tests {
             alone,
             &crate::lich_command::Lichs::default(),
             hydra_session::stream_rules::StreamRules::default(),
+            hydra_board::Wake::default(),
         );
         let running = tokio::spawn(session.run());
         tokio::time::sleep(Duration::from_millis(10)).await;

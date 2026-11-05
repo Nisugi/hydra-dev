@@ -9,6 +9,10 @@ A click on the icon opens the hub. Its menu:
 sign-in, and Shut down Hydra](../images/tray.png)
 
 - **Open hub**.
+- **Bring windows back on screen**: every window to the corner of the screen,
+  one step in from the last. For a window left off the screen by a monitor
+  that is not there today, or lost. The Menu offers the same, and so does
+  `.windows here`.
 - **Start a character**: every roster character whose password is kept.
   One already playing is marked `*`, and choosing it brings its window
   forward.

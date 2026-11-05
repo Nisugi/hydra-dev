@@ -26,6 +26,30 @@ const QUIT_DEADLINE: Duration = Duration::from_secs(10);
 /// written: a stalled disk may hold it a while.
 const FILES_SETTLE: Duration = Duration::from_secs(30);
 
+/// The command line installed on `handle` for `login`'s character, its
+/// typing given, and its Lich told once the session is ready: the Lichs,
+/// to shut down with the session. Terminal play keeps no stream rules:
+/// `.history export` sorts nothing again; and no windows: a wake with
+/// nothing to wake.
+fn commanded(
+    handle: &hydra_session::SessionHandle,
+    login: &crate::account::Login,
+) -> crate::lich_command::Lichs {
+    let alone = crate::relay::alone(handle, &login.game_code, &login.character);
+    let lichs = crate::lich_command::Lichs::default();
+    crate::commands::install(
+        handle,
+        login,
+        alone,
+        &lichs,
+        StreamRules::default(),
+        hydra_board::Wake::default(),
+    );
+    crate::table::give_typing(handle, &login.game_code, &login.character, &login.account);
+    lichs.once_ready(handle, &format!("{}:{}", login.game_code, login.character));
+    lichs
+}
+
 /// Log in and play until the session ends.
 ///
 /// # Errors
@@ -34,12 +58,7 @@ const FILES_SETTLE: Duration = Duration::from_secs(30);
 pub async fn run(target: Target) -> Result<(), String> {
     let (login, session) = supervised(target)?;
     let handle = session.handle();
-    let alone = crate::relay::alone(&handle, &login.game_code, &login.character);
-    let lichs = crate::lich_command::Lichs::default();
-    // Terminal play keeps no stream rules: `.history export` sorts nothing again.
-    crate::commands::install(&handle, &login, alone, &lichs, StreamRules::default());
-    crate::table::give_typing(&handle, &login.game_code, &login.character, &login.account);
-    lichs.once_ready(&handle, &format!("{}:{}", login.game_code, login.character));
+    let lichs = commanded(&handle, &login);
     let cancel = session.cancel_token();
     let mut events = handle.subscribe();
     let mut running = tokio::spawn(session.run());

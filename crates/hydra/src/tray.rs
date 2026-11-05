@@ -48,6 +48,7 @@ enum Woken {
 #[derive(Clone, Debug)]
 enum Does {
     Open,
+    Gather,
     Terminal,
     Update,
     Start(String),
@@ -247,6 +248,11 @@ fn run(
 fn act(does: &Does, sessions: &Sessions, runtime: &tokio::runtime::Handle, open: &impl Fn()) {
     match does {
         Does::Open => open(),
+        // Open, their next frame gathers them; closed, their first.
+        Does::Gather => {
+            let _ = sessions.wake().gather();
+            open();
+        }
         Does::Terminal => {
             if let Err(why) = crate::terminal::open(None) {
                 eprintln!("[hydra] {why}");
@@ -286,6 +292,11 @@ fn menu(offer: &Offer) -> (Menu, HashMap<MenuId, Does>) {
         let _ = menu.append(item);
     };
     put(&entry(&mut entries, "Open hub", Does::Open));
+    put(&entry(
+        &mut entries,
+        "Bring windows back on screen",
+        Does::Gather,
+    ));
     put(&entry(&mut entries, "Open a terminal", Does::Terminal));
     if let Some((version, updating)) = &offer.update {
         let said = |text: String| MenuItem::new(shown(&text), false, None);

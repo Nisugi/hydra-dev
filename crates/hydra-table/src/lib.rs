@@ -55,6 +55,7 @@ pub mod teams;
 mod theme_command;
 mod timer_command;
 mod travel_command;
+mod windows_command;
 
 /// The version Hydra calls itself: Cargo's, unless the build was told
 /// another in `HYDRA_VERSION` (`build.rs`). What `.version` says, and what

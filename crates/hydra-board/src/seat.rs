@@ -61,6 +61,10 @@ struct Woken {
     /// The seats whose play windows are wanted in front, opened again if
     /// they were closed: done by the windows' next frame.
     raise_seats: Mutex<Vec<u32>>,
+    /// Every window is wanted back on the screen, at its corner: done by
+    /// the windows' next frame, the first after they open when they were
+    /// closed, so a window left off every monitor is reached.
+    gather: AtomicBool,
 }
 
 impl std::fmt::Debug for Wake {
@@ -110,11 +114,33 @@ impl Wake {
             .collect()
     }
 
-    /// The windows have closed: nothing to wake until they open again.
+    /// The windows have closed: nothing to wake until they open again. An
+    /// ask to gather the windows holds, for the next opening.
     pub fn closed(&self) {
         *self.lock() = None;
         self.0.raise.store(false, Ordering::Relaxed);
         self.raising().clear();
+    }
+
+    /// Bring every window back on the screen, at its corner, one offset
+    /// from the next: by the windows' next frame when they are open, else
+    /// by their first once they open. Whether they are open now.
+    #[must_use]
+    pub fn gather(&self) -> bool {
+        self.0.gather.store(true, Ordering::Relaxed);
+        match self.windows() {
+            Some(windows) => {
+                windows.repaint();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether the windows were asked to gather since last asked: once.
+    #[must_use]
+    pub fn gathering(&self) -> bool {
+        self.0.gather.swap(false, Ordering::Relaxed)
     }
 
     /// Bring the hub to the front, shown again if it was closed, when the
@@ -993,6 +1019,20 @@ mod tests {
         assert!(wake.raise_seat(3));
         wake.closed();
         assert!(wake.raised_seats().is_empty(), "closed, the ask goes");
+    }
+
+    /// Gathering the windows is asked once, and holds through a close so
+    /// the windows' first frame after they open does it.
+    #[test]
+    fn a_gather_holds_until_a_frame_takes_it() {
+        let wake = Wake::default();
+        assert!(!wake.gather(), "the windows are not open");
+        assert!(wake.gathering());
+        assert!(!wake.gathering(), "asked once");
+        wake.opened(Arc::new(Drawn));
+        assert!(wake.gather());
+        wake.closed();
+        assert!(wake.gathering(), "held through the close");
     }
 
     /// A `.hotbar` line is kept to be pressed, by the window or else the

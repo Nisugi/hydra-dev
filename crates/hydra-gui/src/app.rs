@@ -588,6 +588,9 @@ impl App {
         for id in self.sessions.wake().raised_seats() {
             self.act(context, HubAction::Show(id));
         }
+        if self.sessions.wake().gathering() {
+            self.placements.gather(context, Instant::now());
+        }
         if self.hub_shown == HubShown::Hiding {
             context.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             self.hub_shown = HubShown::Hidden;
@@ -858,6 +861,7 @@ impl App {
                 .builder(&place, [980.0, 680.0])
                 .with_title(format!("{} — {TITLE}", seat.name))
                 .with_decorations(!play.own_title_bar());
+            self.placements.opened_as(&place, seat.viewport());
             // What every pass asks, kept: a key is in the first pass alone.
             let (mut asked, mut pressed_sends, mut has) = (Vec::new(), Vec::new(), false);
             let mut seen = None;

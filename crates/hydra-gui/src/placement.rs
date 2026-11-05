@@ -108,6 +108,8 @@ pub(crate) struct Placements {
     drawing: Option<f32>,
     /// The place each open window opened with, fixed until it closes.
     opened: BTreeMap<String, Option<Place>>,
+    /// The viewport of each open window, by key, so every one can be moved.
+    ids: BTreeMap<String, egui::ViewportId>,
     /// The windows kept on top, by key: what the places say as the file is
     /// read, and what the player ticks since, a window with no place yet
     /// among them.
@@ -228,6 +230,7 @@ impl Placements {
         mut draw: impl FnMut(&mut egui::Ui),
     ) -> bool {
         let builder = self.builder(key, size).with_title(title);
+        self.opened_as(key, id);
         let (mut closed, mut seen) = (false, None);
         let mut on_top = self.pinned.contains(key);
         context.show_viewport_immediate(id, builder, |ui, _class| {
@@ -304,9 +307,39 @@ impl Placements {
     /// place is written now.
     pub(crate) fn closed(&mut self, key: &str) {
         self.opened.remove(key);
+        self.ids.remove(key);
         if self.changed.is_some() {
             self.save();
         }
+    }
+
+    /// The window `key` is open as the viewport `id`: a play window, which
+    /// is shown by its own code rather than [`Self::show`].
+    pub(crate) fn opened_as(&mut self, key: &str, id: egui::ViewportId) {
+        self.ids.insert(key.to_owned(), id);
+    }
+
+    /// Every window brought back on the screen: the hub to the corner of
+    /// the primary monitor, each open window a step further in, none
+    /// maximised; and every kept place forgotten, so a window not open now
+    /// opens where the system puts it. The places are noted again as the
+    /// windows settle. How many windows were moved, the hub among them.
+    pub(crate) fn gather(&mut self, context: &egui::Context, now: Instant) -> usize {
+        const CORNER: f32 = 40.0;
+        const STEP: f32 = 30.0;
+        let at = |n: usize| {
+            let offset = CORNER + STEP * f32::from(u8::try_from(n).unwrap_or(u8::MAX));
+            egui::pos2(offset, offset)
+        };
+        context.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+        context.send_viewport_cmd(egui::ViewportCommand::OuterPosition(at(0)));
+        for (n, id) in self.ids.values().enumerate() {
+            context.send_viewport_cmd_to(*id, egui::ViewportCommand::Maximized(false));
+            context.send_viewport_cmd_to(*id, egui::ViewportCommand::OuterPosition(at(n + 1)));
+        }
+        self.kept.clear();
+        self.changed = Some(now);
+        self.ids.len() + 1
     }
 
     /// Write what changed if it has been still for [`SETTLE`]; otherwise
@@ -622,5 +655,33 @@ mod unread_tests {
             Some("not json")
         );
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A gather moves the hub and every open window to the corner, each a
+    /// step in, and forgets every kept place.
+    #[test]
+    fn a_gather_moves_every_open_window_and_forgets_the_places() {
+        let mut placements = Placements::default();
+        placements.kept.insert(
+            "play:GS3:ashryn".to_owned(),
+            Place {
+                x: 9000.0,
+                y: 9000.0,
+                width: 900.0,
+                height: 600.0,
+                maximized: false,
+                zoom: None,
+                on_top: false,
+            },
+        );
+        placements.opened_as("play:GS3:ashryn", egui::ViewportId::from_hash_of("ashryn"));
+        placements.opened_as("settings", egui::ViewportId::from_hash_of("settings"));
+        let context = egui::Context::default();
+        let moved = placements.gather(&context, Instant::now());
+        assert_eq!(moved, 3, "the hub and two windows");
+        assert!(placements.kept.is_empty());
+        assert!(placements.changed.is_some(), "written once it settles");
+        placements.closed("settings");
+        assert_eq!(placements.gather(&context, Instant::now()), 2);
     }
 }

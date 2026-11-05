@@ -30,6 +30,8 @@ pub(crate) enum Choice {
     /// Each live card on the hub shows how quick its window is, or no
     /// longer does.
     Performance(bool),
+    /// Every window brought back on the screen, at its corner.
+    Gather,
     /// One of a play window's *Layout* entries: asked of the window itself.
     Layout(LayoutAsk),
 }
@@ -151,6 +153,12 @@ fn shared(ui: &mut egui::Ui, asked: &mut Option<Choice>) {
     let settings = ("Settings", "Hydra's own settings, and each character's");
     entry(ui, settings, Choice::Settings, asked);
     entry(ui, ("Pair", PAIR), Choice::Pair, asked);
+    let gather = (
+        "Bring windows back on screen",
+        "Every window to the corner of the screen, one step in from the last: for a window \
+         left off the screen by another monitor, or lost; .windows here does the same",
+    );
+    entry(ui, gather, Choice::Gather, asked);
 }
 
 /// One entry, `(name, hover)`: chosen, `choice` is asked and the menu

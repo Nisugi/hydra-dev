@@ -343,6 +343,7 @@ mod tests {
             alone,
             &crate::lich_command::Lichs::default(),
             hydra_session::stream_rules::StreamRules::default(),
+            hydra_board::Wake::default(),
         );
         let running = tokio::spawn(session.run());
         let wait = Duration::from_secs(5);
