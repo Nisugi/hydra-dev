@@ -17,6 +17,9 @@
 //! after it. A path is never followed ([`hydra_ui::highlight::sound`]). The
 //! audio device is opened at the first sound, not before: opening it can take
 //! ten seconds on a machine with none.
+//!
+//! **A notification** is the computer's own: on macOS from its notification
+//! centre, as Hydra's (`mac`); elsewhere through `notify-rust`.
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -24,6 +27,10 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod mac;
 
 use hydra_board::Called;
 use hydra_ui::highlight::sound;
@@ -83,6 +90,8 @@ pub(crate) fn start(dir: &Path) -> Sender<Called> {
 fn run(calls: &Receiver<Called>, sounds: &Path) {
     let mut once = Once::default();
     let mut speaker = Speaker::default();
+    #[cfg(target_os = "macos")]
+    let mut notifier = mac::Notifier::default();
     for called in calls {
         if !once.admit(&called, Instant::now()) {
             continue;
@@ -91,6 +100,9 @@ fn run(calls: &Receiver<Called>, sounds: &Path) {
             speaker.play(sounds, sound, loudness(&called));
         }
         if let Some(words) = &called.call.notify {
+            #[cfg(target_os = "macos")]
+            notifier.notify(&called.character, words);
+            #[cfg(not(target_os = "macos"))]
             notify(&called.character, words);
         }
         if let Some(words) = &called.call.speak {
@@ -229,6 +241,7 @@ impl Speaker {
 }
 
 /// Show `words` as a notification from the computer, for `character`.
+#[cfg(not(target_os = "macos"))]
 fn notify(character: &str, words: &str) {
     let shown = notify_rust::Notification::new()
         .appname("Hydra")

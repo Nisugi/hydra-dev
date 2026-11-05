@@ -58,6 +58,14 @@ tts = { version = "0.26", optional = true }
 # through the windows-sys version already in the lock file.
 memory-stats = "1"
 
+# A highlight's notification on macOS, from the notification centre as
+# Hydra's: the objc2 versions already in the lock file.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSError", "NSString", "NSObject"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+
 # The computer kept from sleeping while a character plays: a Windows power
 # request, which `powercfg /requests` lists as Hydra's.
 [target.'cfg(windows)'.dependencies]
