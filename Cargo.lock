@@ -2732,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "hydra"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "embed-resource",
  "hydra-board",
@@ -2775,7 +2775,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-board"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "base64",
  "chacha20poly1305",
@@ -2799,7 +2799,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-cast"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-mem",
  "hydra-model",
@@ -2813,7 +2813,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-combat-log"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-ledger",
  "hydra-mem",
@@ -2828,7 +2828,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-enhancives"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-ledger",
  "hydra-mem",
@@ -2844,7 +2844,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-exp"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-ledger",
  "hydra-mem",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-gui"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "base64",
  "eframe",
@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-host"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-mem",
  "hydra-net",
@@ -2914,7 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-import"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-combat-log",
  "hydra-exp",
@@ -2928,7 +2928,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-ios"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-board",
  "hydra-session",
@@ -2942,7 +2942,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-ledger"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-mem",
  "rusqlite",
@@ -2951,7 +2951,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-lich"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "getrandom 0.3.4",
  "hydra-mem",
@@ -2964,7 +2964,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-lookout"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-model",
  "regex",
@@ -2974,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-loot"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-ledger",
  "hydra-mem",
@@ -2989,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-map"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "cena-gs-map",
  "cena-map",
@@ -3003,14 +3003,14 @@ dependencies = [
 
 [[package]]
 name = "hydra-mem"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "tracking-allocator",
 ]
 
 [[package]]
 name = "hydra-model"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-mem",
  "hydra-protocol",
@@ -3021,7 +3021,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-net"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "base64",
  "futures-util",
@@ -3037,14 +3037,14 @@ dependencies = [
 
 [[package]]
 name = "hydra-protocol"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "hydra-push"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "base64",
  "getrandom 0.3.4",
@@ -3062,11 +3062,11 @@ dependencies = [
 
 [[package]]
 name = "hydra-report"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 
 [[package]]
 name = "hydra-rewards"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-ledger",
  "hydra-mem",
@@ -3082,7 +3082,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-session"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "flate2",
  "hydra-lookout",
@@ -3100,7 +3100,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-silver"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-ledger",
  "hydra-mem",
@@ -3113,7 +3113,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-survey"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-model",
  "hydra-net",
@@ -3128,7 +3128,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-table"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "hydra-board",
  "hydra-cast",
@@ -3161,7 +3161,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-travel"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "cena-gs-map",
  "cena-map",
@@ -3178,7 +3178,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-tui"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "arboard",
  "crossterm",
@@ -3206,7 +3206,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-ui"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "aho-corasick",
  "cfb",
@@ -3225,7 +3225,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-update"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "minisign",
  "minisign-verify",
@@ -3240,7 +3240,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-web"
-version = "0.1.0-beta.10"
+version = "0.1.0-beta.11"
 dependencies = [
  "base64",
  "futures-util",
