@@ -372,13 +372,17 @@ pub(super) fn top(
     // the bar's middle, slid aside only as far as it must to clear them.
     let middle = ui.max_rect().center().x;
     ui.horizontal(|ui| {
+        // On macOS the system's own buttons stay, drawn over the bar's left.
+        if title.own && cfg!(target_os = "macos") {
+            ui.add_space(MAC_BUTTONS);
+        }
         for item in title.on(Side::Left) {
             let pressed = bar_item(ui, view, item, drawers, (arranging, locked, guides));
             asked = asked.or(pressed);
         }
         let left_end = ui.cursor().min.x;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if title.own {
+            if title.own && !cfg!(target_os = "macos") {
                 window_buttons(ui);
             }
             for item in title.on(Side::Right).iter().rev() {
@@ -693,8 +697,12 @@ fn drawer_icon(ui: &mut egui::Ui, zone: crate::layout::Zone, open: bool) -> bool
     response.clicked()
 }
 
+/// How much of the bar's left the system's close, minimize and full-screen
+/// buttons take on macOS, points.
+const MAC_BUTTONS: f32 = 70.0;
+
 /// The window's own buttons at the bar's right end, right to left: close,
-/// maximize or restore, minimize.
+/// maximize or restore, minimize. Not on macOS, where the system's stay.
 fn window_buttons(ui: &mut egui::Ui) {
     let maximized = ui.input(|input| input.viewport().maximized.unwrap_or(false));
     let plain = |ui: &mut egui::Ui, glyph: &str, said: &str| {

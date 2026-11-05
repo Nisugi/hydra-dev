@@ -855,12 +855,22 @@ impl App {
                 .collect();
             let place = placement::seat_key("play", &seat);
             // With Hydra's own title bar the window has no system frame;
-            // egui sends the change when the setting flips.
+            // egui sends the change when the setting flips. On macOS the
+            // frame stays, its title bar hidden and its buttons kept over
+            // Hydra's bar.
+            let own = play.own_title_bar();
             let builder = self
                 .placements
                 .builder(&place, [980.0, 680.0])
-                .with_title(format!("{} — {TITLE}", seat.name))
-                .with_decorations(!play.own_title_bar());
+                .with_title(format!("{} — {TITLE}", seat.name));
+            let builder = if cfg!(target_os = "macos") {
+                builder
+                    .with_fullsize_content_view(own)
+                    .with_titlebar_shown(!own)
+                    .with_title_shown(!own)
+            } else {
+                builder.with_decorations(!own)
+            };
             self.placements.opened_as(&place, seat.viewport());
             // What every pass asks, kept: a key is in the first pass alone.
             let (mut asked, mut pressed_sends, mut has) = (Vec::new(), Vec::new(), false);

@@ -47,6 +47,10 @@ pub(crate) use options::{DRAWERS_PAGE, PREFIX as WIDGET_PAGE, Pictures, Shelved,
 
 pub(crate) use hydra_ui::game_line;
 
+/// The height of macOS's own title bar, points: Hydra's bar is at least
+/// as tall when the system's buttons sit on it.
+const MAC_TITLE_BAR: f32 = 32.0;
+
 /// What a play window asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Asked {
@@ -875,7 +879,13 @@ impl Play {
             .as_ref()
             .map(|layout| layout.title.clone())
             .unwrap_or_default();
-        let top = egui::Panel::top(Id::new(("play-top", session)))
+        let mut panel = egui::Panel::top(Id::new(("play-top", session)));
+        // On macOS the system's buttons sit on a taller title bar than
+        // Hydra's: the bar is made as tall, its words centred beside them.
+        if title.own && cfg!(target_os = "macos") {
+            panel = panel.min_size(MAC_TITLE_BAR);
+        }
+        let top = panel
             .show(ui, |ui| {
                 draw::top(
                     ui,
@@ -887,7 +897,8 @@ impl Play {
                 )
             })
             .inner;
-        if title.own {
+        // On macOS the window keeps the system's edges.
+        if title.own && !cfg!(target_os = "macos") {
             draw::resize_edges(ui.ctx());
         }
         self.arranging = arranging && !locked;
