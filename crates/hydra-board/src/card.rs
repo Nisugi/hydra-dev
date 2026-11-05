@@ -12,6 +12,7 @@
 
 use std::path::Path;
 
+use hydra_ui::theme::Rgb;
 use hydra_ui::widget::{CardPart, LINE, Widget};
 use serde::{Deserialize, Serialize};
 
@@ -70,6 +71,13 @@ pub struct Cell {
     /// bars' height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab_height: Option<u8>,
+    /// The colour its words are drawn in, on a card: a Field's value;
+    /// `None`, the theme's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<Rgb>,
+    /// The colour behind it, on a card; `None`, the card's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Rgb>,
 }
 
 /// Which side of a cell its tab strip runs along.
@@ -188,6 +196,8 @@ impl Custom {
                     bar: Bar::default(),
                     look: None,
                     tab_height: None,
+                    text: None,
+                    fill: None,
                 });
                 x += width;
             }
@@ -332,4 +342,35 @@ pub fn save(later: &mut Later, data: &Path, design: &Custom) {
 /// Whether `text` reads as the design this build keeps.
 fn reads(text: &str) -> bool {
     serde_json::from_str::<Kept>(text).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cell's colours are written only once chosen, and read back; a
+    /// design from before they were has none.
+    #[test]
+    fn a_cells_colours_are_kept_only_when_chosen() {
+        let mut design = Custom::rows(
+            "Card",
+            vec![vec![Placed {
+                id: 1,
+                widget: Widget::Field(vec!["room".to_owned(), "title".to_owned()]),
+            }]],
+            [200.0, 20.0],
+        );
+        let plain = serde_json::to_string(&design).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!plain.contains("\"text\"") && !plain.contains("\"fill\""));
+        design.cells[0].text = Some([255, 136, 0]);
+        design.cells[0].fill = Some([0, 0, 0]);
+        let written = serde_json::to_string(&design).unwrap_or_else(|e| panic!("{e}"));
+        assert!(written.contains("\"text\":[255,136,0]"), "{written}");
+        assert!(written.contains("\"fill\":[0,0,0]"), "{written}");
+        let read: Custom = serde_json::from_str(&written).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(read, design);
+        let old: Custom = serde_json::from_str(&plain).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(old.cells[0].text, None);
+        assert_eq!(old.cells[0].fill, None);
+    }
 }

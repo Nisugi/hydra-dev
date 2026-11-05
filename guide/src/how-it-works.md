@@ -61,9 +61,10 @@ lists them. If you run Lich, lines that start with `;` are Lich's.
 
 ## Logs on disk
 
-Hydra keeps a player log for each character, a file a day, and records
-the wire when recording is on. Both gather in memory and go to disk every
-five minutes, and when the session ends. `.savelogs` puts the character's
+Hydra keeps a player log for each character, a file a day, switched on
+its own **Logs** settings page, and records the wire when recording
+is on. Both gather in memory and go to disk every five minutes, and when
+the session ends. `.savelogs` puts the character's
 own on disk right then, and `.all .savelogs` every character's.
 
 ## Lich

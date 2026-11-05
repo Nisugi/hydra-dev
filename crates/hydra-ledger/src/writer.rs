@@ -9,7 +9,7 @@
 use rusqlite::{Connection, params};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::row::{Pulse, Reward, Row, Snapshot, StoreVisit, Transaction};
+use crate::row::{EnhanciveReading, Pulse, Reward, Row, Snapshot, StoreVisit, Transaction};
 use crate::{Error, Ledger};
 
 /// How many rows may wait in the channel before a recorder waits too.
@@ -150,9 +150,34 @@ fn write(conn: &mut Connection, batch: &[Row]) -> Result<(), Error> {
             Row::Reward(reward) => insert_reward(&tx, reward)?,
             Row::Store(visit) => insert_store(&tx, visit)?,
             Row::Transaction(transaction) => insert_transaction(&tx, transaction)?,
+            Row::Enhancive(reading) => insert_enhancive(&tx, reading)?,
         }
     }
     tx.commit()
+}
+
+fn insert_enhancive(conn: &Connection, r: &EnhanciveReading) -> Result<(), Error> {
+    conn.execute(
+        "INSERT INTO enhancive_readings (at, game_time, instance, character, name, noun, place,
+            current, max, expires_at, expires_said, active, event)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            r.stamp.at,
+            r.stamp.game_time,
+            r.who.instance,
+            r.who.character,
+            r.name,
+            r.noun,
+            r.place,
+            r.current,
+            r.max,
+            r.expires_at,
+            r.expires_said,
+            r.active,
+            r.event.as_str(),
+        ],
+    )?;
+    Ok(())
 }
 
 fn insert_pulse(conn: &Connection, p: &Pulse) -> Result<(), Error> {

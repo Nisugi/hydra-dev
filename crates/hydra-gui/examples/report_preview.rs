@@ -20,6 +20,8 @@ fn main() {
             hydra_silver::run_report(&ledger, &who, &words, now)
         } else if words.starts_with("rewards") {
             hydra_rewards::run_report(&ledger, &who, &words, now)
+        } else if words.starts_with("enhancives") {
+            hydra_enhancives::run_report(&ledger, &who, &words, now)
         } else if words.starts_with("loot") {
             hydra_loot::run(&ledger, &who, &words, now)
                 .map(|lines| hydra_combat_log::Out::from_text(&lines))

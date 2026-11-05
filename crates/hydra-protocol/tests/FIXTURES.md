@@ -253,6 +253,7 @@ What reads each:
 | `ascension_info.xml` | `hydra-model/tests/psm_list.rs` |
 | `enhancive_totals.xml` | `hydra-model/tests/enhancive_totals.rs` |
 | `enhancive_details.xml` | `hydra-model/tests/enhancive_totals.rs` |
+| `enhancive_list.xml` | `hydra-model/tests/enhancive_list.rs` |
 
 Each passes `fixtures_are_scrubbed.rs`, which reads every file in the
 directory.

@@ -19,8 +19,9 @@ in its editor](../images/teams.png)
    takes one character per account.
 5. Choose **Save team**.
 
-**Launch** starts every character in the team. **Edit** changes the team,
-and **Forget** removes it.
+**Launch** starts every character in the team. **Windows** brings up the
+play window of every member playing, as a character's own card does for
+one. **Edit** changes the team, and **Forget** removes it.
 
 A team's characters start with their kept passwords, so keep each one's
 password first (see [Log a character in](login.md)). A character whose

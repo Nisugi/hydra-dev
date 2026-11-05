@@ -4,6 +4,7 @@ pub mod blocks;
 pub mod body;
 pub mod currency;
 pub mod enhancive;
+pub mod enhancive_items;
 pub mod experience;
 pub mod gemstones;
 pub mod identity;
@@ -98,6 +99,10 @@ pub struct Character {
     pub psms: psm::PsmSet,
     /// Enhancive totals.
     pub enhancives: enhancive::EnhanciveTotals,
+    /// The enhancive items held and worn, and whether their benefits are
+    /// on. Boxed: the state is copied whole for every window and page, and
+    /// a list is read rarely.
+    pub enhancive_items: Box<enhancive_items::EnhanciveItems>,
     /// Silver, notes and the event currencies.
     pub currency: currency::Currency,
     /// Society, citizenship, warcries, resources, shadow essence.
@@ -169,6 +174,7 @@ impl Character {
         self.consume_psms(chunk);
         self.consume_skills(chunk);
         self.consume_enhancives(&lines);
+        self.consume_enhancive_items(chunk.lines());
         if self.gemstones.read_chunk(chunk.lines()) {
             self.taught.insert(snapshot::Group::Gemstones);
         }
@@ -206,6 +212,7 @@ impl Character {
             skills,
             psms,
             enhancives,
+            enhancive_items,
             currency,
             standing,
             gemstones,
@@ -235,6 +242,7 @@ impl Character {
             skills,
             psms,
             enhancives,
+            enhancive_items,
             currency,
             standing,
             gemstones,

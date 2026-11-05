@@ -6,8 +6,8 @@
 use rusqlite::{Connection, Row as Sql, params};
 
 use crate::row::{
-    HuntSummary, Pulse, Reward, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Transaction,
-    TransactionKind, Who,
+    EnhanciveEvent, EnhanciveReading, HuntSummary, Pulse, Reward, Snapshot, SnapshotKind, Source,
+    Stamp, StoreVisit, Transaction, TransactionKind, Who,
 };
 use crate::{Error, Ledger};
 
@@ -247,6 +247,23 @@ impl Reader {
         rows.collect()
     }
 
+    /// Every enhancive reading of the character's, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn enhancive_readings(&self, who: &Who) -> Result<Vec<EnhanciveReading>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT at, game_time, instance, character, name, noun, place, current, max,
+                    expires_at, expires_said, active, event
+             FROM enhancive_readings
+             WHERE instance = ?1 AND character = ?2
+             ORDER BY id",
+        )?;
+        let rows = stmt.query_map(params![who.instance, who.character], enhancive_reading)?;
+        rows.collect()
+    }
+
     /// The character's newest transactions, newest first, at most `limit`.
     ///
     /// # Errors
@@ -445,6 +462,26 @@ fn reward(row: &Sql<'_>) -> Result<Reward, Error> {
         reward: row.get(7)?,
         thanks: row.get(8)?,
         line: row.get(9)?,
+    })
+}
+
+fn enhancive_reading(row: &Sql<'_>) -> Result<EnhanciveReading, Error> {
+    let word: String = row.get(12)?;
+    Ok(EnhanciveReading {
+        stamp: Stamp {
+            at: row.get(0)?,
+            game_time: row.get(1)?,
+        },
+        who: Who::new(row.get::<_, String>(2)?, row.get::<_, String>(3)?),
+        name: row.get(4)?,
+        noun: row.get(5)?,
+        place: row.get(6)?,
+        current: row.get(7)?,
+        max: row.get(8)?,
+        expires_at: row.get(9)?,
+        expires_said: row.get(10)?,
+        active: row.get(11)?,
+        event: EnhanciveEvent::of_str(&word).unwrap_or(EnhanciveEvent::Seen),
     })
 }
 

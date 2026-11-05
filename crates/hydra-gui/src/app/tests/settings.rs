@@ -54,8 +54,10 @@ fn the_hubs_settings_opens_hydras_own_pages() {
     harness.run();
     assert!(harness.state().settings.open);
     assert_eq!(harness.state().settings.character(), None, "Hydra's own");
-    assert!(harness.query_all_by_label("Record sessions").count() > 0);
-    assert!(harness.query_all_by_label("Player log").count() > 0);
+    assert!(harness.query_all_by_label("Web page").count() > 0);
+    // The logs are each character's, on its own Logs page.
+    assert_eq!(harness.query_all_by_label("Record sessions").count(), 0);
+    assert_eq!(harness.query_all_by_label("Player log").count(), 0);
     assert!(
         harness.query_by_label("Keys").is_none(),
         "the keys are the Editors window's, and off a new bar"

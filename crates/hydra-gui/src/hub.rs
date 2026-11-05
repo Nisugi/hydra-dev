@@ -52,6 +52,9 @@ pub(crate) enum HubAction {
     Ask(HubRequest),
     /// Bring this session's play window up: open it, or to the front.
     Show(u32),
+    /// Bring each of these sessions' play windows up, as a team's card
+    /// asks for every member playing.
+    ShowEach(Vec<u32>),
     /// Open this session's character's log window.
     Log(u32),
     /// What the Menu was asked for, save its *Performance* switch, which

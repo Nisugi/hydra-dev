@@ -26,15 +26,26 @@ use super::state::printed;
 /// The most fields the picker's filter lists.
 const FOUND: usize = 200;
 
-/// The field at `path` in `state`, drawn as its value alone; the print
-/// kept under `key`, which every field drawn from one character shares.
-pub(crate) fn draw(ui: &mut egui::Ui, state: Option<&GameState>, path: &[String], key: Id) {
+/// The field at `path` in `state`, drawn as its value alone, in `color`
+/// when one is given; the print kept under `key`, which every field drawn
+/// from one character shares.
+pub(crate) fn draw(
+    ui: &mut egui::Ui,
+    state: Option<&GameState>,
+    path: &[String],
+    key: Id,
+    color: Option<egui::Color32>,
+) {
     let value = match state {
         Some(state) => read(ui, state, path, key).unwrap_or_else(|| "not found".to_owned()),
         None => "—".to_owned(),
     };
     ui.horizontal(|ui| {
-        ui.add(egui::Label::new(value.as_str()).truncate())
+        let mut text = RichText::new(value.as_str());
+        if let Some(color) = color {
+            text = text.color(color);
+        }
+        ui.add(egui::Label::new(text).truncate())
             .on_hover_text(format!("{}: {value}", path.join(" › ")));
     });
 }

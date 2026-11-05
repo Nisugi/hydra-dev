@@ -17,12 +17,13 @@ mod character;
 pub(crate) mod chip;
 pub(crate) mod containers;
 pub(crate) mod custom_indicator;
-mod described;
+pub(crate) mod described;
 mod dialog;
 pub(crate) mod doll;
 mod doll_text;
 mod draw;
 pub(crate) mod effects;
+pub(crate) mod enhancive_timers;
 pub(crate) mod field;
 pub(crate) mod find;
 pub(crate) mod hotbar;
@@ -274,6 +275,8 @@ pub(crate) struct Chosen {
     pub(crate) doll: Option<doll::DollLook>,
     /// An Uberbar widget's rows, the day's numbers and its doll's picture.
     pub(crate) uberbar: Option<uberbar::UberbarShown>,
+    /// The Enhancive timers widget's look.
+    pub(crate) enhancive_timers: Option<hydra_board::enhancive_timers::EnhanciveTimersLook>,
     /// A hand, spell hand or reserve widget's label, when the player wrote
     /// one.
     pub(crate) label: Option<labels::LabelLook>,

@@ -182,6 +182,10 @@ pub(crate) struct Layout {
     /// on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) uberbars: BTreeMap<u32, hydra_board::uberbar::UberbarLook>,
+    /// Each Enhancive timers widget's look, by the widget's id, when the
+    /// player chose on its page.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) enhancive_timers: BTreeMap<u32, hydra_board::enhancive_timers::EnhanciveTimersLook>,
     /// Each Aim widget's look, by the widget's id, when the player chose
     /// on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -399,6 +403,7 @@ impl Layout {
             lines: BTreeMap::new(),
             dolls: BTreeMap::new(),
             uberbars: BTreeMap::new(),
+            enhancive_timers: BTreeMap::new(),
             circles: None,
             indicator_style: None,
             every_indicator: crate::widget::EveryIndicator::default(),

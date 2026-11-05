@@ -28,6 +28,9 @@ hydra-ledger = { path = "../hydra-ledger" }
 hydra-exp = { path = "../hydra-exp" }
 # The daily login reward recorded, and reported on.
 hydra-rewards = { path = "../hydra-rewards" }
+# Enhancive items tracked: every charge lost as the list states it, kept in
+# the ledger and reported on (`.enhancives`).
+hydra-enhancives = { path = "../hydra-enhancives" }
 # Silver and bounty points recorded, and reported on.
 hydra-silver = { path = "../hydra-silver" }
 # Loot recorded: items as things, and what happened to each.

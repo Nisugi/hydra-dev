@@ -203,7 +203,7 @@ fn ways_out_line(
 }
 
 /// `color` as a run's colour.
-pub(super) fn rgb_of(color: Color32) -> Rgb {
+pub(crate) fn rgb_of(color: Color32) -> Rgb {
     [color.r(), color.g(), color.b()]
 }
 

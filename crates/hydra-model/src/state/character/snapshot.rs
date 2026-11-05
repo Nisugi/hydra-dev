@@ -44,6 +44,7 @@ use serde::{Deserialize, Serialize};
 
 use super::currency::Currency;
 use super::enhancive::EnhanciveTotals;
+use super::enhancive_items::EnhanciveItems;
 use super::psm::PsmSet;
 use super::skills::SkillSet;
 use super::standing::Standing;
@@ -81,7 +82,8 @@ pub enum Group {
     Skills,
     /// The five PSM tables, each from its own `<category> list all all`.
     Psms,
-    /// Enhancive totals, from `inventory enhancive totals`.
+    /// Enhancive totals, from `inventory enhancive totals`, and the items
+    /// held and worn, from `inventory enhancive list`.
     Enhancives,
     /// The gemstones collected and equipped, from `gem list all`; the
     /// equip answers keep it current between listings.
@@ -140,7 +142,7 @@ impl Group {
                 "weapon list all all",
                 "ascension list all all",
             ],
-            Self::Enhancives => &["inventory enhancive totals"],
+            Self::Enhancives => &["inventory enhancive totals", "inventory enhancive list"],
             Self::Gemstones => &["gem list all"],
             Self::Standing => &["society", "citizenship", "warcry", "resource"],
             // `wealth` states silver; `tickets` states every event balance in
@@ -204,6 +206,10 @@ pub struct CharacterSnapshot {
     pub psms: PsmSet,
     /// Enhancive totals.
     pub enhancives: EnhanciveTotals,
+    /// The enhancive items held and worn. Absent in a file written before
+    /// they were kept: none, until the next list.
+    #[serde(default)]
+    pub enhancive_items: EnhanciveItems,
     /// The gemstones collected and equipped. Absent in a file written
     /// before they were kept: an empty collection, until the next listing.
     #[serde(default)]
@@ -257,6 +263,7 @@ impl CharacterSnapshot {
             skills: character.skills.clone(),
             psms: character.psms.clone(),
             enhancives: character.enhancives.clone(),
+            enhancive_items: (*character.enhancive_items).clone(),
             gemstones: character.gemstones.clone(),
             currency: character.currency,
             standing: character.standing.clone(),
@@ -284,6 +291,7 @@ impl CharacterSnapshot {
         character.skills.clone_from(&self.skills);
         character.psms.clone_from(&self.psms);
         character.enhancives.clone_from(&self.enhancives);
+        (*character.enhancive_items).clone_from(&self.enhancive_items);
         character.gemstones.clone_from(&self.gemstones);
         character.currency = self.currency;
         character.standing.clone_from(&self.standing);

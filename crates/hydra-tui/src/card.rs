@@ -625,6 +625,8 @@ mod tests {
                 bar: Bar::Top,
                 look: None,
                 tab_height: None,
+                text: None,
+                fill: None,
             }],
         };
         assert_eq!(
@@ -743,6 +745,8 @@ mod tests {
                 bar: Bar::Top,
                 look: None,
                 tab_height: None,
+                text: None,
+                fill: None,
             }],
         };
         let area = Rect::new(0, 0, 39, 4);

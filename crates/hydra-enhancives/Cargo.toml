@@ -1,0 +1,35 @@
+[package]
+name = "hydra-enhancives"
+description = "Enhancive items tracked: every charge lost and every charged-until time as inventory enhancive list states them, kept in the ledger, their rate and run-out reported on, and the list asked for quietly when the room is calm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The rows written, and the file they go to.
+hydra-ledger = { path = "../hydra-ledger" }
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
+# The game state: the list as the model read it, the room's creatures and
+# the roundtime, for an ask that waits for calm.
+hydra-model = { path = "../hydra-model" }
+# The game's calendar: the day an item runs out, Eastern.
+hydra-net = { path = "../hydra-net" }
+# The reports as blocks: facts, tables, charts, drawn by each front end.
+hydra-report = { path = "../hydra-report" }
+# The frames heard: the lines that open a list and say the benefits are on.
+hydra-protocol = { path = "../hydra-protocol" }
+# A session joined and its events heard, the list asked for on it.
+hydra-session = { path = "../hydra-session" }
+# The settings section, read from a character's file.
+serde = { version = "1", features = ["derive"] }
+# The recorder's task and its clock.
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+# A settings section written out in a test, to see that an unset one is
+# nothing.
+serde_json = "1"
+
+[lints]
+workspace = true

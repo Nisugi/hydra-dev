@@ -90,6 +90,8 @@ impl CustomGeometry for Custom {
                 bar: Bar::default(),
                 look: None,
                 tab_height: None,
+                text: None,
+                fill: None,
             }],
         }
     }
@@ -124,6 +126,8 @@ impl CustomGeometry for Custom {
             bar: Bar::default(),
             look: None,
             tab_height: None,
+            text: None,
+            fill: None,
         });
     }
 

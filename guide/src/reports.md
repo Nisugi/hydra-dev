@@ -4,7 +4,29 @@ Hydra keeps a ledger of what each character does: every experience pulse
 as the mind-state bar states it, and every hunt the combat reader saw, with
 its attacks, flares, hits and statuses. The ledger is one file for every
 character, `hydra.db` in the data folder, and nothing is ever sent to the
-game to fill it.
+game to fill it. Each kind is recorded unless the character's **Logs**
+settings page switches it off: experience, login rewards, silver and
+bounty points, loot, combat and enhancives each have a row under
+**Ledger**, beside the player log's own switch, which takes effect the
+next time the character logs in.
+
+The enhancive items are in it too: every charge lost and every charged-until
+time as `inventory enhancive list` states them. Hydra asks for that list
+quietly as a character is seated, as it quits, and every five minutes while
+the benefits are on, each ask held back while a fight is on, a hostile
+creature is in the room or roundtime runs. The interval and the two warning
+thresholds are on the **General** page under **Enhancives**; an item at or
+under the charges, or charged until within the days, is warned of in the
+story once a list is seen. `.enhancives` lists each item with its charges,
+how long a charge takes while the benefits are on, and the day it runs out;
+`.enhancives <item>` lists one item's charges lost with the gap between
+each; `.enhancives together` the readings where several items lost a charge
+at once; `.enhancives scan` asks for the list now. The **Enhancive timers**
+widget, among the Character widgets, draws each time-charged item as a bar
+counting down to its time, full until the end is within the minutes its
+page sets, then draining in a warning colour; items further off than its
+hours are left out, so a year's potion sits out of the way of a half-hour
+one.
 
 The reports read that ledger. There are two ways to them.
 

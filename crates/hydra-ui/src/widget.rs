@@ -125,6 +125,9 @@ pub enum Widget {
     /// The Uberbar: the doll, the day's numbers beside it and the bars
     /// under them, each row chosen on its page.
     Uberbar,
+    /// Each time-charged enhancive item as a bar counting down to its
+    /// charged-until time, turning a warning colour as the end nears.
+    EnhanciveTimers,
     /// Who is fighting in the room: friends and foes.
     Combat,
     /// One of the game's streams, by its id: thoughts, speech, logons, ...
@@ -362,6 +365,7 @@ impl Widget {
             Widget::Pulse,
             Widget::Injuries,
             Widget::Uberbar,
+            Widget::EnhanciveTimers,
             // Info
             Widget::Resources,
             Widget::Objectives,
@@ -509,6 +513,7 @@ impl Widget {
             Widget::Compass => "Compass",
             Widget::Injuries => "Injuries",
             Widget::Uberbar => "Uberbar",
+            Widget::EnhanciveTimers => "Enhancive timers",
             Widget::Combat => "Combat",
             Widget::Spellbook => "Spellbook",
             Widget::Reserve => "Reserve slots",
@@ -581,6 +586,7 @@ impl Widget {
             Widget::Compass | Widget::Minimap | Widget::Travel => Group::Map,
             Widget::Injuries
             | Widget::Uberbar
+            | Widget::EnhanciveTimers
             | Widget::ExperienceTotals
             | Widget::Level
             | Widget::TrainingPoints
@@ -751,6 +757,7 @@ impl Widget {
             Widget::Compass => (160.0, 120.0),
             Widget::Injuries => (180.0, 240.0),
             Widget::Uberbar => (300.0, 420.0),
+            Widget::EnhanciveTimers => (240.0, 100.0),
             Widget::Vitals => (240.0, 240.0),
             Widget::Combat | Widget::Dialog(_) => (260.0, 140.0),
             Widget::Roundtime | Widget::CastTime | Widget::Stun | Widget::Aim | Widget::Lag => {

@@ -233,6 +233,7 @@ impl Play {
             lines: &layout.lines,
             dolls: &layout.dolls,
             uberbars: &layout.uberbars,
+            enhancive_timers: &layout.enhancive_timers,
             uberbar_facts: self.uberbar_facts.facts(),
             circles: layout.circles.as_ref(),
             indicator_style: layout.indicator_style.as_ref(),

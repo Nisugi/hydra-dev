@@ -83,6 +83,7 @@ enum Listed {
     Rewards(&'static hydra_rewards::Entry),
     Silver(&'static hydra_silver::Entry),
     Loot(&'static hydra_loot::Entry),
+    Enhancives(&'static hydra_enhancives::Entry),
     Flare(String),
 }
 
@@ -94,6 +95,7 @@ impl Listed {
             Listed::Rewards(entry) => entry.name,
             Listed::Silver(entry) => entry.name,
             Listed::Loot(entry) => entry.name,
+            Listed::Enhancives(entry) => entry.name,
             Listed::Flare(name) => name,
         }
     }
@@ -105,6 +107,7 @@ impl Listed {
             Listed::Rewards(entry) => entry.blurb.to_owned(),
             Listed::Silver(entry) => entry.blurb.to_owned(),
             Listed::Loot(entry) => entry.blurb.to_owned(),
+            Listed::Enhancives(entry) => entry.blurb.to_owned(),
             Listed::Flare(name) => format!(
                 "The {name} flare: its proc rate, spread, statuses and damage; a barrier's, \
                  what it stopped"
@@ -119,6 +122,7 @@ impl Listed {
             Listed::Rewards(entry) => entry.matches(query),
             Listed::Silver(entry) => entry.matches(query),
             Listed::Loot(entry) => entry.matches(query),
+            Listed::Enhancives(entry) => entry.matches(query),
             Listed::Flare(name) => {
                 let text = format!("flare {name}").to_lowercase();
                 query
@@ -481,6 +485,7 @@ impl Reports {
             Listed::Rewards(entry) => entry.command(),
             Listed::Silver(entry) => entry.command(),
             Listed::Loot(entry) => entry.command(),
+            Listed::Enhancives(entry) => entry.command(),
             Listed::Flare(name) => with_both(&format!("cstats flare {name}"), self.both),
         }
     }
@@ -551,6 +556,13 @@ impl Reports {
             (
                 "Loot",
                 hydra_loot::CATALOG.iter().map(Listed::Loot).collect(),
+            ),
+            (
+                "Enhancives",
+                hydra_enhancives::CATALOG
+                    .iter()
+                    .map(Listed::Enhancives)
+                    .collect(),
             ),
             (
                 "Combat",
@@ -979,6 +991,8 @@ pub(crate) fn run(data: &Path, ask: Ask) -> Reply {
                     hydra_silver::run_report(&ledger, &who, &command, now)
                 } else if word.eq_ignore_ascii_case("loot") {
                     hydra_loot::run_report(&ledger, &who, &command, now)
+                } else if word.eq_ignore_ascii_case("enhancives") {
+                    hydra_enhancives::run_report(&ledger, &who, &command, now)
                 } else {
                     hydra_combat_log::run_report(&ledger, &who, &command)
                 }

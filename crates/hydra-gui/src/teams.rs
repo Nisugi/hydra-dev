@@ -6,12 +6,29 @@
 //! character per account, since an account plays one at a time: once one is
 //! ticked, the others on its account cannot be. Each team starts its
 //! characters in its own mode: their play windows, headless, or for the
-//! web page (`TeamMode`).
+//! web page (`TeamMode`). A team playing has its members' windows brought
+//! up together from its card, as a character's card brings up its own.
 
 use hydra_ui::{HubRequest, RosterCard, TeamCard, TeamMode};
 
 use crate::hub::{HubAction, HubView};
 use crate::launch::{game_name, on_table, roster_name};
+
+/// The seats of `team`'s members on the table, in the team's order.
+fn seated(view: &HubView<'_>, team: &TeamCard) -> Vec<u32> {
+    team.members
+        .iter()
+        .filter_map(|member| member.split_once(':'))
+        .filter_map(|(game, name)| {
+            view.seats
+                .iter()
+                .find(|seat| {
+                    seat.game.eq_ignore_ascii_case(game) && seat.name.eq_ignore_ascii_case(name)
+                })
+                .map(|seat| seat.id)
+        })
+        .collect()
+}
 
 /// What the Teams tab is editing, which outlives a frame.
 #[derive(Debug, Default)]
@@ -118,7 +135,8 @@ impl Teams {
             });
     }
 
-    /// One team: its name and characters, and Launch, Edit and Forget.
+    /// One team: its name and characters, and Launch, Windows (for every
+    /// member playing), Edit and Forget.
     fn card(
         &mut self,
         ui: &mut egui::Ui,
@@ -146,6 +164,15 @@ impl Teams {
             ui.horizontal(|ui| {
                 if ui.button(format!("Launch {}", team.name)).clicked() {
                     asked = Some(HubAction::Ask(HubRequest::LaunchTeam(team.name.clone())));
+                }
+                let playing = seated(view, team);
+                if ui
+                    .add_enabled(!playing.is_empty(), egui::Button::new("Windows"))
+                    .on_hover_text("Bring up the play window of every member playing")
+                    .on_disabled_hover_text("Nobody on the team is playing")
+                    .clicked()
+                {
+                    asked = Some(HubAction::ShowEach(playing));
                 }
                 if ui.button("Edit").clicked() {
                     self.draft = Some(Draft::of(team));
@@ -273,10 +300,20 @@ pub(crate) mod tests {
         teams: Teams,
         roster: Vec<RosterCard>,
         kept: Vec<TeamCard>,
+        /// Characters on the table.
+        seats: Vec<std::sync::Arc<crate::seat::Seat>>,
         asked: Vec<HubAction>,
     }
 
     pub(crate) fn harness<'a>(kept: Vec<TeamCard>) -> Harness<'a, Scene> {
+        harness_with(kept, Vec::new())
+    }
+
+    /// The tab over `kept`, with `seats` playing.
+    fn harness_with<'a>(
+        kept: Vec<TeamCard>,
+        seats: Vec<std::sync::Arc<crate::seat::Seat>>,
+    ) -> Harness<'a, Scene> {
         let scene = Scene {
             teams: Teams::default(),
             // Nisugi and Nerten share an account; Ashryn has her own.
@@ -286,6 +323,7 @@ pub(crate) mod tests {
                 card("Ashryn", "two"),
             ],
             kept,
+            seats,
             asked: Vec::new(),
         };
         let design = crate::card::hydras();
@@ -294,7 +332,7 @@ pub(crate) mod tests {
                 let merged = hydra_ui::MergedHistory::default();
                 let view = HubView {
                     merged: &merged,
-                    seats: &[],
+                    seats: &scene.seats,
                     offered: &[],
                     roster: &scene.roster,
                     teams: &scene.kept,
@@ -385,5 +423,27 @@ pub(crate) mod tests {
             harness.query_by_label("Change the team").is_some(),
             "the editor opens on it"
         );
+    }
+
+    /// A team's Windows button brings up the window of every member on the
+    /// table, and none of anyone else's; with nobody on the team playing it
+    /// does nothing.
+    #[test]
+    fn a_teams_windows_come_up_together() {
+        let hunt = TeamCard {
+            name: "Hunt".to_owned(),
+            members: vec!["GS3:Nisugi".to_owned(), "GS3:Ashryn".to_owned()],
+            mode: TeamMode::Gui,
+        };
+        let mut harness = harness(vec![hunt.clone()]);
+        harness.get_by_label("Windows").click();
+        harness.run();
+        assert_eq!(harness.state().asked, [], "nobody playing: nothing asked");
+        let (ashryn, _ashryn_lines) = crate::seat::Seat::idle(7, "Ashryn");
+        let (nerten, _nerten_lines) = crate::seat::Seat::idle(8, "Nerten");
+        let mut harness = harness_with(vec![hunt], vec![ashryn, nerten]);
+        harness.get_by_label("Windows").click();
+        harness.run();
+        assert_eq!(harness.state().asked, [HubAction::ShowEach(vec![7])]);
     }
 }

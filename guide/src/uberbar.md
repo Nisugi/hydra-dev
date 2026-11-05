@@ -32,7 +32,9 @@ the bars, each with the words the Lich uberbar gave it:
 | Capped | `12.34 % Capped`, once `experience` has told the total |
 
 Every row is a switch on the widget's own page, so the panel shows what you
-want and no more. The day's numbers come from the ledger, read every ten
+want and no more. Under the switches, a colour a bar: each bar is filled in
+the theme's colour until you pick one there, the four vitals each their own,
+and an emptied colour is the theme's again. The day's numbers come from the ledger, read every ten
 seconds off the window's thread; the rest is the game's, live. The doll
 wears the picture of your first Injuries widget, when you have one.
 

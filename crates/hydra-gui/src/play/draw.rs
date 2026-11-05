@@ -42,6 +42,10 @@ pub(super) struct Drawing<'a> {
     pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
     /// Each Uberbar widget's rows, by id (`Layout::uberbars`).
     pub(super) uberbars: &'a BTreeMap<u32, hydra_board::uberbar::UberbarLook>,
+    /// Each Enhancive timers widget's look, by id
+    /// (`Layout::enhancive_timers`).
+    pub(super) enhancive_timers:
+        &'a BTreeMap<u32, hydra_board::enhancive_timers::EnhanciveTimersLook>,
     /// The day's numbers for the window's character, as last read from the
     /// ledger; none until read.
     pub(super) uberbar_facts: Option<hydra_board::uberbar::Facts>,
@@ -158,6 +162,7 @@ impl Drawing<'_> {
                     doll: self.dolls.values().next().cloned(),
                 }
             }),
+            enhancive_timers: self.enhancive_timers.get(&placed).cloned(),
             // The window's own character's aim is remembered; another's
             // is only what its own window has heard.
             aim: (*widget == crate::widget::Widget::Aim).then(|| crate::widget::aim::AimShown {

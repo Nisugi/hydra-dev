@@ -353,9 +353,90 @@ pub struct Transaction {
     pub line: String,
 }
 
+/// What an enhancive reading records of an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnhanciveEvent {
+    /// The item on a list for the first time, or back on one after it was
+    /// gone, or with more charges than before: recharged.
+    Seen,
+    /// The item lost a charge since the last reading.
+    Lost,
+    /// The item's charged-until time changed.
+    Expiry,
+    /// The enhancives' benefits came on.
+    On,
+    /// The enhancives' benefits went off.
+    Off,
+    /// The item was not on a list it had been on: taken off, put in an
+    /// armoire or a container.
+    Gone,
+}
+
+impl EnhanciveEvent {
+    /// Its word in the file.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            EnhanciveEvent::Seen => "seen",
+            EnhanciveEvent::Lost => "lost",
+            EnhanciveEvent::Expiry => "expiry",
+            EnhanciveEvent::On => "on",
+            EnhanciveEvent::Off => "off",
+            EnhanciveEvent::Gone => "gone",
+        }
+    }
+
+    /// The event `word` names.
+    #[must_use]
+    pub fn of_str(word: &str) -> Option<Self> {
+        Some(match word {
+            "seen" => EnhanciveEvent::Seen,
+            "lost" => EnhanciveEvent::Lost,
+            "expiry" => EnhanciveEvent::Expiry,
+            "on" => EnhanciveEvent::On,
+            "off" => EnhanciveEvent::Off,
+            "gone" => EnhanciveEvent::Gone,
+            _ => return None,
+        })
+    }
+}
+
+/// One reading of an enhancive item: what `inventory enhancive list` said
+/// of it when something had changed. Into `enhancive_readings`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnhanciveReading {
+    /// Whose.
+    pub who: Who,
+    /// When the list was read.
+    pub stamp: Stamp,
+    /// The item as the game names it, article and all.
+    pub name: String,
+    /// The noun a command targets it by, when the list linked it.
+    pub noun: Option<String>,
+    /// Where it was: `held` or `worn`.
+    pub place: String,
+    /// Charges left, for an item charged by count.
+    pub current: Option<i64>,
+    /// The most it holds, for an item charged by count.
+    pub max: Option<i64>,
+    /// When it is charged until, in seconds since the epoch, for an item
+    /// charged by time.
+    pub expires_at: Option<i64>,
+    /// That time as the game wrote it.
+    pub expires_said: Option<String>,
+    /// Whether the enhancives' benefits were on at the reading; none when
+    /// the game had not said.
+    pub active: Option<bool>,
+    /// What the reading records.
+    pub event: EnhanciveEvent,
+}
+
 /// A row for the writer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
+    /// Into `enhancive_readings`. Boxed: a reading is many words, and
+    /// every row is the size of its largest.
+    Enhancive(Box<EnhanciveReading>),
     /// Into `pulses`.
     Pulse(Pulse),
     /// Into `snapshots`.

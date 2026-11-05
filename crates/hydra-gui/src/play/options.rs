@@ -615,6 +615,9 @@ impl Play {
             }
             (Widget::Injuries, None) => doll_rows(layout.dolls.get(&one.id), &pictures.dolls, now),
             (Widget::Uberbar, None) => crate::widget::uberbar::rows(layout.uberbars.get(&one.id)),
+            (Widget::EnhanciveTimers, None) => {
+                crate::widget::enhancive_timers::rows(layout.enhancive_timers.get(&one.id))
+            }
             (Widget::Room, None) => room_rows(layout.rooms.get(&one.id)),
             (Widget::Aim, None) => crate::widget::aim::rows(layout.aims.get(&one.id)),
             (Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve, None) => {
@@ -954,6 +957,12 @@ fn character_panel_change(
             &hydra_board::uberbar::UberbarLook::default(),
             |look| crate::widget::uberbar::set(look, key, to),
         ),
+        Widget::EnhanciveTimers => keep(
+            &mut layout.enhancive_timers,
+            placed,
+            &hydra_board::enhancive_timers::EnhanciveTimersLook::default(),
+            |look| crate::widget::enhancive_timers::set(look, key, to),
+        ),
         _ => Ok(()),
     }
 }
@@ -979,7 +988,7 @@ fn layout_change(
             &crate::widget::roster::RosterLook::default(),
             |look| crate::widget::roster::set(look, key, to),
         )?,
-        Widget::Injuries | Widget::Uberbar => {
+        Widget::Injuries | Widget::Uberbar | Widget::EnhanciveTimers => {
             character_panel_change(layout, widget, placed, (key, to))?;
         }
         Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve => keep(

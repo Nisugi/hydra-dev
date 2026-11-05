@@ -722,8 +722,9 @@ pub fn draw(
             (state, &mut shared.followers, &mut shared.map),
         ),
         Widget::Injuries => return injuries::draw(buf, area, (seen, hits), state),
-        // The doll beside the day's numbers is the window's for now.
-        Widget::Uberbar => line(
+        // The doll beside the day's numbers, and the enhancive timers, are
+        // the window's for now.
+        Widget::Uberbar | Widget::EnhanciveTimers => line(
             buf,
             area,
             &[Piece::new("Not in the terminal yet.", colors.muted())],

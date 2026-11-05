@@ -94,6 +94,12 @@ pub(super) fn draw(
             let shown = chosen.uberbar.clone().unwrap_or_default();
             scrolled(ui, &mut |ui| super::uberbar::draw(ui, state, &shown));
         }
+        Widget::EnhanciveTimers => {
+            let look = chosen.enhancive_timers.clone().unwrap_or_default();
+            scrolled(ui, &mut |ui| {
+                super::enhancive_timers::draw(ui, state, &look);
+            });
+        }
         // Another character's minimap only shows.
         Widget::Minimap => {
             let look = chosen.minimap.unwrap_or_default();
@@ -218,7 +224,7 @@ pub(super) fn draw(
         Widget::Card(_) => {
             ui.weak("Drawn on the hub's cards");
         }
-        Widget::Field(path) => super::field::draw(ui, state, path, id),
+        Widget::Field(path) => super::field::draw(ui, state, path, id, None),
         Widget::GameState => super::state::game_state(ui, state, seen.who, id),
         Widget::Lag => lag(ui, seen.story, &named("Lag")),
         Widget::Travel => return super::travel::travel(ui, seen.travel, seen.who.is_none()),

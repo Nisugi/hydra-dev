@@ -8,7 +8,8 @@
 //! and how it is connected, together or each alone, where it is and who
 //! with, and its buttons. A
 //! Field shows any one value of the game state (`widget/field.rs`), every
-//! field of a card read from one print of its character's state. Each line
+//! field of a card read from one print of its character's state, its words
+//! and the ground behind them in the colours its cell was given. Each line
 //! of a card is drawn in a row, so they all sit at one height. A
 //! widget that needs a play window's own -- its options, its hotbars, its
 //! map -- draws as it does with none. A bar on a card says its label and
@@ -19,6 +20,8 @@
 //! card's size, and the card itself, drawn for a character chosen and
 //! arranged as a custom window is (`play::arrange`): a cell dragged moves,
 //! an edge dragged sizes it, and one let go off the card is taken away.
+//! Under the card, each field on it takes a colour for its words and one
+//! behind them, or the theme's again.
 //! The design is kept in the data folder's `cards.json` as it changes; with
 //! no file, or one that does not read, the card is Hydra's own
 //! (`hydra_board::card`, which keeps it).
@@ -168,7 +171,11 @@ impl Cards {
             egui::ScrollArea::both()
                 .id_salt("cards-card")
                 .auto_shrink(false)
-                .show(ui, |ui| self.arranged(ui, shown));
+                .show(ui, |ui| {
+                    self.arranged(ui, shown);
+                    ui.add_space(8.0);
+                    field_colors(ui, &mut self.design);
+                });
         });
         if self.design != before {
             self.save();
@@ -357,7 +364,13 @@ fn cells(
         match &placed.widget {
             Widget::Field(path) => {
                 let state = snapshot.as_deref().map(|snapshot| &snapshot.state);
-                crate::widget::field::draw(&mut drawn, state, path, printed(seat));
+                if let Some(fill) = cell.fill {
+                    drawn
+                        .painter()
+                        .rect_filled(at, 0.0, crate::theme::rgb(fill));
+                }
+                let color = cell.text.map(crate::theme::rgb);
+                crate::widget::field::draw(&mut drawn, state, path, printed(seat), color);
             }
             Widget::Card(part) => {
                 let done = own(&mut drawn, seat, *part, snapshot.as_deref());
@@ -374,6 +387,72 @@ fn cells(
         }
     }
     asked
+}
+
+/// The editor's colours: each Field cell of `design` named, with a colour
+/// for its words and one behind them, each the theme's until picked and
+/// put back with its × button. Nothing with no field on the card.
+fn field_colors(ui: &mut egui::Ui, design: &mut Custom) {
+    let fields: Vec<usize> = design
+        .cells
+        .iter()
+        .enumerate()
+        .filter(|(_, cell)| {
+            cell.shown()
+                .is_some_and(|placed| matches!(placed.widget, Widget::Field(_)))
+        })
+        .map(|(at, _)| at)
+        .collect();
+    if fields.is_empty() {
+        return;
+    }
+    let own_text = crate::widget::described::rgb_of(ui.visuals().text_color());
+    let own_fill = crate::widget::described::rgb_of(ui.visuals().panel_fill);
+    ui.strong("Field colours");
+    crate::form::hint(ui, "Each field's words, and the ground behind them.");
+    egui::Grid::new("cards-field-colours")
+        .num_columns(5)
+        .show(ui, |ui| {
+            for at in fields {
+                let cell = &mut design.cells[at];
+                let name = cell
+                    .shown()
+                    .map(|placed| placed.widget.name().into_owned())
+                    .unwrap_or_default();
+                ui.label(name);
+                ui.label("Words");
+                color_choice(ui, &mut cell.text, own_text, ("text", at));
+                ui.label("Behind");
+                color_choice(ui, &mut cell.fill, own_fill, ("fill", at));
+                ui.end_row();
+            }
+        });
+}
+
+/// One colour to pick: the button shows `chosen`, or `own` until one is;
+/// a × beside a chosen one puts it back.
+fn color_choice(
+    ui: &mut egui::Ui,
+    chosen: &mut Option<hydra_ui::theme::Rgb>,
+    own: hydra_ui::theme::Rgb,
+    salt: (&str, usize),
+) {
+    ui.horizontal(|ui| {
+        ui.push_id(salt, |ui| {
+            let mut rgb = chosen.unwrap_or(own);
+            if egui::color_picker::color_edit_button_srgb(ui, &mut rgb).changed() {
+                *chosen = Some(rgb);
+            }
+            if chosen.is_some()
+                && ui
+                    .small_button("×")
+                    .on_hover_text("The theme's colour again")
+                    .clicked()
+            {
+                *chosen = None;
+            }
+        });
+    });
 }
 
 /// Where `seat`'s game state's print is kept: one print for every field of

@@ -56,10 +56,10 @@ fn pulse(at: i64, exp: u64, gained: i64, source: Source) -> Pulse {
 fn opening_creates_the_folder_and_the_schema_once() {
     let scratch = Scratch::new("open");
     let ledger = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(ledger.version().unwrap(), 13);
+    assert_eq!(ledger.version().unwrap(), 14);
     // Opening again finds the version and applies nothing.
     let again = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(again.version().unwrap(), 13);
+    assert_eq!(again.version().unwrap(), 14);
 }
 
 #[tokio::test]
@@ -438,7 +438,7 @@ fn a_file_stamped_before_a_table_it_lacks_opens_and_gets_it() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     for table in [
         "transactions",
         "items",
@@ -509,7 +509,7 @@ fn early_combat_tables_are_brought_to_the_settled_shape_with_their_rows() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     let names: Vec<(String, String)> = conn
         .prepare("SELECT kind, name FROM names ORDER BY name")
         .unwrap()
@@ -566,4 +566,52 @@ fn early_combat_tables_are_brought_to_the_settled_shape_with_their_rows() {
         .query_row("SELECT round FROM attacks WHERE id = 7", [], |r| r.get(0))
         .unwrap();
     assert_eq!(round, None);
+}
+
+#[tokio::test]
+async fn enhancive_readings_come_back_oldest_first() {
+    use hydra_ledger::{EnhanciveEvent, EnhanciveReading};
+    let scratch = Scratch::new("enhancives");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let writer = ledger.writer().unwrap();
+    let who = Who::new("prime", "Nisugi");
+    let reading = |at: i64, current: i64, event: EnhanciveEvent| {
+        Row::Enhancive(Box::new(EnhanciveReading {
+            who: who.clone(),
+            stamp: Stamp {
+                at,
+                game_time: None,
+            },
+            name: "a scorched glowbark long bow".to_owned(),
+            noun: Some("bow".to_owned()),
+            place: "worn".to_owned(),
+            current: Some(current),
+            max: Some(11),
+            expires_at: None,
+            expires_said: None,
+            active: Some(true),
+            event,
+        }))
+    };
+    for r in [
+        reading(1_760_000_001, 6, EnhanciveEvent::Seen),
+        reading(1_760_003_601, 5, EnhanciveEvent::Lost),
+    ] {
+        writer.record(r).await.unwrap();
+    }
+    writer.flush().await.unwrap();
+    let reader = ledger.reader().unwrap();
+    let rows = reader.enhancive_readings(&who).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].event, EnhanciveEvent::Seen);
+    assert_eq!(rows[1].event, EnhanciveEvent::Lost);
+    assert_eq!(rows[1].current, Some(5));
+    assert_eq!(rows[1].noun.as_deref(), Some("bow"));
+    assert_eq!(rows[1].active, Some(true));
+    assert!(
+        reader
+            .enhancive_readings(&Who::new("prime", "Ashryn"))
+            .unwrap()
+            .is_empty()
+    );
 }

@@ -28,6 +28,10 @@ use hydra_ui::sorter::Sorting;
 use hydra_ui::story::Scrollback;
 use hydra_ui::theme::{Chosen, Themes};
 
+use crate::recording::{self, Recorder, Recording};
+
+use hydra_enhancives::settings::{CHARGES_KEY, DAYS_KEY, INTERVAL_KEY};
+
 pub mod fights;
 
 /// The *General* page's id.
@@ -67,6 +71,10 @@ pub const MACROS: &str = "macros";
 /// The *Macros* page's one table: the macros.
 const MACROS_TABLE: &str = "macros";
 
+/// The *Logs* page's key for whether the log is kept at all.
+const PLAYER_LOG: &str = "player_log";
+/// The *Logs* page's key for whether sessions are recorded to `.bytes`.
+const RECORD_SESSIONS: &str = "record_sessions";
 /// The *Player log* page's key for how old days are kept.
 const ARCHIVE: &str = "archive";
 /// The *Player log* page's key for how many days are kept.
@@ -129,7 +137,7 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
         rows: Vec::new(),
     };
     let mut general = page(GENERAL, "General", "at once");
-    let mut log = page(LOG, "Player log", "the next time the character logs in");
+    let mut log = page(LOG, "Logs", "the next time the character logs in");
     let mut theme = page(THEME, "Theme", "at once");
     let mut travel = page(TRAVEL, "Travel", "the next route asked for");
     let mut macros = macros_page(dir, instance, name);
@@ -144,11 +152,12 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
                     &section(&file, Kept::SECTION)?,
                     &section(&file, Scrollback::SECTION)?,
                 ),
+                &section(&file, hydra_enhancives::SECTION)?,
             ),
             log_rows(
                 &section(&file, LOG_SECTION)?,
                 character,
-                hydra_board::keeps_player_log(dir),
+                &section(&file, recording::SECTION)?,
             ),
             theme_rows(
                 &section(&file, Chosen::SECTION)?,
@@ -795,6 +804,7 @@ fn general_rows(
     tags: &Shown,
     sorting: &Sorting,
     (kept, scrollback): (&Kept, &Scrollback),
+    enhancives: &hydra_enhancives::Settings,
 ) -> Vec<Row> {
     let shown_in = shown_in_row(shown);
     let symbol = Row {
@@ -885,7 +895,86 @@ fn general_rows(
     ];
     rows.extend(history_rows(kept));
     rows.extend(scrollback_rows(scrollback));
+    rows.push(heading("Enhancives"));
+    rows.extend(enhancive_rows(enhancives));
     rows
+}
+
+/// The Logs page's rows for what goes to the ledger: a switch a recorder.
+fn recording_rows(recording: &Recording) -> impl Iterator<Item = Row> {
+    Recorder::ALL.into_iter().map(|recorder| {
+        toggle(
+            recorder.key(),
+            recorder.label(),
+            recorder.help(),
+            recording.chosen(recorder),
+            true,
+        )
+    })
+}
+
+/// The General page's rows for the enhancives: how often the list is
+/// asked for while the benefits are on, and the two thresholds an item
+/// is warned under.
+fn enhancive_rows(settings: &hydra_enhancives::Settings) -> [Row; 3] {
+    use hydra_enhancives::settings::{CHARGE_THRESHOLD, DAYS_THRESHOLD, INTERVAL_MINUTES};
+    let whole =
+        |key: &str, label: &str, help: &str, set: Option<u32>, default: u32, max: u32| Row {
+            key: key.to_owned(),
+            label: label.to_owned(),
+            help: help.to_owned(),
+            kind: RowKind::Whole { min: 0, max },
+            value: Value::Text(set.unwrap_or(default).to_string()),
+            here: set.is_some(),
+            from: None,
+            needs: None,
+        };
+    [
+        whole(
+            INTERVAL_KEY,
+            "Ask for the enhancive list every",
+            "Minutes between quiet asks for inventory enhancive list while the benefits are on, \
+             each held back while a fight is on, a hostile creature is in the room or roundtime \
+             runs; 0, never on an interval. Asked once as the character is seated and once as \
+             it quits regardless. Takes effect the next time the character logs in.",
+            settings.interval_minutes,
+            INTERVAL_MINUTES,
+            1440,
+        ),
+        whole(
+            CHARGES_KEY,
+            "Warn at this many charges",
+            "An item with this many charges or fewer is warned of in the story when a list is \
+             seen, once until its charges change. Takes effect the next time the character \
+             logs in.",
+            settings.charge_threshold,
+            CHARGE_THRESHOLD,
+            10_000,
+        ),
+        whole(
+            DAYS_KEY,
+            "Warn within this many days",
+            "A time-charged item charged until within this many days is warned of in the story \
+             when a list is seen, once until its time changes. Takes effect the next time the \
+             character logs in.",
+            settings.days_threshold,
+            DAYS_THRESHOLD,
+            3650,
+        ),
+    ]
+}
+
+/// `character`'s (`GAME:Name`) enhancive settings, as its file says.
+#[must_use]
+pub fn enhancive_settings(dir: &Path, character: &str) -> hydra_enhancives::Settings {
+    read::<hydra_enhancives::Settings>(dir, character, hydra_enhancives::SECTION)
+}
+
+/// What `character` (`GAME:Name`) records to the ledger, as its file says:
+/// everything, unless switched off.
+#[must_use]
+pub fn recording(dir: &Path, character: &str) -> Recording {
+    read::<Recording>(dir, character, recording::SECTION)
 }
 
 /// A heading over the rows after it.
@@ -1038,7 +1127,28 @@ fn history_rows(kept: &Kept) -> [Row; 3] {
     [shortest, longest, lines]
 }
 
-fn log_rows(log: &LogSettings, character: &str, kept: bool) -> Vec<Row> {
+/// The *Logs* page: the player log, kept or not and how long, then what
+/// goes to the ledger, a switch a recorder.
+fn log_rows(log: &LogSettings, character: &str, recording: &Recording) -> Vec<Row> {
+    let kept = log.kept.unwrap_or(true);
+    let sessions = toggle(
+        RECORD_SESSIONS,
+        "Record sessions",
+        "Write each of this character's sessions, the raw game stream, to a .bytes file in \
+         the logs folder, for hydra import to read back. Unset, on in a development build \
+         and off in a release, and HYDRA_RECORD=1 or 0 overrides either. Takes effect the \
+         next time the character logs in.",
+        log.record_sessions,
+        hydra_board::records_by_default(),
+    );
+    let switch = toggle(
+        PLAYER_LOG,
+        "Player log",
+        "Keep what this character reads, a file a day, under the logs folder. Takes effect \
+         the next time the character logs in.",
+        log.kept,
+        true,
+    );
     let keep_days = log.keep_days.unwrap_or(0);
     let keep = Row {
         key: KEEP.to_owned(),
@@ -1093,8 +1203,8 @@ fn log_rows(log: &LogSettings, character: &str, kept: bool) -> Vec<Row> {
         from: None,
         needs: None,
     };
-    // Nothing is written, archived or removed while Hydra keeps no logs.
-    let needs = (!kept).then(|| "Turn on Player log on Hydra's General page first.".to_owned());
+    // Nothing is written, archived or removed while the log is not kept.
+    let needs = (!kept).then(|| "Turn on Player log first.".to_owned());
     let (archive, keep) = (
         Row {
             needs: needs.clone(),
@@ -1104,7 +1214,12 @@ fn log_rows(log: &LogSettings, character: &str, kept: bool) -> Vec<Row> {
     );
     // No choice of what is written: every feed a player reads is, and the
     // log window chooses what is shown.
-    vec![heading("Keeping logs"), archive, keep]
+    let mut rows = vec![heading("Player log"), switch, archive, keep];
+    rows.push(heading("Sessions"));
+    rows.push(sessions);
+    rows.push(heading("Ledger"));
+    rows.extend(recording_rows(recording));
+    rows
 }
 
 /// The *Theme* page's rows: the theme, Hydra's own unless chosen, and the
@@ -1365,6 +1480,20 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             history_change(&mut file, key, to)?
         }
         (GENERAL, key @ (STORY_LINES | STREAM_LINES)) => scrollback_change(&mut file, key, to)?,
+        (GENERAL, key @ (INTERVAL_KEY | CHARGES_KEY | DAYS_KEY)) => {
+            let mut settings: hydra_enhancives::Settings =
+                section(&file, hydra_enhancives::SECTION)?;
+            let said = settings.set(key, to)?;
+            put(&mut file, hydra_enhancives::SECTION, &settings)?;
+            said
+        }
+        (LOG, key) if Recorder::of_key(key).is_some() => {
+            let recorder = Recorder::of_key(key).ok_or_else(|| format!("No recorder {key}."))?;
+            let mut recording: Recording = section(&file, recording::SECTION)?;
+            let said = recording.set(recorder, switch(key, to)?);
+            put(&mut file, recording::SECTION, &recording)?;
+            said
+        }
         (LOG, key) => {
             let mut log: LogSettings = section(&file, LOG_SECTION)?;
             let said = log_change(&mut log, key, to)?;
@@ -1533,6 +1662,23 @@ fn sorter_change(file: &mut SettingsFile, key: &str, to: Option<&str>) -> Result
 /// A change on the *Player log* page, made to `log`. What was done.
 fn log_change(log: &mut LogSettings, key: &str, to: Option<&str>) -> Result<String, String> {
     Ok(match key {
+        RECORD_SESSIONS => {
+            log.record_sessions = switch(key, to)?;
+            match log.record_sessions {
+                Some(true) => "Sessions are recorded, from the next login.".to_owned(),
+                Some(false) => "Sessions are not recorded, from the next login.".to_owned(),
+                None => {
+                    "Sessions are recorded as the build has it, from the next login.".to_owned()
+                }
+            }
+        }
+        PLAYER_LOG => {
+            log.kept = switch(key, to)?;
+            match log.kept {
+                Some(true) | None => "The player log is kept, from the next login.".to_owned(),
+                Some(false) => "The player log is not kept, from the next login.".to_owned(),
+            }
+        }
         ARCHIVE => {
             log.archive = match to {
                 None => None,
@@ -1955,6 +2101,59 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Each recorder is on until its General page row switches it off, and
+    /// what the file says is what a login reads.
+    #[test]
+    fn a_recorder_switched_off_is_read_as_off() {
+        let dir = scratch("recording");
+        assert!(recording(&dir, "GS3:Ashryn").records(Recorder::Combat));
+        let done = apply(&dir, &change(LOG, "record_combat", Some("off")));
+        assert_eq!(done.said, "Combat is not recorded from the next login.");
+        let read = recording(&dir, "GS3:Ashryn");
+        assert!(!read.records(Recorder::Combat));
+        assert!(read.records(Recorder::Loot), "the others stay on");
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let row = row(&pages, LOG, "record_combat").expect("row");
+        assert_eq!(row.value, Value::On(false));
+        assert!(row.here);
+        let refused = apply(&dir, &change(LOG, "record_combat", Some("sometimes")));
+        assert_eq!(refused.said, "record_combat is on or off.");
+        apply(&dir, &change(LOG, "record_combat", None));
+        assert!(recording(&dir, "GS3:Ashryn").records(Recorder::Combat));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The enhancive interval and thresholds are kept in their own section,
+    /// shown on the General page with their defaults until set, and one
+    /// that is not a whole number is refused.
+    #[test]
+    fn the_enhancive_settings_are_kept_and_checked() {
+        let dir = scratch("enhancives");
+        assert_eq!(enhancive_settings(&dir, "GS3:Ashryn").interval_minutes(), 5);
+        let done = apply(&dir, &change(GENERAL, INTERVAL_KEY, Some("10")));
+        assert_eq!(done.said, "Enhancives: minutes between asks is 10.");
+        assert_eq!(
+            enhancive_settings(&dir, "GS3:Ashryn").interval_minutes(),
+            10
+        );
+        let refused = apply(&dir, &change(GENERAL, CHARGES_KEY, Some("few")));
+        assert!(
+            refused.said.contains("not a whole number"),
+            "{}",
+            refused.said
+        );
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let interval = row(&pages, GENERAL, INTERVAL_KEY).expect("row");
+        assert_eq!(interval.value, Value::Text("10".to_owned()));
+        assert!(interval.here);
+        let days = row(&pages, GENERAL, DAYS_KEY).expect("row");
+        assert_eq!(days.value, Value::Text("7".to_owned()));
+        assert!(!days.here);
+        apply(&dir, &change(GENERAL, INTERVAL_KEY, None));
+        assert_eq!(enhancive_settings(&dir, "GS3:Ashryn").interval_minutes(), 5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The history's shortest and longest line and how many lines are
     /// kept, shown on the General page; one out of its range refused, and
     /// each put back to its own.
@@ -2072,6 +2271,26 @@ mod tests {
         let pages = pages(&dir, "GS3:Ashryn").expect("pages");
         assert!(row(&pages, LOG, "thoughts").is_none());
         assert!(row(&pages, LOG, KEEP).is_some());
+        // Whether the log is kept is the character's: on unless switched
+        // off here, and the retention rows wait on it.
+        let switch = row(&pages, LOG, PLAYER_LOG).expect("the switch");
+        assert_eq!(switch.value, Value::On(true));
+        assert!(!switch.here);
+        assert!(row(&pages, LOG, KEEP).expect("keep").needs.is_none());
+        let done = apply(&dir, &change(LOG, PLAYER_LOG, Some("off")));
+        assert_eq!(
+            done.said,
+            "The player log is not kept, from the next login."
+        );
+        let done = apply(&dir, &change(LOG, RECORD_SESSIONS, Some("on")));
+        assert_eq!(done.said, "Sessions are recorded, from the next login.");
+        assert_eq!(log_settings(&dir, "GS3:Ashryn").record_sessions, Some(true));
+        assert_eq!(log_settings(&dir, "GS3:Ashryn").kept, Some(false));
+        let pages = super::pages(&dir, "GS3:Ashryn").expect("pages");
+        assert_eq!(
+            row(&pages, LOG, KEEP).expect("keep").needs.as_deref(),
+            Some("Turn on Player log first.")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

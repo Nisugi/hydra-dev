@@ -2827,6 +2827,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydra-enhancives"
+version = "0.1.0-beta.10"
+dependencies = [
+ "hydra-ledger",
+ "hydra-mem",
+ "hydra-model",
+ "hydra-net",
+ "hydra-protocol",
+ "hydra-report",
+ "hydra-session",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "hydra-exp"
 version = "0.1.0-beta.10"
 dependencies = [
@@ -2853,6 +2869,7 @@ dependencies = [
  "gs_base",
  "hydra-board",
  "hydra-combat-log",
+ "hydra-enhancives",
  "hydra-exp",
  "hydra-ledger",
  "hydra-lookout",
@@ -3116,6 +3133,7 @@ dependencies = [
  "hydra-board",
  "hydra-cast",
  "hydra-combat-log",
+ "hydra-enhancives",
  "hydra-exp",
  "hydra-host",
  "hydra-ledger",

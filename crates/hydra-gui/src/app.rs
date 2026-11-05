@@ -393,6 +393,11 @@ impl App {
                     );
                 }
             }
+            HubAction::ShowEach(ids) => {
+                for id in ids {
+                    self.act(context, HubAction::Show(id));
+                }
+            }
             HubAction::Ask(request) => self.sessions.ask(request, &self.runtime),
             HubAction::Log(id) => {
                 if let Some(seat) = self.characters.get(&id).map(|c| Arc::clone(&c.seat)) {

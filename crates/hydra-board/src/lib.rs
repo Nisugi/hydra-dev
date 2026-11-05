@@ -21,6 +21,7 @@ pub mod chips;
 pub mod clip;
 pub mod containers;
 pub mod disk;
+pub mod enhancive_timers;
 pub mod highlights;
 pub mod history;
 pub mod hotbars;
@@ -55,8 +56,8 @@ pub use macros::{
     keep as keep_macro, macro_chain, macros_for, macros_paths, remove as remove_macro,
 };
 pub use own::{
-    RECORD_ENV, keeps_player_log, records_sessions, starts_fresh_after, updates, web_page,
-    web_page_port,
+    RECORD_ENV, keeps_player_log, records_by_default, records_sessions, starts_fresh_after,
+    updates, web_page, web_page_port,
 };
 pub use pad::touch::{TOUCH, TouchSlice, TouchWheel, touch_command, touch_wheel};
 pub use seat::{Seat, Wake, Windows};

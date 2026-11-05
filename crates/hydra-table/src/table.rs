@@ -25,6 +25,7 @@ use hydra_ui::{Account, HubRequest, Listing, Saved, TeamMode};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::account::{self, Login};
+use crate::recording::Recorder;
 use crate::{roster, teams};
 
 /// A character on the table, as it was started: what reconnecting it logs
@@ -1028,6 +1029,11 @@ pub fn give_typing(
     account: &str,
 ) {
     let dir = crate::account::data_dir();
+    // Each recorder as the character's General page has it: one switched
+    // off is not started.
+    let recording = crate::pages::recording(&dir, &format!("{game_code}:{name}"));
+    let records = |recorder| recording.records(recorder);
+    let enhancives = crate::pages::enhancive_settings(&dir, &format!("{game_code}:{name}"));
     crate::sync::start(handle, dir.clone());
     crate::alias_clash::start(handle, dir.clone());
     if let Some(aliases) =
@@ -1040,18 +1046,37 @@ pub fn give_typing(
         let taker = crate::deposit_rule::start(handle, caster);
         let _ = handle.set_taker(crate::quit_rule::start(handle, taker));
         if let Some((ledger, writer)) = crate::ledger::open() {
-            hydra_exp::start(
-                handle,
-                ledger,
-                writer.clone(),
-                &hydra_ledger::Who::new(instance, name),
-            );
-            hydra_rewards::start(
-                handle,
-                writer.clone(),
-                &hydra_ledger::Who::new(instance, name),
-            );
-            hydra_silver::start(handle, writer, &hydra_ledger::Who::new(instance, name));
+            if records(Recorder::Experience) {
+                hydra_exp::start(
+                    handle,
+                    ledger,
+                    writer.clone(),
+                    &hydra_ledger::Who::new(instance, name),
+                );
+            }
+            if records(Recorder::Rewards) {
+                hydra_rewards::start(
+                    handle,
+                    writer.clone(),
+                    &hydra_ledger::Who::new(instance, name),
+                );
+            }
+            if records(Recorder::Silver) {
+                hydra_silver::start(
+                    handle,
+                    writer.clone(),
+                    &hydra_ledger::Who::new(instance, name),
+                );
+            }
+            if records(Recorder::Enhancives) {
+                hydra_enhancives::start(
+                    handle,
+                    ledger,
+                    writer,
+                    &hydra_ledger::Who::new(instance, name),
+                    enhancives,
+                );
+            }
             let town_of: hydra_loot::TownOf = std::sync::Arc::new(|room: &str| {
                 let number = room.trim().parse::<i64>().ok()?;
                 let loaded = hydra_travel::shared_map().as_ref().ok()?;
@@ -1062,15 +1087,19 @@ pub fn give_typing(
                     .filter_map(|id| loaded.map.room(*id))
                     .find_map(|room| room.location.clone())
             });
-            hydra_loot::start(
-                handle,
-                ledger,
-                hydra_ledger::Who::new(instance, name),
-                Some(account.to_owned()).filter(|account| !account.is_empty()),
-                Some(town_of),
-            );
+            if records(Recorder::Loot) {
+                hydra_loot::start(
+                    handle,
+                    ledger,
+                    hydra_ledger::Who::new(instance, name),
+                    Some(account.to_owned()).filter(|account| !account.is_empty()),
+                    Some(town_of),
+                );
+            }
         }
-        crate::cstats_command::start_recording(handle, hydra_ledger::Who::new(instance, name));
+        if records(Recorder::Combat) {
+            crate::cstats_command::start_recording(handle, hydra_ledger::Who::new(instance, name));
+        }
     }
 }
 

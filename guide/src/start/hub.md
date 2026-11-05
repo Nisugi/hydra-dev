@@ -42,7 +42,8 @@ everything with the other closed.
 - **Editors**: a list of every editor, each a page of the **Editors**
   window: Keybinds, Macros, Aliases, Hotbars, Themes, Triggers, the
   Controller, Packs, Icons and Cards. **Cards** is the design every character's card
-  is drawn from, which parts it shows and where. A trigger answers what
+  is drawn from, which parts it shows and where; a value from the game
+  state on it takes a colour for its words and one behind them. A trigger answers what
   the game says: it colours or hides a line, plays a sound, shows a
   banner, starts a timer or sends a command. **Packs** are pictures to
   fetch: frames, the Injuries doll, compasses. From a play window, an

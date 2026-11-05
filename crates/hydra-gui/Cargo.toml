@@ -31,6 +31,8 @@ hydra-ledger = { path = "../hydra-ledger" }
 hydra-report = { path = "../hydra-report" }
 hydra-exp = { path = "../hydra-exp" }
 hydra-rewards = { path = "../hydra-rewards" }
+# Enhancive items tracked: its reports, listed in the Reports window.
+hydra-enhancives = { path = "../hydra-enhancives" }
 hydra-silver = { path = "../hydra-silver" }
 hydra-loot = { path = "../hydra-loot" }
 hydra-combat-log = { path = "../hydra-combat-log" }

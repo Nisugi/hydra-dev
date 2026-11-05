@@ -4,14 +4,15 @@
 //! the Voln favor) and bars under them (the vitals, the next level, the
 //! mind, the stance, the burden, the profession's resource, a sorcerer's
 //! shadow essence, how far to the experience cap, the next ascension
-//! point). Each row is on or off
-//! on the widget's page.
+//! point). Each row is on or off on the widget's page, and each bar's fill
+//! is the theme's or a colour chosen there.
 //!
 //! The vitals, the mind, the stance, the burden, the next level, the
 //! resources, the favor and the room are the model's. The day's numbers
 //! are the ledger's: [`Facts`] read from it by whoever draws the panel, no
 //! oftener than [`FACTS_EVERY`], so a frame never waits on the database.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use hydra_ledger::{Error, Reader, TransactionKind, Who};
@@ -81,7 +82,14 @@ pub struct UberbarLook {
     /// How far to the experience cap, as a percent.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub percent_capped: bool,
+    /// A colour chosen for a bar's fill, by the bar's key in [`BARS`]; a
+    /// bar not here is filled in the theme's colour.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub colors: BTreeMap<String, Rgb>,
 }
+
+/// A colour as red, green and blue, each 0 to 255.
+pub type Rgb = [u8; 3];
 
 const fn yes() -> bool {
     true
@@ -115,9 +123,78 @@ impl Default for UberbarLook {
             resources: true,
             shadow_essence: false,
             percent_capped: true,
+            colors: BTreeMap::new(),
         }
     }
 }
+
+/// Each bar a colour can be chosen for: its key, what a player calls it,
+/// and a line of what it is. The vitals are four bars, so four keys.
+pub const BARS: [(&str, &str, &str); 12] = [
+    (
+        "health",
+        "Health bar",
+        "The health bar's fill; empty, the theme's.",
+    ),
+    (
+        "mana",
+        "Mana bar",
+        "The mana bar's fill; empty, the theme's.",
+    ),
+    (
+        "stamina",
+        "Stamina bar",
+        "The stamina bar's fill; empty, the theme's.",
+    ),
+    (
+        "spirit",
+        "Spirit bar",
+        "The spirit bar's fill; empty, the theme's.",
+    ),
+    (
+        "ascension",
+        "Ascension bar",
+        "The next ascension point's fill; empty, the theme's level colour.",
+    ),
+    (
+        "next_level",
+        "Next level bar",
+        "The next level's fill; empty, the theme's level colour.",
+    ),
+    (
+        "mind",
+        "Mind bar",
+        "The mind's fill; empty, the theme's mind colour.",
+    ),
+    (
+        "stance",
+        "Stance bar",
+        "The stance's fill; empty, the theme's stance colour.",
+    ),
+    (
+        "encumbrance",
+        "Encumbrance bar",
+        "The burden's fill; empty, the theme's encumbrance colour.",
+    ),
+    (
+        "resources",
+        "Resources bars",
+        "The profession's resource bars' fill; empty, the theme's mind colour.",
+    ),
+    (
+        "shadow_essence",
+        "Shadow essence bar",
+        "The shadow essence's fill; empty, the theme's mana colour.",
+    ),
+    (
+        "percent_capped",
+        "Capped bar",
+        "The way to the cap's fill; empty, the theme's level colour.",
+    ),
+];
+
+/// What begins a page row that is a bar's colour, before the bar's key.
+pub const COLOR_PREFIX: &str = "color:";
 
 /// Each row, as the page names it: its key, what a player calls it, and a
 /// line of what it is.
@@ -229,6 +306,29 @@ impl UberbarLook {
         Ok(())
     }
 
+    /// The colour chosen for the bar `bar` names; none, the theme's.
+    #[must_use]
+    pub fn color(&self, bar: &str) -> Option<Rgb> {
+        self.colors.get(bar).copied()
+    }
+
+    /// The bar `bar` names filled in `color`; or the theme's again with
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// A key that names no bar.
+    pub fn set_color(&mut self, bar: &str, color: Option<Rgb>) -> Result<(), String> {
+        if !BARS.iter().any(|(key, _, _)| *key == bar) {
+            return Err(format!("The Uberbar has no bar {bar}."));
+        }
+        match color {
+            Some(color) => self.colors.insert(bar.to_owned(), color),
+            None => self.colors.remove(bar),
+        };
+        Ok(())
+    }
+
     /// Whether any of the day's numbers is shown, so the ledger is read.
     #[must_use]
     pub const fn wants_facts(&self) -> bool {
@@ -322,6 +422,27 @@ mod tests {
         assert!(look.set("doll", Some(true)).is_err());
         let written = serde_json::to_string(&look).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(written, "{}", "every default row is left out of the file");
+    }
+
+    #[test]
+    fn every_bar_takes_a_colour_and_gives_it_back() {
+        let mut look = UberbarLook::default();
+        for (bar, _, _) in BARS {
+            assert_eq!(look.color(bar), None, "{bar} starts as the theme's");
+            look.set_color(bar, Some([1, 2, 3]))
+                .unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(look.color(bar), Some([1, 2, 3]), "{bar}");
+            let written = serde_json::to_string(&look).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(written, format!("{{\"colors\":{{\"{bar}\":[1,2,3]}}}}"));
+            look.set_color(bar, None).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(look.color(bar), None, "{bar} back to the theme's");
+        }
+        assert!(
+            look.set_color("favor", Some([0, 0, 0])).is_err(),
+            "favor is a label"
+        );
+        let written = serde_json::to_string(&look).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(written, "{}", "no colour chosen writes nothing");
     }
 
     #[test]

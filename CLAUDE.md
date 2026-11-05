@@ -42,6 +42,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-rewards` | the daily login reward: the game's two login lines recorded once a character a day (Eastern), and reported on (`.rewards`) |
 | `hydra-loot` | loot recorded: items as things, one row however many ids the game gives one, and what happened to each (searched, mugged, found, boxed, appraised, sold) |
 | `hydra-silver` | silver and bounty points: every deposit, withdrawal, fee and bounty the teller, the locksmith and the bounty office state, kept in the ledger and reported on (`.silver`) |
+| `hydra-enhancives` | enhancive items tracked: every charge lost and charged-until time the list states, kept in the ledger, their rate and run-out reported on (`.enhancives`); the list asked for quietly when the room is calm |
 | `hydra-combat-log` | combat recorded: every attack, flare, hit and status the reader found, kept as hunts in the ledger, and reported on (`.cstats`) |
 | `hydra-import` | a recording read back into the ledger: every hunt and pulse a `.bytes` file holds, never twice (`hydra import`) |
 | `hydra-lookout` | the lookout: every line not yet learned, put in its own stream, so a script check stands out (`.lookout`) |

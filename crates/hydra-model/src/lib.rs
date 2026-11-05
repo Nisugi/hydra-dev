@@ -22,6 +22,9 @@ pub use state::bounty::{Task, TaskKind};
 pub use state::character::blocks::InfoReport;
 pub use state::character::body::{Body, InjuryMode, Track};
 pub use state::character::enhancive::{Bonus, EnhanciveLine, EnhanciveTotals, Resource, Section};
+pub use state::character::enhancive_items::{
+    Charged, Charges, EnhanciveItem, EnhanciveItems, Poured,
+};
 pub use state::character::experience::{Encumbrance, Experience};
 pub use state::character::injured::{Able, Injuries};
 pub use state::character::psm::cost::{

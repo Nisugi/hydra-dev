@@ -15,7 +15,9 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
-use hydra_board::uberbar::{CAP_EXPERIENCE, FACTS_EVERY, Facts, UberbarLook, grouped};
+use hydra_board::uberbar::{
+    BARS, CAP_EXPERIENCE, COLOR_PREFIX, FACTS_EVERY, Facts, UberbarLook, grouped,
+};
 use hydra_model::GameState;
 use hydra_ui::settings::{Row, RowKind, Value};
 use hydra_ui::widget::LINE;
@@ -76,7 +78,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: Option<&GameState>, shown: &Uberbar
             ui.set_min_width(ui.available_width());
             labels(ui, state, shown);
             if look.vitals {
-                vitals(ui, state);
+                vitals(ui, state, look);
             }
         });
     });
@@ -94,6 +96,13 @@ fn row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
         egui::Layout::top_down(egui::Align::Min),
         add,
     );
+}
+
+/// The fill of the bar `bar` names: the colour chosen for it on the page,
+/// or the theme's `token`.
+fn fill(ui: &egui::Ui, look: &UberbarLook, bar: &str, token: T) -> egui::Color32 {
+    look.color(bar)
+        .map_or_else(|| theme::color(ui.ctx(), token), theme::rgb)
 }
 
 /// A bar that says `text` and nothing else, `percent` full in `color`.
@@ -151,14 +160,14 @@ fn labels(ui: &mut egui::Ui, state: Option<&GameState>, shown: &UberbarShown) {
 }
 
 /// The four vitals under the labels, each saying its numbers alone.
-fn vitals(ui: &mut egui::Ui, state: Option<&GameState>) {
-    let vitals: [(VitalOf, T); 4] = [
-        (GameState::health, T::Health),
-        (GameState::mana, T::Mana),
-        (GameState::stamina, T::Stamina),
-        (GameState::spirit, T::Spirit),
+fn vitals(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
+    let vitals: [(VitalOf, &str, T); 4] = [
+        (GameState::health, "health", T::Health),
+        (GameState::mana, "mana", T::Mana),
+        (GameState::stamina, "stamina", T::Stamina),
+        (GameState::spirit, "spirit", T::Spirit),
     ];
-    for (vital, token) in vitals {
+    for (vital, key, token) in vitals {
         row(ui, |ui| {
             let amount = state.and_then(vital).map(|vital| Amount {
                 percent: vital.percent,
@@ -166,7 +175,7 @@ fn vitals(ui: &mut egui::Ui, state: Option<&GameState>) {
                 max: vital.max,
             });
             let bar = Bar::new("", amount)
-                .fill(theme::color(ui.ctx(), token))
+                .fill(fill(ui, look, key, token))
                 .says(Says {
                     label: false,
                     numbers: true,
@@ -191,7 +200,7 @@ fn bars(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
         );
         let percent = next.map(|next| 100u32.saturating_sub(next * 100 / ASCENSION_POINT));
         row(ui, |ui| {
-            worded_bar(ui, &text, percent, theme::color(ui.ctx(), T::Level));
+            worded_bar(ui, &text, percent, fill(ui, look, "ascension", T::Level));
         });
     }
     if look.next_level {
@@ -210,7 +219,7 @@ fn bars(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
             _ => "Next level ?".to_owned(),
         };
         row(ui, |ui| {
-            worded_bar(ui, &text, percent, theme::color(ui.ctx(), T::Level));
+            worded_bar(ui, &text, percent, fill(ui, look, "next_level", T::Level));
         });
     }
     if look.mind {
@@ -227,7 +236,7 @@ fn bars(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
         };
         let percent = experience.and_then(|e| e.mind_percent);
         row(ui, |ui| {
-            worded_bar(ui, &text, percent, theme::color(ui.ctx(), T::Mind));
+            worded_bar(ui, &text, percent, fill(ui, look, "mind", T::Mind));
         });
     }
     if look.stance {
@@ -236,7 +245,7 @@ fn bars(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
             .unwrap_or("Stance ?");
         let percent = character.and_then(|c| c.stance_percent);
         row(ui, |ui| {
-            worded_bar(ui, text, percent, theme::color(ui.ctx(), T::Stance));
+            worded_bar(ui, text, percent, fill(ui, look, "stance", T::Stance));
         });
     }
     if look.encumbrance {
@@ -245,12 +254,25 @@ fn bars(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
             .unwrap_or("Encumbrance ?");
         let percent = character.and_then(|c| c.encumbrance.percent);
         row(ui, |ui| {
-            worded_bar(ui, text, percent, theme::color(ui.ctx(), T::Encumbrance));
+            worded_bar(
+                ui,
+                text,
+                percent,
+                fill(ui, look, "encumbrance", T::Encumbrance),
+            );
         });
     }
     if look.resources {
-        resources(ui, state);
+        resources(ui, state, look);
     }
+    last_bars(ui, state, look);
+}
+
+/// The last bars across the panel: a sorcerer's shadow essence and the way
+/// to the cap.
+fn last_bars(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
+    let experience = state.map(|state| &state.character.experience);
+    let character = state.map(|state| &state.character);
     if look.shadow_essence
         && let Some(essence) = character.and_then(|c| c.standing.shadow_essence)
     {
@@ -260,7 +282,7 @@ fn bars(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
                 ui,
                 &text,
                 Some(u32::from(essence) * 20),
-                theme::color(ui.ctx(), T::Mana),
+                fill(ui, look, "shadow_essence", T::Mana),
             );
         });
     }
@@ -273,13 +295,18 @@ fn bars(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
         );
         let percent = hundredths.map(|h| u32::try_from(h / 100).unwrap_or(100));
         row(ui, |ui| {
-            worded_bar(ui, &text, percent, theme::color(ui.ctx(), T::Level));
+            worded_bar(
+                ui,
+                &text,
+                percent,
+                fill(ui, look, "percent_capped", T::Level),
+            );
         });
     }
 }
 
 /// The profession's resource, this week and in all, side by side.
-fn resources(ui: &mut egui::Ui, state: Option<&GameState>) {
+fn resources(ui: &mut egui::Ui, state: Option<&GameState>, look: &UberbarLook) {
     let amounts = state.and_then(|state| state.character.standing.resources);
     let half = (ui.available_width() - GAP) / 2.0;
     let one = |ui: &mut egui::Ui, held: Option<u32>, cap: u32| {
@@ -291,7 +318,7 @@ fn resources(ui: &mut egui::Ui, state: Option<&GameState>) {
         ui.allocate_ui_with_layout(
             egui::vec2(half, LINE),
             egui::Layout::top_down(egui::Align::Min),
-            |ui| worded_bar(ui, &text, percent, theme::color(ui.ctx(), T::Mind)),
+            |ui| worded_bar(ui, &text, percent, fill(ui, look, "resources", T::Mind)),
         );
     };
     ui.horizontal(|ui| {
@@ -301,30 +328,51 @@ fn resources(ui: &mut egui::Ui, state: Option<&GameState>) {
     });
 }
 
-/// The widget's page: a switch a row.
+/// The widget's page: a switch a row, then a colour a bar.
 pub(crate) fn rows(look: Option<&UberbarLook>) -> Vec<Row> {
     let default = UberbarLook::default();
     let now = look.cloned().unwrap_or_default();
-    hydra_board::uberbar::ROWS
-        .iter()
-        .map(|(key, label, help)| {
-            let on = now.shows(key);
-            Row {
-                key: (*key).to_owned(),
-                label: (*label).to_owned(),
-                help: (*help).to_owned(),
-                kind: RowKind::Toggle,
-                value: Value::On(on),
-                here: on != default.shows(key),
-                from: None,
-                needs: None,
-            }
-        })
-        .collect()
+    let switches = hydra_board::uberbar::ROWS.iter().map(|(key, label, help)| {
+        let on = now.shows(key);
+        Row {
+            key: (*key).to_owned(),
+            label: (*label).to_owned(),
+            help: (*help).to_owned(),
+            kind: RowKind::Toggle,
+            value: Value::On(on),
+            here: on != default.shows(key),
+            from: None,
+            needs: None,
+        }
+    });
+    let colors = BARS.iter().map(|(bar, label, help)| {
+        let chosen = now.color(bar);
+        Row {
+            key: format!("{COLOR_PREFIX}{bar}"),
+            label: (*label).to_owned(),
+            help: (*help).to_owned(),
+            kind: RowKind::Color,
+            value: Value::Text(chosen.map(crate::menu::hex).unwrap_or_default()),
+            here: chosen.is_some(),
+            from: None,
+            needs: None,
+        }
+    });
+    switches.chain(colors).collect()
 }
 
-/// The page's `key` set to `to`, `on` or `off`, or back to its own.
+/// The page's `key` set to `to`: a switch `on` or `off`, a bar's colour
+/// written as one; or back to its own.
 pub(crate) fn set(look: &mut UberbarLook, key: &str, to: Option<&str>) -> Result<(), String> {
+    if let Some(bar) = key.strip_prefix(COLOR_PREFIX) {
+        let color = match to.map(str::trim).filter(|to| !to.is_empty()) {
+            None => None,
+            Some(to) => {
+                Some(crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?)
+            }
+        };
+        return look.set_color(bar, color);
+    }
     let on = match to.map(str::trim) {
         Some("on") => Some(true),
         Some("off") => Some(false),
@@ -388,5 +436,44 @@ impl FactsKeeper {
                 .ok();
         }
         ctx.request_repaint_after(FACTS_EVERY);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page lists a colour row a bar after the switches; one set is
+    /// shown as its hex and marked as the widget's own, and cleared again
+    /// with nothing.
+    #[test]
+    fn a_bar_colour_is_a_page_row() {
+        let mut look = UberbarLook::default();
+        let page = rows(Some(&look));
+        let colours: Vec<&Row> = page
+            .iter()
+            .filter(|row| row.kind == RowKind::Color)
+            .collect();
+        assert_eq!(colours.len(), BARS.len());
+        assert!(
+            colours
+                .iter()
+                .all(|row| !row.here && row.value == Value::Text(String::new()))
+        );
+        set(&mut look, "color:mind", Some("#ff8800")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(look.color("mind"), Some([0xff, 0x88, 0x00]));
+        let row = rows(Some(&look))
+            .into_iter()
+            .find(|row| row.key == "color:mind")
+            .unwrap_or_else(|| panic!("the mind's colour row"));
+        assert!(row.here);
+        assert_eq!(row.value, Value::Text("#ff8800".to_owned()));
+        assert_eq!(
+            set(&mut look, "color:mind", Some("orange-ish")),
+            Err("`orange-ish` is not a colour.".to_owned())
+        );
+        set(&mut look, "color:mind", Some("")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(look.color("mind"), None);
+        assert!(set(&mut look, "color:favor", Some("#000000")).is_err());
     }
 }

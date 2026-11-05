@@ -238,8 +238,10 @@ impl Own {
         self.file.record_sessions.unwrap_or(RECORD_BY_DEFAULT)
     }
 
-    /// Whether a session started now keeps its player log: on unless
-    /// switched off.
+    /// Whether a character that has not chosen on its own Player log page
+    /// keeps its log: on unless switched off. The switch was Hydra's own
+    /// before it was each character's, and a file that turned it off is
+    /// honoured as their default.
     #[must_use]
     pub fn player_log(&self) -> bool {
         self.file.player_log.unwrap_or(true)
@@ -507,21 +509,6 @@ impl Own {
             takes: "the next time a character logs in".to_owned(),
             problem: self.page_problem(),
             rows: vec![
-                heading("Records"),
-                toggle(
-                    "player_log",
-                    "Player log",
-                    "Keep what each character reads, a file a day.",
-                    self.player_log(),
-                    self.file.player_log,
-                ),
-                toggle(
-                    "record_sessions",
-                    "Record sessions",
-                    "Write each session's raw game stream to a .bytes file in the logs folder, for hydra import to read back. On in a development build, off in a release; HYDRA_RECORD=1 or 0 overrides it.",
-                    self.record_sessions(),
-                    self.file.record_sessions,
-                ),
                 heading("Web page"),
                 toggle(
                     "web_page",
@@ -1443,17 +1430,30 @@ pub fn updates(data: &Path) -> (bool, bool) {
     (own.checks_for_updates(), own.updates_on_its_own())
 }
 
-/// Whether a session started now with `data` as its data folder keeps its
-/// player log: on unless the hub's switch turned it off.
+/// Whether a character with no choice of its own keeps its player log: on
+/// unless the window's file turned it off, from when the switch was
+/// Hydra's own.
 #[must_use]
 pub fn keeps_player_log(data: &Path) -> bool {
     Own::load(data).player_log()
 }
 
-/// Whether a session started now with `data` as its data folder records its
-/// raw stream to `.bytes`: `HYDRA_RECORD` when it is set to `1` or `0`,
-/// else the window's file, else on in a development build and off in a
-/// release one.
+/// Whether a character that has not chosen on its own Logs page records
+/// its sessions: `HYDRA_RECORD` when it is set to `1` or `0`, else on in a
+/// development build and off in a release one.
+#[must_use]
+pub fn records_by_default() -> bool {
+    match std::env::var(RECORD_ENV).as_deref().map(str::trim) {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => RECORD_BY_DEFAULT,
+    }
+}
+
+/// Whether the window's file records sessions: `HYDRA_RECORD` when it is
+/// set to `1` or `0`, else the file, else on in a development build and
+/// off in a release one. The switch is each character's now, on its Logs
+/// page; the file's key is read so an older file still opens.
 #[must_use]
 pub fn records_sessions(data: &Path) -> bool {
     match std::env::var(RECORD_ENV).as_deref().map(str::trim) {
@@ -1516,14 +1516,7 @@ mod tests {
                 .map(|row| row.key.as_str())
                 .collect()
         };
-        for key in [
-            "player_log",
-            "record_sessions",
-            "web_page",
-            "zoom",
-            "volume",
-            "graphics",
-        ] {
+        for key in ["web_page", "zoom", "volume", "graphics"] {
             assert!(keys(0).contains(&key), "{key} on General");
         }
         assert!(!keys(0).contains(&"theme"), "the theme is the Hub's");

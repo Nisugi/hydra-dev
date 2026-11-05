@@ -24,8 +24,8 @@ use rusqlite::Connection;
 
 pub use reader::Reader;
 pub use row::{
-    Pulse, Reward, Row, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Transaction,
-    TransactionKind, Who,
+    EnhanciveEvent, EnhanciveReading, Pulse, Reward, Row, Snapshot, SnapshotKind, Source, Stamp,
+    StoreVisit, Transaction, TransactionKind, Who,
 };
 pub use writer::Writer;
 
@@ -491,6 +491,27 @@ const MIGRATIONS: &[&str] = &[
     // 13: a word more on an event: what a failed skinning ruined
     // (`skin_failed`, `subject` the creature).
     "ALTER TABLE loot_events ADD COLUMN note TEXT;",
+    // 14: enhancive items as `inventory enhancive list` states them, one
+    // row an item each time something of it changed: first seen, a charge
+    // lost, its charged-until time moved, the benefits switched on or off,
+    // or gone from the list. A rate is counted over the rows.
+    "CREATE TABLE enhancive_readings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        game_time INTEGER,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        name TEXT NOT NULL,
+        noun TEXT,
+        place TEXT NOT NULL,
+        current INTEGER,
+        max INTEGER,
+        expires_at INTEGER,
+        expires_said TEXT,
+        active INTEGER,
+        event TEXT NOT NULL
+    );
+    CREATE INDEX enhancive_readings_who ON enhancive_readings(instance, character, id);",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the
@@ -812,6 +833,26 @@ const REPAIRS: &[(&str, &str)] = &[
             at INTEGER NOT NULL,
             PRIMARY KEY (instance, character, position)
         );",
+    ),
+    (
+        "enhancive_readings",
+        "CREATE TABLE enhancive_readings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        game_time INTEGER,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        name TEXT NOT NULL,
+        noun TEXT,
+        place TEXT NOT NULL,
+        current INTEGER,
+        max INTEGER,
+        expires_at INTEGER,
+        expires_said TEXT,
+        active INTEGER,
+        event TEXT NOT NULL
+    );
+    CREATE INDEX enhancive_readings_who ON enhancive_readings(instance, character, id);",
     ),
 ];
 

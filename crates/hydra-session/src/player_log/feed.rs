@@ -213,6 +213,15 @@ impl Capture {
 /// is read without them: every feed is written.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LogSettings {
+    /// Whether the character's log is kept at all; unset, Hydra's own
+    /// switch decides, which is on unless turned off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<bool>,
+    /// Whether the character's sessions are recorded, the raw game stream
+    /// to a `.bytes` file; unset, Hydra's own switch decides: on in a
+    /// development build, off in a release, `HYDRA_RECORD` over either.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_sessions: Option<bool>,
     /// How closed days are kept; monthly when the file does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<super::archive::Archive>,

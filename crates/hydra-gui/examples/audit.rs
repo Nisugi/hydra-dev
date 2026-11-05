@@ -107,6 +107,7 @@ fn main() {
             "rewards" => hydra_rewards::run(&ledger, &who, &cmd, now),
             "silver" => hydra_silver::run(&ledger, &who, &cmd, now),
             "loot" => hydra_loot::run(&ledger, &who, &cmd, now),
+            "enhancives" => hydra_enhancives::run(&ledger, &who, &cmd, now),
             _ => hydra_combat_log::run(&ledger, &who, &cmd),
         };
         let ms = t.elapsed().as_millis();

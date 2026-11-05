@@ -36,7 +36,13 @@ pub fn supervised_with(
     // The character's facts and the learned menu dictionary, kept across
     // restarts.
     .with_store(data.clone());
-    if hydra_board::records_sessions(&data) {
+    // Each switch the character's own, from its Logs page.
+    let roster_name = format!("{}:{}", login.game_code, login.character);
+    let settings = crate::pages::log_settings(&data, &roster_name);
+    if settings
+        .record_sessions
+        .unwrap_or_else(hydra_board::records_by_default)
+    {
         let mut redactions = Redactions::new();
         redactions.account_of(&login.account, &login.character);
         let dir = hydra_net::log_dir().join(hydra_net::date_dir());
@@ -60,9 +66,7 @@ pub fn supervised_with(
     }
     session = session.with_stream_rules(rules.clone());
     session = session.with_shots(shots(), &login.character);
-    if hydra_board::keeps_player_log(&data) {
-        let roster_name = format!("{}:{}", login.game_code, login.character);
-        let settings = crate::pages::log_settings(&data, &roster_name);
+    if settings.kept.unwrap_or(true) {
         session = session.with_player_log(
             player_log(
                 &format!("{}:{}", login.game_code, login.character),
