@@ -1,7 +1,7 @@
 # Hydra for macOS on Apple silicon: the binaries zipped on their own, and a
 # Hydra.app on a dmg. With the Developer ID secrets set, both are signed
 # with the hardened runtime, notarized and the dmg stapled; without them
-# the same files ship unsigned, with a warning. Called by release.yml, or
+# the app is signed ad hoc, with a warning. Called by release.yml, or
 # run by hand to try one platform alone.
 #
 # Secrets for signing: DEVELOPER_ID_P12_BASE64 and DEVELOPER_ID_P12_PASSWORD
@@ -57,7 +57,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::DEVELOPER_ID_P12_BASE64 not set - shipping unsigned macOS files"
+            echo "::warning::DEVELOPER_ID_P12_BASE64 not set - shipping ad hoc signed macOS files"
           fi
 
       - name: Import the Developer ID certificate into a temporary keychain
@@ -131,6 +131,17 @@ jobs:
           # The app's second program signed inside it before the app is.
           codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" work/Hydra.app/Contents/MacOS/hydra-tui
           codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" work/Hydra.app
+
+      # The linker's own signature covers the program alone, not the bundle
+      # around it, and Apple silicon calls such an app damaged: without a
+      # Developer ID the app is signed ad hoc, its second program first.
+      - name: Sign the app ad hoc
+        if: steps.signing.outputs.enabled != 'true'
+        run: |
+          set -euo pipefail
+          codesign --force --sign - work/Hydra.app/Contents/MacOS/hydra-tui
+          codesign --force --sign - work/Hydra.app
+          codesign --verify --deep --strict work/Hydra.app
 
       - name: Package the zip and the dmg
         run: |
