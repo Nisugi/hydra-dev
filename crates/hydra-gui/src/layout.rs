@@ -182,6 +182,10 @@ pub(crate) struct Layout {
     /// on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) uberbars: BTreeMap<u32, hydra_board::uberbar::UberbarLook>,
+    /// Each of a widget's rows' looks, by the widget's id, for a widget of
+    /// several rows, when the player chose on its page.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) row_looks: BTreeMap<u32, hydra_board::rows::RowLooks>,
     /// Each Enhancive timers widget's look, by the widget's id, when the
     /// player chose on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -239,6 +243,10 @@ pub(crate) struct Layout {
     /// theme: chosen on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) faces: BTreeMap<u32, hydra_ui::theme::Face>,
+    /// Each widget's own colours, by the widget's id: its words, the
+    /// ground behind it, a border; chosen on its page.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) colours: BTreeMap<u32, hydra_board::colours::Colours>,
     /// Its four drawers (`drawers.rs`).
     #[serde(default, skip_serializing_if = "Drawers::is_default")]
     pub(crate) drawers: Drawers,
@@ -404,6 +412,7 @@ impl Layout {
             dolls: BTreeMap::new(),
             uberbars: BTreeMap::new(),
             enhancive_timers: BTreeMap::new(),
+            row_looks: BTreeMap::new(),
             circles: None,
             indicator_style: None,
             every_indicator: crate::widget::EveryIndicator::default(),
@@ -420,6 +429,7 @@ impl Layout {
             chips: BTreeMap::new(),
             minimaps: BTreeMap::new(),
             faces: BTreeMap::new(),
+            colours: BTreeMap::new(),
             indicators: BTreeMap::new(),
             customs: BTreeMap::new(),
             compasses: BTreeMap::new(),

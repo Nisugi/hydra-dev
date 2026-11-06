@@ -221,23 +221,17 @@ pub fn preset_token(name: &str) -> Option<Token> {
 }
 
 /// A line the game gave to send on a click, checked: one line, no control
-/// characters, and not marked as Hydra's or Lich's (`symbols`), which a
-/// line from the game -- or from anyone between it and here, the stream
-/// being plain text -- must not be able to run. Its own `_` commands
-/// (`_menu`, `_drag`) are the game's, and go.
+/// characters, so one click never sends two commands. It goes as a typed
+/// line would, a Hydra or Lich command included: a Lich script's link
+/// carries its own commands, and Hydra cannot tell its line from the
+/// game's.
 ///
 /// # Errors
 ///
 /// Why it is not sent, for the player.
-pub fn game_line(line: &str, (hydra, lich): (char, char)) -> Result<&str, String> {
+pub fn game_line(line: &str) -> Result<&str, String> {
     if line.chars().any(char::is_control) {
         return Err(format!("the game's {line:?} is more than one line."));
-    }
-    let start = line.trim_start().chars().next();
-    if start == Some(hydra) || start == Some(lich) {
-        return Err(format!(
-            "the game's {line:?} is marked as Hydra's or Lich's, which it cannot run."
-        ));
     }
     Ok(line)
 }

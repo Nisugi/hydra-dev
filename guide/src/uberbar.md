@@ -31,12 +31,20 @@ the bars, each with the words the Lich uberbar gave it:
 | Shadow essence | `Essence 3/5`, off until you turn it on |
 | Capped | `12.34 % Capped`, once `experience` has told the total |
 
-Every row is a switch on the widget's own page, so the panel shows what you
-want and no more. Under the switches, a colour a bar: each bar is filled in
-the theme's colour until you pick one there, the four vitals each their own,
-and an emptied colour is the theme's again. The day's numbers come from the ledger, read every ten
-seconds off the window's thread; the rest is the game's, live. The doll
-wears the picture of your first Injuries widget, when you have one.
+Every row has a fold of its own on the widget's page, the day's numbers
+under one heading and the bars under another, so the panel shows what you
+want and no more. In a row's fold: whether it is shown, whether it says its
+label, a label of your own, whether it says its numbers and, for a bar, its
+percent; then its colours: a bar's fill, a colour by amount (from each
+place up, that colour, blending between places or stepping), the words'
+colour and a ground behind it. A last fold, **All rows**, sets the same for
+every row at once, and a row's own fold overrides it. What no fold sets is
+the panel's own way: a label its name and number, a vital its numbers
+alone, a bar across the panel its words alone, every bar in the theme's
+colour. The mind's fold also holds the field experience switch. The day's
+numbers come from the ledger, read every ten seconds off the window's
+thread; the rest is the game's, live. The doll wears the picture of your
+first Injuries widget, when you have one.
 
 The panel follows uberbar_eo's layout, so a Lich window can go. What it
 does not have: the script's debug lines, and its loud experience report.

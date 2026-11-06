@@ -68,8 +68,8 @@ pub(crate) enum Asked {
         id: String,
     },
     /// Send this line the game gave -- a link's command, a dialog's button,
-    /// an object menu's entry -- once checked ([`game_line`]): one line, and
-    /// never Hydra's or Lich's.
+    /// an object menu's entry -- once checked ([`game_line`]): one line, a
+    /// Hydra or Lich command included.
     FromGame(String),
     /// Send this line as `Send` does: a menu asked for on a click, which the
     /// player did not type, and the story does not echo (`_menu`).

@@ -117,12 +117,22 @@ pub struct GameState {
     pub right_hand: Hand,
     /// `<roundTime value=>`: the server second the roundtime ends.
     pub roundtime_ends: Option<u32>,
+    /// How many seconds the roundtime was set for, as `<roundTime>` came:
+    /// what a bar counting it down is full at. `None` until one has come
+    /// with the clock known.
+    pub roundtime_length: Option<u32>,
     /// `<castTime value=>`: the server second a cast's roundtime ends. Apart
     /// from [`Self::roundtime_ends`]: the two run at once and end apart.
     pub cast_time_ends: Option<u32>,
+    /// How many seconds the cast roundtime was set for, as
+    /// [`Self::roundtime_length`] is.
+    pub cast_time_length: Option<u32>,
     /// The server second the character's stun ends, by the rounds the game
     /// gave; `None` when none was told.
     pub stun_ends: Option<u32>,
+    /// How many seconds the stun was set for, from the rounds the game
+    /// gave, lengthened as a stun is.
+    pub stun_length: Option<u32>,
     /// Where the character aims, `right eye`; `None` when it aims at nothing
     /// or has not said.
     pub aiming: Option<String>,
@@ -329,8 +339,8 @@ impl GameState {
                 self.right_hand = Hand::read(item, link.as_ref());
                 self.loot_holds(&self.right_hand.clone());
             }
-            Frame::RoundTime { value } => self.roundtime_ends = Some(*value),
-            Frame::CastTime { value } => self.cast_time_ends = Some(*value),
+            Frame::RoundTime { value } => self.set_roundtime(*value),
+            Frame::CastTime { value } => self.set_cast_time(*value),
             Frame::Container { .. }
             | Frame::ClearContainer { .. }
             | Frame::DeleteContainer { .. }

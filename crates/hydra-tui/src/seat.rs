@@ -1348,14 +1348,13 @@ impl SeatScreen {
         link: RunLink,
         at: Option<(u16, u16)>,
         seat: &Seat,
-        context: &Context,
         remote: bool,
     ) -> Asked {
         let snapshot = seat.snapshot();
         let state = snapshot.as_ref().map(|snapshot| &snapshot.state);
         let mut asked = Asked::default();
         match link {
-            RunLink::Command { command } => from_game(seat, &command, context),
+            RunLink::Command { command } => from_game(seat, &command),
             RunLink::Url { href } => {
                 if remote {
                     let said = Notice::line(
@@ -1372,7 +1371,7 @@ impl SeatScreen {
                     .as_deref()
                     .and_then(|coord| link_command(coord, (&exist, &noun), state))
                 {
-                    from_game(seat, &command, context);
+                    from_game(seat, &command);
                     return asked;
                 }
                 let number = seat.next_menu();
@@ -2235,11 +2234,10 @@ fn followed<'a>(window: &crate::layout::Window, others: &'a [Arc<Seat>]) -> Opti
         .find(|other| crate::hub::roster_name(&other.game, &other.name).eq_ignore_ascii_case(name))
 }
 
-/// A line from the game -- a link's command -- checked and sent: never one
-/// marked as Hydra's or Lich's.
-fn from_game(seat: &Seat, line: &str, context: &Context) {
-    let symbols = seat.symbols(&context.data);
-    match hydra_ui::game_line(line, symbols) {
+/// A line from the game -- a link's command -- checked and sent: one line,
+/// a Hydra or Lich command included.
+fn from_game(seat: &Seat, line: &str) {
+    match hydra_ui::game_line(line) {
         Ok(line) => seat.send(line),
         Err(why) => {
             let said = Notice::line(NoticeKind::Warn, format!("Not sent: {why}"));
@@ -2714,22 +2712,16 @@ mod tests {
     /// answer to one is taken by that one alone.
     #[test]
     fn two_screens_on_one_character_take_only_their_own_menus() {
-        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
         let dir = folder("menus");
         let (seat, mut typed) = Seat::idle(1, "Ashryn");
-        let context = Context {
-            sessions: hydra_board::Sessions::default(),
-            runtime: runtime.handle().clone(),
-            data: dir.clone(),
-        };
         let object = |exist: &str, noun: &str| RunLink::Object {
             exist: exist.to_owned(),
             noun: noun.to_owned(),
             coord: None,
         };
         let (mut first, mut second) = (SeatScreen::new(1), SeatScreen::new(1));
-        first.clicked(object("101", "gem"), Some((5, 5)), &seat, &context, false);
-        second.clicked(object("202", "box"), Some((5, 5)), &seat, &context, false);
+        first.clicked(object("101", "gem"), Some((5, 5)), &seat, false);
+        second.clicked(object("202", "box"), Some((5, 5)), &seat, false);
         let asked: Vec<String> = std::iter::from_fn(|| typed.try_recv().ok()).collect();
         assert_eq!(
             asked,

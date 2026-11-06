@@ -970,7 +970,7 @@ fn an_effect_lists_rows_are_its_own_and_kept() {
         .get(&placed)
         .cloned()
         .expect("kept");
-    assert_eq!(rows.numbers, Some(true));
+    assert_eq!(rows.numbers, Some(crate::widget::effects::Said::Number));
     assert_eq!(rows.gap, Some(2));
     let mut change = |key: &str, to: Option<&str>| {
         harness

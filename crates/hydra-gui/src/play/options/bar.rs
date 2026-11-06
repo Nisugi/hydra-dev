@@ -204,17 +204,11 @@ pub(super) fn bar_rows(
         from: None,
         needs: None,
     };
-    let says = |key: &str, label: &str, help: &str, now: bool, default: bool| {
-        row(
-            key,
-            label,
-            help,
-            RowKind::Toggle,
-            Value::On(now),
-            now != default,
-        )
-    };
-    vec![
+    says_rows(now, default)
+        .into_iter()
+        .chain(clock.then(|| clock_row(now, default)))
+        .chain([
+        Row::heading("Bar"),
         row(
             "fills",
             "Fills",
@@ -242,6 +236,44 @@ pub(super) fn bar_rows(
             Value::Text(place_value(now.place)),
             now.place != default.place,
         ),
+    ])
+    .chain(image_rows(now, pictures))
+    .chain(emblems.map(|names| emblem_row(now, names)))
+    .chain([
+        Row::fold("Bar colours"),
+        row(
+            "color",
+            "Colour",
+            "Its fill's colour; empty, the theme's.",
+            RowKind::Color,
+            Value::Text(now.color.map(crate::menu::hex).unwrap_or_default()),
+            now.color.is_some(),
+        ),
+        thresholds_row(now, default),
+    ])
+    .chain(text_rows(now, default))
+    .map(|row| Row {
+        needs: rests_on(&row.key, now),
+        ..row
+    })
+    .collect()
+}
+
+/// What a bar shows, under its heading: its label, the game's word or its
+/// current/max, and its percent.
+fn says_rows(now: &Look, default: &Look) -> Vec<Row> {
+    let says = |key: &str, label: &str, help: &str, on: bool, default: bool| Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help: help.to_owned(),
+        kind: RowKind::Toggle,
+        value: Value::On(on),
+        here: on != default,
+        from: None,
+        needs: None,
+    };
+    vec![
+        Row::heading("Shows"),
         says(
             "label",
             "Says its label",
@@ -274,26 +306,7 @@ pub(super) fn bar_rows(
             now.says.percent,
             default.says.percent,
         ),
-        row(
-            "color",
-            "Colour",
-            "Its fill's colour; empty, the theme's.",
-            RowKind::Color,
-            Value::Text(now.color.map(crate::menu::hex).unwrap_or_default()),
-            now.color.is_some(),
-        ),
     ]
-    .into_iter()
-    .chain(text_rows(now, default))
-    .chain([thresholds_row(now, default)])
-    .chain(clock.then(|| clock_row(now, default)))
-    .chain(image_rows(now, pictures))
-    .chain(emblems.map(|names| emblem_row(now, names)))
-    .map(|row| Row {
-        needs: rests_on(&row.key, now),
-        ..row
-    })
-    .collect()
 }
 
 /// Why the row `key` of a bar looking as `now` does nothing now, when it
@@ -367,7 +380,8 @@ fn clock_row(now: &Look, default: &Look) -> Row {
     Row {
         key: "clock".to_owned(),
         label: "Clock".to_owned(),
-        help: "Just a clock: seconds to the earliest pulse, then below zero until it comes."
+        help: "Just the words, no bar: a roundtime's seconds left, or the pulse's seconds to \
+               its earliest, then below zero until it comes."
             .to_owned(),
         kind: RowKind::Toggle,
         value: Value::On(now.clock),

@@ -156,11 +156,14 @@ pub fn society(state: Option<&GameState>) -> String {
     }
 }
 
-/// One of the character's resources, as the Resources widget shows it.
+/// One figure of the character's, as a widget of several rows shows it:
+/// a resource of the Resources widget, a number of the Experience totals.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resource {
     /// An amount against its cap, drawn as a bar.
     Gauge {
+        /// Its name in a layout, which does not change: `weekly`.
+        key: &'static str,
         /// What it is.
         label: String,
         /// How much is held.
@@ -169,7 +172,74 @@ pub enum Resource {
         cap: u64,
     },
     /// An amount with no cap, said in a line.
-    Line(String),
+    Line {
+        /// Its name in a layout, which does not change: `suffused`.
+        key: &'static str,
+        /// What it is.
+        label: String,
+        /// How much is held.
+        amount: u64,
+    },
+}
+
+impl Resource {
+    /// Its name in a layout, which does not change.
+    #[must_use]
+    pub const fn key(&self) -> &'static str {
+        match self {
+            Resource::Gauge { key, .. } | Resource::Line { key, .. } => key,
+        }
+    }
+
+    /// What it is, as the game names it.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        match self {
+            Resource::Gauge { label, .. } | Resource::Line { label, .. } => label,
+        }
+    }
+
+    /// Whether it is drawn as a bar.
+    #[must_use]
+    pub const fn is_gauge(&self) -> bool {
+        matches!(self, Resource::Gauge { .. })
+    }
+}
+
+/// The experience numbers the game has told, as the Experience totals
+/// widget's rows: the field experience a bar against its most, the rest
+/// lines; none before the game has told any.
+#[must_use]
+pub fn experience_rows(state: &GameState) -> Vec<Resource> {
+    let experience = &state.character.experience;
+    let line = |key: &'static str, label: &str, amount: u64| Resource::Line {
+        key,
+        label: label.to_owned(),
+        amount,
+    };
+    let mut rows = Vec::new();
+    if let Some(total) = experience.total_experience {
+        rows.push(line("total", "Total", total));
+    }
+    if let (Some(field), Some(max)) = (experience.field_experience, experience.field_experience_max)
+    {
+        rows.push(Resource::Gauge {
+            key: "field",
+            label: "Field".to_owned(),
+            amount: field.into(),
+            cap: max.into(),
+        });
+    }
+    if let Some(ascension) = experience.ascension_experience {
+        rows.push(line("ascension", "Ascension", ascension));
+    }
+    if let Some(long_term) = experience.long_term_experience {
+        rows.push(line("long_term", "Long-term", long_term.into()));
+    }
+    if let Some(deeds) = experience.deeds {
+        rows.push(line("deeds", "Deeds", deeds.into()));
+    }
+    rows
 }
 
 /// The resource the character's profession gathers, and its kin, in the
@@ -177,28 +247,37 @@ pub enum Resource {
 #[must_use]
 pub fn resources(state: &GameState) -> Vec<Resource> {
     let standing = &state.character.standing;
-    let gauge = |label: String, amount: u64, cap: u64| Resource::Gauge { label, amount, cap };
+    let gauge = |key: &'static str, label: String, amount: u64, cap: u64| Resource::Gauge {
+        key,
+        label,
+        amount,
+        cap,
+    };
     let mut found = Vec::new();
     if let (Some(kind), Some(amounts)) = (standing.resource_type, standing.resources.as_ref()) {
         found.push(gauge(
+            "weekly",
             format!("{kind} this week"),
             amounts.weekly.into(),
             WEEKLY_CAP,
         ));
         found.push(gauge(
+            "total",
             format!("{kind} in all"),
             amounts.total.into(),
             TOTAL_CAP,
         ));
     }
     if let Some(suffused) = standing.suffused {
-        found.push(Resource::Line(format!(
-            "Suffused: {}",
-            grouped(suffused.into())
-        )));
+        found.push(Resource::Line {
+            key: "suffused",
+            label: "Suffused".to_owned(),
+            amount: suffused.into(),
+        });
     }
     if let Some(charges) = standing.covert_arts_charges {
         found.push(gauge(
+            "covert_arts",
             "Covert Arts charges".to_owned(),
             u64::try_from(charges).unwrap_or(0),
             COVERT_ARTS_CAP,
@@ -206,6 +285,7 @@ pub fn resources(state: &GameState) -> Vec<Resource> {
     }
     if let Some(essence) = standing.shadow_essence {
         found.push(gauge(
+            "shadow_essence",
             "Shadow essence".to_owned(),
             essence.into(),
             SHADOW_ESSENCE_CAP,
@@ -356,10 +436,42 @@ mod tests {
         assert_eq!(training(Some(&state)), "PTPs 1,234 · MTPs 5");
         assert_eq!(experience(&state), ["Total 68,809,898", "Deeds 3"]);
         assert_eq!(
+            experience_rows(&state),
+            [
+                Resource::Line {
+                    key: "total",
+                    label: "Total".to_owned(),
+                    amount: 68_809_898,
+                },
+                Resource::Line {
+                    key: "deeds",
+                    label: "Deeds".to_owned(),
+                    amount: 3,
+                },
+            ]
+        );
+        state.character.experience.field_experience = Some(988);
+        state.character.experience.field_experience_max = Some(1405);
+        assert_eq!(
+            experience_rows(&state)[1],
+            Resource::Gauge {
+                key: "field",
+                label: "Field".to_owned(),
+                amount: 988,
+                cap: 1405,
+            },
+            "the field experience is a bar against its most"
+        );
+        assert_eq!(
             resources(&state),
             [
-                Resource::Line("Suffused: 12,000".to_owned()),
+                Resource::Line {
+                    key: "suffused",
+                    label: "Suffused".to_owned(),
+                    amount: 12_000,
+                },
                 Resource::Gauge {
+                    key: "shadow_essence",
                     label: "Shadow essence".to_owned(),
                     amount: 2,
                     cap: 5,

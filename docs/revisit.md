@@ -439,7 +439,8 @@ heading held in it, not over rooms alone. Open with it:
   [trigger]` opens it. Built, not run live.
 - **The Uberbar widget** (`hydra_board::uberbar`, `hydra-gui`'s
   `widget/uberbar.rs`): the doll with the day's labels beside it and the
-  bars under them, each row a switch on its page; the day's numbers read
+  bars under them, each row a look of its own on its page
+  (`hydra_board::rows`); the day's numbers read
   from the ledger every ten seconds on a thread of their own
   (`FactsKeeper`), the rest the model's. Built, not run live. The doll
   wears the first Injuries widget's picture, not one of its own. Not on

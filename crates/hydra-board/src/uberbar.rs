@@ -4,8 +4,9 @@
 //! the Voln favor) and bars under them (the vitals, the next level, the
 //! mind, the stance, the burden, the profession's resource, a sorcerer's
 //! shadow essence, how far to the experience cap, the next ascension
-//! point). Each row is on or off on the widget's page, and each bar's fill
-//! is the theme's or a colour chosen there.
+//! point). Each row has a look of its own on the widget's page: on or
+//! off, its label, its colours, and a bar's fill, the theme's or chosen
+//! there, or by how full it is.
 //!
 //! The vitals, the mind, the stance, the burden, the next level, the
 //! resources, the favor and the room are the model's. The day's numbers
@@ -18,74 +19,70 @@ use std::time::Duration;
 use hydra_ledger::{Error, Reader, TransactionKind, Who};
 use serde::{Deserialize, Serialize};
 
+use crate::rows::{RowLook, RowLooks};
+
 /// How often the day's numbers are read from the ledger at most.
 pub const FACTS_EVERY: Duration = Duration::from_secs(10);
 
 /// Total experience at the cap, against which the capped percent is said.
 pub const CAP_EXPERIENCE: u64 = 7_572_500;
 
-/// Which rows the panel shows, as chosen on its page.
+/// The panel's look, as chosen on its page: each row's look
+/// (`crate::rows`), its own way being shown, saying what the row says;
+/// and whether the field experience is said on the mind's bar.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each is a switch on the page, and reads as one"
-)]
+#[serde(from = "Written")]
 pub struct UberbarLook {
-    /// Today's experience gained.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub today: bool,
-    /// The rate an hour, over today's pulses.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub per_hour: bool,
-    /// What the last pulse brought.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub pulse: bool,
-    /// The room's number.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub room: bool,
-    /// Today's silver, in less out.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub silver: bool,
-    /// Today's bounty points.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub bounty: bool,
-    /// The Voln favor, when the character has any.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub favor: bool,
-    /// The four vitals as bars.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub vitals: bool,
-    /// How near the next ascension point.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub ascension: bool,
-    /// How near the next level.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub next_level: bool,
-    /// The mind's fill.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub mind: bool,
     /// The field experience, in numbers, on the mind's bar.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub field_experience: bool,
-    /// The stance.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub stance: bool,
-    /// The burden.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub encumbrance: bool,
-    /// The profession's resource, this week and in all.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub resources: bool,
-    /// A sorcerer's shadow essence, out of five.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub shadow_essence: bool,
-    /// How far to the experience cap, as a percent.
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub percent_capped: bool,
-    /// A colour chosen for a bar's fill, by the bar's key in [`BARS`]; a
-    /// bar not here is filled in the theme's colour.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub colors: BTreeMap<String, Rgb>,
+    /// Each row's look, by its key in [`ROWS`].
+    #[serde(default, skip_serializing_if = "RowLooks::is_unset")]
+    pub rows: RowLooks,
+}
+
+/// The look as a layout file writes it, or once wrote it: a switch a row
+/// and a colour a bar, which are read in as the rows' looks.
+#[derive(Default, Deserialize)]
+struct Written {
+    #[serde(default = "yes")]
+    field_experience: bool,
+    #[serde(default)]
+    rows: RowLooks,
+    #[serde(flatten)]
+    switches: BTreeMap<String, bool>,
+    #[serde(default)]
+    colors: BTreeMap<String, Rgb>,
+}
+
+impl From<Written> for UberbarLook {
+    fn from(written: Written) -> Self {
+        let mut rows = written.rows;
+        for (key, on) in written.switches {
+            let keys: &[&str] = if key == "vitals" {
+                &["health", "mana", "stamina", "spirit"]
+            } else if ROWS.iter().any(|(each, ..)| *each == key) {
+                &[key.as_str()]
+            } else {
+                continue;
+            };
+            for key in keys {
+                let row = rows.rows.entry((*key).to_owned()).or_default();
+                row.shown.get_or_insert(on);
+            }
+        }
+        for (key, color) in written.colors {
+            if ROWS.iter().any(|(each, _, _, bar)| *each == key && *bar) {
+                let row = rows.rows.entry(key).or_default();
+                row.color.get_or_insert(color);
+            }
+        }
+        rows.rows.retain(|_, row| *row != RowLook::default());
+        Self {
+            field_experience: written.field_experience,
+            rows,
+        }
+    }
 }
 
 /// A colour as red, green and blue, each 0 to 255.
@@ -106,233 +103,101 @@ fn is_yes(on: &bool) -> bool {
 impl Default for UberbarLook {
     fn default() -> Self {
         Self {
-            today: true,
-            per_hour: true,
-            pulse: true,
-            room: true,
-            silver: true,
-            bounty: true,
-            favor: true,
-            vitals: true,
-            ascension: true,
-            next_level: true,
-            mind: true,
             field_experience: true,
-            stance: true,
-            encumbrance: true,
-            resources: true,
-            shadow_essence: false,
-            percent_capped: true,
-            colors: BTreeMap::new(),
+            rows: RowLooks::default(),
         }
     }
 }
 
-/// Each bar a colour can be chosen for: its key, what a player calls it,
-/// and a line of what it is. The vitals are four bars, so four keys.
-pub const BARS: [(&str, &str, &str); 12] = [
-    (
-        "health",
-        "Health bar",
-        "The health bar's fill; empty, the theme's.",
-    ),
-    (
-        "mana",
-        "Mana bar",
-        "The mana bar's fill; empty, the theme's.",
-    ),
-    (
-        "stamina",
-        "Stamina bar",
-        "The stamina bar's fill; empty, the theme's.",
-    ),
-    (
-        "spirit",
-        "Spirit bar",
-        "The spirit bar's fill; empty, the theme's.",
-    ),
-    (
-        "ascension",
-        "Ascension bar",
-        "The next ascension point's fill; empty, the theme's level colour.",
-    ),
-    (
-        "next_level",
-        "Next level bar",
-        "The next level's fill; empty, the theme's level colour.",
-    ),
-    (
-        "mind",
-        "Mind bar",
-        "The mind's fill; empty, the theme's mind colour.",
-    ),
-    (
-        "stance",
-        "Stance bar",
-        "The stance's fill; empty, the theme's stance colour.",
-    ),
-    (
-        "encumbrance",
-        "Encumbrance bar",
-        "The burden's fill; empty, the theme's encumbrance colour.",
-    ),
-    (
-        "resources",
-        "Resources bars",
-        "The profession's resource bars' fill; empty, the theme's mind colour.",
-    ),
-    (
-        "shadow_essence",
-        "Shadow essence bar",
-        "The shadow essence's fill; empty, the theme's mana colour.",
-    ),
-    (
-        "percent_capped",
-        "Capped bar",
-        "The way to the cap's fill; empty, the theme's level colour.",
-    ),
-];
-
-/// What begins a page row that is a bar's colour, before the bar's key.
-pub const COLOR_PREFIX: &str = "color:";
-
-/// Each row, as the page names it: its key, what a player calls it, and a
-/// line of what it is.
-pub const ROWS: [(&str, &str, &str); 17] = [
+/// Each row, as the page names it: its key, what a player calls it, a
+/// line of what it is, and whether it is a bar. The day's numbers first,
+/// then the bars.
+pub const ROWS: [(&str, &str, &str, bool); 19] = [
     (
         "today",
         "Today",
         "Experience gained since midnight, Eastern.",
+        false,
     ),
     (
         "per_hour",
         "AVG/Hr",
         "Experience an hour, over today's pulses.",
+        false,
     ),
-    ("pulse", "Pulse", "What the last pulse brought."),
-    ("room", "Room", "The room's number."),
+    ("pulse", "Pulse", "What the last pulse brought.", false),
+    ("room", "Room", "The room's number.", false),
     (
         "silver",
         "Silver",
         "Today's silver, in less out, from the ledger.",
+        false,
     ),
     (
         "bounty",
         "Bounty",
         "Today's bounty points, from the ledger.",
+        false,
     ),
     (
         "favor",
         "Favor",
         "The Voln favor, when the character has any.",
+        false,
     ),
-    (
-        "vitals",
-        "Vitals",
-        "Health, mana, stamina and spirit as bars.",
-    ),
+    ("health", "Health", "Health, as a bar.", true),
+    ("mana", "Mana", "Mana, as a bar.", true),
+    ("stamina", "Stamina", "Stamina, as a bar.", true),
+    ("spirit", "Spirit", "Spirit, as a bar.", true),
     (
         "ascension",
         "Ascension",
         "How near the next ascension point, and the points held.",
+        true,
     ),
-    ("next_level", "Next level", "How near the next level."),
-    ("mind", "Mind", "How full the mind is."),
-    (
-        "field_experience",
-        "Field experience on the mind",
-        "The field experience held, in numbers, on the mind's bar.",
-    ),
-    ("stance", "Stance", "The stance."),
-    ("encumbrance", "Encumbrance", "The burden."),
+    ("next_level", "Next level", "How near the next level.", true),
+    ("mind", "Mind", "How full the mind is.", true),
+    ("stance", "Stance", "The stance.", true),
+    ("encumbrance", "Encumbrance", "The burden.", true),
     (
         "resources",
         "Resources",
-        "The profession's resource, this week and in all.",
+        "The profession's resource, this week and in all, side by side.",
+        true,
     ),
     (
         "shadow_essence",
         "Shadow essence",
-        "A sorcerer's shadow essence, out of five.",
+        "A sorcerer's shadow essence, out of five, when the character has any.",
+        true,
     ),
     (
         "percent_capped",
         "Percent capped",
         "How far to the experience cap.",
+        true,
     ),
 ];
 
-impl UberbarLook {
-    /// The switch the page's `key` names.
-    fn switch(&mut self, key: &str) -> Option<&mut bool> {
-        Some(match key {
-            "today" => &mut self.today,
-            "per_hour" => &mut self.per_hour,
-            "pulse" => &mut self.pulse,
-            "room" => &mut self.room,
-            "silver" => &mut self.silver,
-            "bounty" => &mut self.bounty,
-            "favor" => &mut self.favor,
-            "vitals" => &mut self.vitals,
-            "ascension" => &mut self.ascension,
-            "next_level" => &mut self.next_level,
-            "mind" => &mut self.mind,
-            "field_experience" => &mut self.field_experience,
-            "stance" => &mut self.stance,
-            "encumbrance" => &mut self.encumbrance,
-            "resources" => &mut self.resources,
-            "shadow_essence" => &mut self.shadow_essence,
-            "percent_capped" => &mut self.percent_capped,
-            _ => return None,
-        })
-    }
+/// The page's sections: the row each begins at, and its name.
+pub const SECTIONS: [(&str, &str); 2] = [("today", "The day's numbers"), ("health", "Bars")];
 
-    /// Whether the row `key` names is on.
+/// The page's key for the field experience on the mind's bar.
+pub const FIELD_EXPERIENCE: &str = "field_experience";
+
+impl UberbarLook {
+    /// Whether the row `key` names is shown.
     #[must_use]
     pub fn shows(&self, key: &str) -> bool {
-        self.clone().switch(key).is_some_and(|on| *on)
-    }
-
-    /// The row `key` names set `on`; or back to its own when `on` is none.
-    ///
-    /// # Errors
-    ///
-    /// A key that names no row.
-    pub fn set(&mut self, key: &str, on: Option<bool>) -> Result<(), String> {
-        let shown = on.unwrap_or_else(|| Self::default().shows(key));
-        *self
-            .switch(key)
-            .ok_or_else(|| format!("The Uberbar has no row {key}."))? = shown;
-        Ok(())
-    }
-
-    /// The colour chosen for the bar `bar` names; none, the theme's.
-    #[must_use]
-    pub fn color(&self, bar: &str) -> Option<Rgb> {
-        self.colors.get(bar).copied()
-    }
-
-    /// The bar `bar` names filled in `color`; or the theme's again with
-    /// none.
-    ///
-    /// # Errors
-    ///
-    /// A key that names no bar.
-    pub fn set_color(&mut self, bar: &str, color: Option<Rgb>) -> Result<(), String> {
-        if !BARS.iter().any(|(key, _, _)| *key == bar) {
-            return Err(format!("The Uberbar has no bar {bar}."));
-        }
-        match color {
-            Some(color) => self.colors.insert(bar.to_owned(), color),
-            None => self.colors.remove(bar),
-        };
-        Ok(())
+        self.rows.of(key).shown
     }
 
     /// Whether any of the day's numbers is shown, so the ledger is read.
     #[must_use]
-    pub const fn wants_facts(&self) -> bool {
-        self.today || self.per_hour || self.pulse || self.silver || self.bounty
+    pub fn wants_facts(&self) -> bool {
+        ["today", "per_hour", "pulse", "silver", "bounty"]
+            .iter()
+            .any(|key| self.shows(key))
     }
 }
 
@@ -410,39 +275,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_row_switches_and_the_default_writes_nothing() {
+    fn every_row_is_shown_until_its_look_says_and_the_default_writes_nothing() {
         let mut look = UberbarLook::default();
-        for (key, _, _) in ROWS {
-            let was = look.shows(key);
-            look.set(key, Some(!was)).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!(look.shows(key), !was, "{key}");
-            look.set(key, None).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!(look.shows(key), was, "{key}");
+        for (key, ..) in ROWS {
+            assert!(look.shows(key), "{key}");
         }
-        assert!(look.set("doll", Some(true)).is_err());
+        assert!(look.wants_facts());
         let written = serde_json::to_string(&look).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(written, "{}", "every default row is left out of the file");
+        assert_eq!(written, "{}", "the default is left out of the file");
+        let rgb = |_: &str| None;
+        for key in ["today", "per_hour", "pulse", "silver", "bounty"] {
+            look.rows
+                .set(&format!("row:{key}:shown"), Some("off"), rgb)
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+        assert!(!look.wants_facts(), "no day's number shown, no ledger read");
     }
 
+    /// A layout written before the rows had looks: a switch a row and a
+    /// colour a bar, read in as the rows' looks; the vitals switch as four
+    /// rows'.
     #[test]
-    fn every_bar_takes_a_colour_and_gives_it_back() {
-        let mut look = UberbarLook::default();
-        for (bar, _, _) in BARS {
-            assert_eq!(look.color(bar), None, "{bar} starts as the theme's");
-            look.set_color(bar, Some([1, 2, 3]))
-                .unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!(look.color(bar), Some([1, 2, 3]), "{bar}");
-            let written = serde_json::to_string(&look).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!(written, format!("{{\"colors\":{{\"{bar}\":[1,2,3]}}}}"));
-            look.set_color(bar, None).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!(look.color(bar), None, "{bar} back to the theme's");
+    fn an_old_file_is_read_as_the_rows_looks() {
+        let look: UberbarLook = serde_json::from_str(
+            r#"{"vitals":false,"room":false,"shadow_essence":true,"field_experience":false,
+                "colors":{"mind":[1,2,3],"favor":[4,5,6]}}"#,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert!(!look.field_experience);
+        for key in ["health", "mana", "stamina", "spirit", "room"] {
+            assert!(!look.shows(key), "{key}");
         }
-        assert!(
-            look.set_color("favor", Some([0, 0, 0])).is_err(),
-            "favor is a label"
-        );
+        assert!(look.shows("shadow_essence") && look.shows("today"));
+        assert_eq!(look.rows.of("mind").color, Some([1, 2, 3]));
+        assert_eq!(look.rows.of("favor").color, None, "a label has no bar");
         let written = serde_json::to_string(&look).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(written, "{}", "no colour chosen writes nothing");
+        assert!(
+            written.contains(r#""rows":{"rows":{"health":{"shown":false}"#),
+            "{written}"
+        );
+        assert!(
+            !written.contains("vitals"),
+            "written in the new shape: {written}"
+        );
+        let again: UberbarLook = serde_json::from_str(&written).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(again, look);
     }
 
     #[test]

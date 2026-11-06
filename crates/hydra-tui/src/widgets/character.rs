@@ -408,13 +408,18 @@ fn resources(state: &GameState, seen: &Seen<'_>, width: u16) -> Vec<Row> {
     sheet::resources(state)
         .into_iter()
         .map(|resource| match resource {
-            Resource::Gauge { label, amount, cap } => gauge_row(
+            Resource::Gauge {
+                label, amount, cap, ..
+            } => gauge_row(
                 width,
                 (&label, &format!("{}/{}", grouped(amount), grouped(cap))),
                 Some(sheet::percent_of(amount, cap)),
                 (fill, colors),
             ),
-            Resource::Line(line) => vec![word(line, colors.canvas())],
+            Resource::Line { label, amount, .. } => vec![word(
+                format!("{label}: {}", grouped(amount)),
+                colors.canvas(),
+            )],
         })
         .collect()
 }

@@ -9,8 +9,10 @@
 //! top. Right-click a row to track it, untrack it, or change what it
 //! carries; *Track all listed* tracks every row.
 //!
-//! How rows are drawn ([`EffectRows`]): a spell by its number or its name,
-//! each bar's height, and the gap between bars. Every effects window
+//! How rows are drawn ([`EffectRows`]): a spell by its name, its number or
+//! both, each bar's height, the gap between bars, and the outline round
+//! each bar's words. A bar's trough is a dull cast of its fill, so one
+//! text colour reads over both without an outline. Every effects window
 //! follows the character's choice ([`EveryEffects`]), and each list's page,
 //! and the Timers panel's, may set its own over it ([`OwnRows`]).
 
@@ -24,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Clicked;
 use super::status::{Category, clock};
-use crate::bar::{Amount, Bar, Says};
+use crate::bar::{Amount, Bar, Says, Track};
 use crate::theme::{self, T};
 use crate::tracked::{self, Change, Tracked, TrackedEffects};
 
@@ -160,7 +162,7 @@ pub(super) fn timers(
         if look.custom {
             for (effect, left) in own_timers(state, List::Custom, "") {
                 any = true;
-                own_bar(ui, &effect, left, drawn_as.height);
+                own_bar(ui, &effect, left, (drawn_as.height, drawn_as.outline));
             }
         }
         for category in shown {
@@ -189,7 +191,7 @@ pub(super) fn timers(
 /// One of the player's own custom timers in the Timers panel: its mark,
 /// its name, and its time left at the right end of a bar `height` tall of
 /// how much is left.
-fn own_bar(ui: &mut egui::Ui, effect: &Effect, left: u32, height: u8) {
+fn own_bar(ui: &mut egui::Ui, effect: &Effect, left: u32, (height, outline): (u8, u8)) {
     let left = clock(left);
     ui.horizontal(|ui| {
         ui.label(RichText::new("◆").color(theme::color(ui.ctx(), T::Accent)));
@@ -203,6 +205,8 @@ fn own_bar(ui: &mut egui::Ui, effect: &Effect, left: u32, height: u8) {
                 }),
             )
             .fill(theme::color(ui.ctx(), T::Accent))
+            .track(Track::Tinted)
+            .outlined(outline)
             .size([ui.available_width(), f32::from(height)])
             .says(Says {
                 label: true,
@@ -264,6 +268,8 @@ fn bar(
         let drawn = ui.add(
             Bar::new(name, Some(amount))
                 .fill(fill)
+                .track(Track::Tinted)
+                .outlined(look.outline)
                 .size([ui.available_width(), f32::from(look.height)])
                 .says(Says {
                     label: true,
@@ -459,22 +465,106 @@ fn typed(
     done
 }
 
-/// How an effect list draws its rows: a spell by its number or its name,
-/// each bar's height, and the gap between bars. Each list's own, and the
-/// Timers panel's.
+/// How a spell's row names it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Said {
+    /// Its name: `Wall of Thorns`.
+    #[default]
+    Name,
+    /// Its number: `640`.
+    Number,
+    /// Both: `Wall of Thorns (640)`.
+    Both,
+}
+
+impl Said {
+    /// Each, as the page offers it: its value and what a player calls it.
+    const CHOICES: [(Said, &'static str, &'static str); 3] = [
+        (Said::Name, "name", "Its name"),
+        (Said::Number, "number", "Its number"),
+        (Said::Both, "both", "Its name and its number"),
+    ];
+
+    /// Its value on the page.
+    fn word(self) -> &'static str {
+        Self::CHOICES
+            .iter()
+            .find(|(said, _, _)| *said == self)
+            .map_or("name", |(_, word, _)| word)
+    }
+
+    /// What `to` says: a word of [`Self::CHOICES`], or `on` and `off`, as
+    /// the switch it was took them.
+    fn read(to: &str) -> Result<Self, String> {
+        match to.trim() {
+            "on" | "true" => return Ok(Said::Number),
+            "off" | "false" => return Ok(Said::Name),
+            _ => {}
+        }
+        Self::CHOICES
+            .iter()
+            .find(|(_, word, _)| *word == to.trim())
+            .map(|(said, _, _)| *said)
+            .ok_or_else(|| format!("{to:?} is not name, number or both"))
+    }
+}
+
+impl<'de> Deserialize<'de> for Said {
+    /// As written, or as the switch it was: `true` its number, `false` its
+    /// name.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Written {
+            Switch(bool),
+            Word(String),
+        }
+        match Written::deserialize(deserializer)? {
+            Written::Switch(true) => Ok(Said::Number),
+            Written::Switch(false) => Ok(Said::Name),
+            Written::Word(word) => Said::read(&word).map_err(serde::de::Error::custom),
+        }
+    }
+}
+
+/// How an effect list draws its rows: a spell by its name, its number or
+/// both, each bar's height, the gap between bars, and the outline round
+/// each bar's words. Each list's own, and the Timers panel's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct EffectRows {
-    /// A spell by its number in place of its name: `640`, not `Wall of
-    /// Thorns`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) numbers: bool,
+    /// How a spell's row names it.
+    #[serde(default, skip_serializing_if = "is_name")]
+    pub(crate) numbers: Said,
     /// Each bar's height, in points.
     #[serde(default = "bar_height")]
     pub(crate) height: u8,
     /// The gap between bars, in points; none, the theme's spacing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) gap: Option<u8>,
+    /// The outline round each bar's words, in points; 0 none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) outline: u8,
 }
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands a reference"
+)]
+fn is_name(said: &Said) -> bool {
+    *said == Said::Name
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if hands a reference"
+)]
+fn is_zero(outline: &u8) -> bool {
+    *outline == 0
+}
+
+/// The widest an outline round a bar's words may be, in points.
+const OUTLINE_MOST: u8 = crate::bar::Look::OUTLINE_MOST;
 
 /// A bar's height unless its page says: what every list drew before.
 const BAR_HEIGHT: u8 = 16;
@@ -492,9 +582,10 @@ impl Default for EffectRows {
     /// Names, bars of [`BAR_HEIGHT`], the theme's gap.
     fn default() -> Self {
         Self {
-            numbers: false,
+            numbers: Said::Name,
             height: BAR_HEIGHT,
             gap: None,
+            outline: 0,
         }
     }
 }
@@ -506,18 +597,22 @@ impl EffectRows {
         *self == Self::default()
     }
 
-    /// What a row says for the effect the game calls `text`: with numbers
-    /// on and `text` a spell's name, the spell's number, a percent or count
-    /// after it kept (`620 (50%)`); otherwise `text`.
+    /// What a row says for the effect the game calls `text`: with `text` a
+    /// spell's name, the spell's number in its place, or after it, as the
+    /// list says, a percent or count after the name kept (`620 (50%)`,
+    /// `Resist Nature (620) (50%)`); otherwise `text`.
     fn called<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        if !self.numbers {
+        if self.numbers == Said::Name {
             return Cow::Borrowed(text);
         }
         let (name, after) = text
             .find(" (")
             .map_or((text, ""), |at| (&text[..at], &text[at..]));
         match spells::spell_named(name.trim()) {
-            Some(spell) => Cow::Owned(format!("{}{after}", spell.number)),
+            Some(spell) if self.numbers == Said::Number => {
+                Cow::Owned(format!("{}{after}", spell.number))
+            }
+            Some(spell) => Cow::Owned(format!("{name} ({}){after}", spell.number)),
             None => Cow::Borrowed(text),
         }
     }
@@ -537,15 +632,18 @@ impl EffectRows {
 /// effects window's: one it leaves unset follows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct OwnRows {
-    /// A spell by its number in place of its name.
+    /// How a spell's row names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) numbers: Option<bool>,
+    pub(crate) numbers: Option<Said>,
     /// Each bar's height, in points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) height: Option<u8>,
     /// The gap between bars, in points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) gap: Option<u8>,
+    /// The outline round each bar's words, in points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) outline: Option<u8>,
 }
 
 impl OwnRows {
@@ -556,6 +654,7 @@ impl OwnRows {
             numbers: self.numbers.unwrap_or(every.numbers),
             height: self.height.unwrap_or(every.height),
             gap: self.gap.or(every.gap),
+            outline: self.outline.unwrap_or(every.outline),
         }
     }
 
@@ -588,21 +687,23 @@ impl EveryEffects {
 const NUMBERS: &str = "spell_numbers";
 const HEIGHT: &str = "bar_height";
 const GAP: &str = "bar_gap";
+const OUTLINE: &str = "word_outline";
 /// The same, every effects window's.
 const EVERY_NUMBERS: &str = "every_spell_numbers";
 const EVERY_HEIGHT: &str = "every_bar_height";
 const EVERY_GAP: &str = "every_bar_gap";
+const EVERY_OUTLINE: &str = "every_word_outline";
 
 /// Where a window's row's value comes from while it sets none.
 pub(crate) const FROM_EVERY: &str = "as every effects window";
 
-/// The three rows showing `now` under `keys`: each `here` when the page
+/// The four rows showing `now` under `keys`: each `here` when the page
 /// sets it, else said to come `from` where it does; `whose`, said at the
 /// end of each one's help.
 fn rows_showing(
     now: &EffectRows,
-    keys: [&str; 3],
-    (here, from): ([bool; 3], [bool; 3]),
+    keys: [&str; 4],
+    (here, from): ([bool; 4], [bool; 4]),
     whose: &str,
 ) -> Vec<hydra_ui::settings::Row> {
     use hydra_ui::settings::{Row, RowKind, Value};
@@ -610,13 +711,19 @@ fn rows_showing(
     vec![
         Row {
             key: keys[0].to_owned(),
-            label: "Spell numbers".to_owned(),
+            label: "Spells said as".to_owned(),
             help: format!(
-                "A spell by its number in place of its name: 640, not Wall of Thorns. An \
-                 effect that is no spell, and one you have labelled, keeps its name. {whose}"
+                "A spell's row by its name, its number, or both: Wall of Thorns, 640, or Wall \
+                 of Thorns (640). An effect that is no spell, and one you have labelled, \
+                 keeps its name. {whose}"
             ),
-            kind: RowKind::Toggle,
-            value: Value::On(now.numbers),
+            kind: RowKind::Choice(
+                Said::CHOICES
+                    .iter()
+                    .map(|(_, word, called)| ((*word).to_owned(), (*called).to_owned()))
+                    .collect(),
+            ),
+            value: Value::Text(now.numbers.word().to_owned()),
             here: here[0],
             from: from[0].clone(),
             needs: None,
@@ -655,6 +762,23 @@ fn rows_showing(
             from: from[2].clone(),
             needs: None,
         },
+        Row {
+            key: keys[3].to_owned(),
+            label: "Word outline".to_owned(),
+            help: format!(
+                "The outline round each bar's words, in points, 0 to {OUTLINE_MOST}: none \
+                 unless chosen, the trough being a dull cast of the fill that the words read \
+                 over as they are. {whose}"
+            ),
+            kind: RowKind::Whole {
+                min: 0,
+                max: u32::from(OUTLINE_MOST),
+            },
+            value: Value::Text(now.outline.to_string()),
+            here: here[3],
+            from: from[3].clone(),
+            needs: None,
+        },
     ]
 }
 
@@ -667,17 +791,19 @@ pub(crate) fn rows_rows(own: Option<&OwnRows>, every: &EffectRows) -> Vec<hydra_
         own.numbers.is_some(),
         own.height.is_some(),
         own.gap.is_some(),
+        own.outline.is_some(),
     ];
     let differs = [
         every.numbers != plain.numbers,
         every.height != plain.height,
         every.gap.is_some(),
+        every.outline != plain.outline,
     ];
-    let from = [0, 1, 2].map(|at| !here[at] && differs[at]);
+    let from = [0, 1, 2, 3].map(|at| !here[at] && differs[at]);
     let mut rows = vec![hydra_ui::settings::Row::heading("Bars")];
     rows.extend(rows_showing(
         &own.over(every),
-        [NUMBERS, HEIGHT, GAP],
+        [NUMBERS, HEIGHT, GAP, OUTLINE],
         (here, from),
         "This window's own; unset, as every effects window.",
     ));
@@ -691,11 +817,12 @@ pub(crate) fn every_rows(every: &EffectRows) -> Vec<hydra_ui::settings::Row> {
         every.numbers != plain.numbers,
         every.height != plain.height,
         every.gap.is_some(),
+        every.outline != plain.outline,
     ];
     rows_showing(
         every,
-        [EVERY_NUMBERS, EVERY_HEIGHT, EVERY_GAP],
-        (here, [false; 3]),
+        [EVERY_NUMBERS, EVERY_HEIGHT, EVERY_GAP, EVERY_OUTLINE],
+        (here, [false; 4]),
         "Every effects window's, unless its own page says.",
     )
 }
@@ -710,15 +837,6 @@ fn whole(to: &str, (least, most): (u8, u8), what: &str) -> Result<u8, String> {
         .ok_or_else(|| format!("{what} is a whole number of points, {least} to {most}."))
 }
 
-/// `to` read as on or off.
-fn on(to: &str) -> Result<bool, String> {
-    match to {
-        "on" => Ok(true),
-        "off" => Ok(false),
-        other => Err(format!("{other:?} is neither on nor off")),
-    }
-}
-
 /// Set a window's own `key` to `to`, or with none back to following every
 /// effects window.
 ///
@@ -727,7 +845,12 @@ fn on(to: &str) -> Result<bool, String> {
 /// A key the rows do not have, or a value out of its bounds.
 pub(crate) fn rows_set(own: &mut OwnRows, key: &str, to: Option<&str>) -> Result<(), String> {
     match key {
-        NUMBERS => own.numbers = to.map(on).transpose()?,
+        NUMBERS => own.numbers = to.map(Said::read).transpose()?,
+        OUTLINE => {
+            own.outline = to
+                .map(|to| whole(to, (0, OUTLINE_MOST), "The outline round a bar's words"))
+                .transpose()?;
+        }
         HEIGHT => {
             own.height = to
                 .map(|to| whole(to, HEIGHTS, "A bar's height"))
@@ -751,7 +874,12 @@ pub(crate) fn rows_set(own: &mut OwnRows, key: &str, to: Option<&str>) -> Result
 pub(crate) fn every_set(every: &mut EffectRows, key: &str, to: Option<&str>) -> Result<(), String> {
     let plain = EffectRows::default();
     match key {
-        EVERY_NUMBERS => every.numbers = to.map_or(Ok(plain.numbers), on)?,
+        EVERY_NUMBERS => every.numbers = to.map_or(Ok(plain.numbers), Said::read)?,
+        EVERY_OUTLINE => {
+            every.outline = to.map_or(Ok(plain.outline), |to| {
+                whole(to, (0, OUTLINE_MOST), "The outline round a bar's words")
+            })?;
+        }
         EVERY_HEIGHT => {
             every.height =
                 to.map_or(Ok(plain.height), |to| whole(to, HEIGHTS, "A bar's height"))?;
@@ -768,12 +896,12 @@ pub(crate) fn every_set(every: &mut EffectRows, key: &str, to: Option<&str>) -> 
 
 /// Whether `key` is one of a window's own rows' settings.
 fn is_rows(key: &str) -> bool {
-    [NUMBERS, HEIGHT, GAP].contains(&key)
+    [NUMBERS, HEIGHT, GAP, OUTLINE].contains(&key)
 }
 
 /// Whether `key` is one of every effects window's rows' settings.
 pub(crate) fn is_every(key: &str) -> bool {
-    [EVERY_NUMBERS, EVERY_HEIGHT, EVERY_GAP].contains(&key)
+    [EVERY_NUMBERS, EVERY_HEIGHT, EVERY_GAP, EVERY_OUTLINE].contains(&key)
 }
 
 /// The Timers panel's two switches, as its page names each: key, label, help.
@@ -1048,9 +1176,9 @@ mod tests {
         assert!(matches!(sent, Some(Clicked::Send(command)) if command == "incant 515"));
     }
 
-    /// With spell numbers on, a spell's row says its number, a percent after
-    /// its name kept; an effect that is no spell, and one labelled, keep
-    /// theirs. Off, every row says its name.
+    /// A spell's row says its number, or its name and number, as its page
+    /// asks, a percent after its name kept; an effect that is no spell,
+    /// and one labelled, keep theirs. By name, every row says its name.
     #[test]
     fn a_spell_says_its_number_when_its_page_asks() {
         let state = listing(&[(
@@ -1068,7 +1196,7 @@ mod tests {
             "Spirit Defense".into(),
             Some("SD".into()),
         ));
-        let drawn = |numbers: bool| {
+        let drawn = |numbers: Said| {
             let (state, tracked) = (state.clone(), tracked.clone());
             let look = EffectRows {
                 numbers,
@@ -1081,15 +1209,24 @@ mod tests {
                     let _ = list(ui, Category::ActiveSpells, Some(&state), mine, &look);
                 })
         };
-        let on = drawn(true);
+        let on = drawn(Said::Number);
         assert!(on.query_by_label("101").is_some(), "its number");
         assert!(on.query_by_label("Spirit Warding I").is_none());
         assert!(on.query_by_label("620 (50%)").is_some(), "its percent kept");
         assert!(on.query_by_label("SD").is_some(), "its label");
         assert!(on.query_by_label("Vulnerable").is_some(), "no spell");
-        let off = drawn(false);
+        let off = drawn(Said::Name);
         assert!(off.query_by_label("Spirit Warding I").is_some());
         assert!(off.query_by_label("101").is_none());
+        let both = drawn(Said::Both);
+        assert!(both.query_by_label("Spirit Warding I (101)").is_some());
+        assert!(
+            both.query_by_label("Resist Nature (620) (50%)").is_some(),
+            "its number after its name, its percent after"
+        );
+        assert!(both.query_by_label("Vulnerable").is_some(), "no spell");
+        assert_eq!(Said::read("on"), Ok(Said::Number), "as the switch it was");
+        assert!(Said::read("maybe").is_err());
     }
 
     /// A list's bars are as tall as its page says, the gap between them its
@@ -1136,14 +1273,18 @@ mod tests {
         assert_eq!(
             own.over(&every),
             EffectRows {
-                numbers: true,
+                numbers: Said::Number,
                 height: 24,
                 gap: Some(0),
+                outline: 0,
             }
         );
         assert!(rows_set(&mut own, HEIGHT, Some("41")).is_err(), "too tall");
         assert!(rows_set(&mut own, GAP, Some("wide")).is_err());
         assert!(rows_set(&mut own, "colour", Some("on")).is_err());
+        rows_set(&mut own, OUTLINE, Some("2")).expect("an outline");
+        assert_eq!(own.over(&every).outline, 2);
+        assert!(rows_set(&mut own, OUTLINE, Some("5")).is_err(), "too wide");
         let rows = rows_rows(Some(&own), &every);
         assert!(
             rows.iter()
@@ -1185,6 +1326,7 @@ mod tests {
         every_set(&mut every, EVERY_NUMBERS, Some("on")).expect("on");
         every_set(&mut every, EVERY_HEIGHT, Some("12")).expect("a height");
         every_set(&mut every, EVERY_GAP, Some("2")).expect("a gap");
+        every_set(&mut every, EVERY_OUTLINE, Some("1")).expect("an outline");
         assert!(every_rows(&every).iter().all(|row| row.here));
         let mut own = OwnRows::default();
         assert_eq!(own.over(&every), every, "follows");
@@ -1198,7 +1340,11 @@ mod tests {
         assert!(!height(&own).here);
         rows_set(&mut own, HEIGHT, Some("30")).expect("its own");
         assert_eq!(own.over(&every).height, 30);
-        assert!(own.over(&every).numbers, "the rest still follows");
+        assert_eq!(
+            own.over(&every).numbers,
+            Said::Number,
+            "the rest still follows"
+        );
         assert!(height(&own).here);
         assert_eq!(height(&own).from, None);
         rows_set(&mut own, HEIGHT, None).expect("back");
@@ -1213,6 +1359,13 @@ mod tests {
         let kept: OwnRows =
             serde_json::from_str(r#"{"numbers":true,"height":16,"gap":0}"#).expect("read");
         assert_eq!(kept.height, Some(16));
+        assert_eq!(kept.numbers, Some(Said::Number), "the switch it was");
+        let kept: OwnRows = serde_json::from_str(r#"{"numbers":"both"}"#).expect("read");
+        assert_eq!(kept.numbers, Some(Said::Both));
+        assert_eq!(
+            serde_json::to_string(&kept).expect("written"),
+            r#"{"numbers":"both"}"#
+        );
         assert_eq!(
             serde_json::to_string(&OwnRows::default()).expect("written"),
             "{}"

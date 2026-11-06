@@ -394,23 +394,20 @@ fn a_line_with_a_link_is_selected_and_copied() {
     assert!(harness.state().asked.is_empty(), "a drag is not a click");
 }
 
-/// A line the game gives to send is one line, and never Hydra's or
-/// Lich's: an encoded newline would send two commands on one click, and a
-/// symbol would run Hydra's or Lich's own.
+/// A line the game gives to send is one line: an encoded newline would
+/// send two commands on one click. A Hydra or Lich command goes, as a Lich
+/// script's link carries one.
 #[test]
 fn a_line_from_the_game_is_one_game_line() {
     use crate::play::game_line;
-    let symbols = ('.', ';');
-    assert_eq!(game_line("look", symbols), Ok("look"));
-    assert_eq!(game_line("_menu #5 1", symbols), Ok("_menu #5 1"));
-    for refused in [
-        "look\nquit",
-        "look\rquit",
-        ".go2 bank",
-        ";kill",
-        "  ;e echo",
-        "say \u{7}",
-    ] {
-        assert!(game_line(refused, symbols).is_err(), "{refused:?}");
+    assert_eq!(game_line("look"), Ok("look"));
+    assert_eq!(game_line("_menu #5 1"), Ok("_menu #5 1"));
+    assert_eq!(
+        game_line(";TrainingGoals apply"),
+        Ok(";TrainingGoals apply")
+    );
+    assert_eq!(game_line("  .go2 bank"), Ok("  .go2 bank"));
+    for refused in ["look\nquit", "look\rquit", "say \u{7}"] {
+        assert!(game_line(refused).is_err(), "{refused:?}");
     }
 }

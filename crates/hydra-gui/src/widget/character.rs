@@ -90,63 +90,82 @@ pub(super) fn next_level(
     gauge(ui, (&named("Next level"), text), percent, T::Level, look);
 }
 
-/// The experience numbers the game has told, one a line.
-pub(super) fn experience(ui: &mut egui::Ui, state: Option<&GameState>) {
-    let Some(state) = state else {
-        ui.weak("Experience unknown");
-        return;
-    };
-    let lines = sheet::experience(state);
-    if lines.is_empty() {
+/// The experience numbers the game has told, each row as `looks` has it:
+/// the field experience a bar against its most, the rest lines.
+pub(super) fn experience(
+    ui: &mut egui::Ui,
+    state: Option<&GameState>,
+    looks: &hydra_board::rows::RowLooks,
+) {
+    let found = state.map(sheet::experience_rows).unwrap_or_default();
+    if found.is_empty() {
         ui.weak("Experience unknown");
     }
-    for line in lines {
-        ui.label(line);
-    }
+    figures(ui, found, looks);
 }
 
-/// The resource the character's profession gathers, and its kin.
-pub(super) fn resources(ui: &mut egui::Ui, state: Option<&GameState>) {
-    let found = state.map(sheet::resources).unwrap_or_default();
-    if found.is_empty() {
-        ui.weak("Resources unknown");
-    }
-    for resource in found {
-        match resource {
-            // A line each, so every gauge gets drawn rather than the first
-            // taking all the room left.
-            Resource::Gauge { label, amount, cap } => {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), hydra_ui::widget::LINE),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| resource_bar(ui, &label, amount, cap),
-                );
-            }
-            Resource::Line(line) => {
-                ui.label(line);
+/// The Experience totals widget's rows as its page names them, for
+/// `state`'s character: those the game has told.
+pub(crate) fn experience_rows(state: Option<&GameState>) -> Vec<super::rows::Named> {
+    named(&state.map(sheet::experience_rows).unwrap_or_default())
+}
+
+/// `found` drawn a row each as `looks` has it: a gauge as a bar in the
+/// mind's colour, a line as its number.
+fn figures(ui: &mut egui::Ui, found: Vec<Resource>, looks: &hydra_board::rows::RowLooks) {
+    for figure in found {
+        let look = looks.of(figure.key());
+        match figure {
+            Resource::Gauge {
+                label, amount, cap, ..
+            } => super::rows::gauge(
+                ui,
+                &look,
+                &label,
+                Some(super::rows::amount_of(amount, cap)),
+                T::Mind,
+            ),
+            Resource::Line { label, amount, .. } => {
+                super::rows::line(ui, &look, &label, (&sheet::grouped(amount), Some(amount)));
             }
         }
     }
 }
 
-/// One resource as a bar: `label`, how much of `cap`, said as numbers.
-fn resource_bar(ui: &mut egui::Ui, label: &str, amount: u64, cap: u64) {
-    let bar = Bar::new(
-        label,
-        Some(Amount {
-            percent: sheet::percent_of(amount, cap),
-            current: i32::try_from(amount).ok(),
-            max: i32::try_from(cap).ok(),
-        }),
-    )
-    .fill(theme::color(ui.ctx(), T::Mind))
-    .says(crate::bar::Says {
-        label: true,
-        numbers: true,
-        percent: false,
-        words: false,
-    });
-    ui.add(bar.fitted(ui));
+/// `found` as a page names them.
+fn named(found: &[Resource]) -> Vec<super::rows::Named> {
+    found
+        .iter()
+        .map(|figure| super::rows::Named {
+            key: figure.key().to_owned(),
+            name: figure.label().to_owned(),
+            kind: if figure.is_gauge() {
+                super::rows::Kind::Bar
+            } else {
+                super::rows::Kind::Line
+            },
+        })
+        .collect()
+}
+
+/// The resource the character's profession gathers, and its kin, each row
+/// as `looks` has it: shown or not, its label, its colours.
+pub(super) fn resources(
+    ui: &mut egui::Ui,
+    state: Option<&GameState>,
+    looks: &hydra_board::rows::RowLooks,
+) {
+    let found = state.map(sheet::resources).unwrap_or_default();
+    if found.is_empty() {
+        ui.weak("Resources unknown");
+    }
+    figures(ui, found, looks);
+}
+
+/// The Resources widget's rows as its page names them, for `state`'s
+/// character: those it has.
+pub(crate) fn resource_rows(state: Option<&GameState>) -> Vec<super::rows::Named> {
+    named(&state.map(sheet::resources).unwrap_or_default())
 }
 
 /// Every objective the game has stated.

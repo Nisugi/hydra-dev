@@ -21,6 +21,9 @@ const PRINTED: &str = "GameState {
         ],
     },
     roundtime_ends: None,
+    roundtime_length: None,
+    cast_time_length: None,
+    stun_length: None,
 }";
 
 /// The filter finds a line whatever its case, and says where it is.

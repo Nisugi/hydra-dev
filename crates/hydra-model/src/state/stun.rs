@@ -39,6 +39,7 @@ impl GameState {
         }
         if id == "IconSTUNNED" && !active {
             self.stun_ends = None;
+            self.stun_length = None;
         }
     }
 
@@ -46,7 +47,10 @@ impl GameState {
     pub(super) fn read_stun(&mut self, text: &str, at: Option<u32>) {
         if let (Some(rounds), Some(at)) = (rounds(text), at) {
             let ends = at.saturating_add(rounds.saturating_mul(STUN_ROUND_SECONDS));
-            self.stun_ends = Some(self.stun_ends.map_or(ends, |was| was.max(ends)));
+            let ends = self.stun_ends.map_or(ends, |was| was.max(ends));
+            self.stun_ends = Some(ends);
+            // Lengthened: the bar is full at the whole, from this telling.
+            self.stun_length = Some(ends.saturating_sub(at));
         }
     }
 

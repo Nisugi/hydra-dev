@@ -322,12 +322,6 @@ impl App {
         ]
     }
 
-    /// `seat`'s character's Lich symbol: as its session holds it, kept up
-    /// to date by the settings menu; else as its settings file says.
-    pub(super) fn lich_symbol_of(&self, seat: &Seat) -> char {
-        seat.symbols(&self.data).1
-    }
-
     /// `seat`'s character's command symbol: as its session holds it, kept
     /// up to date by the settings menu; else as its settings file says.
     pub(super) fn symbol_of(&self, seat: &Seat) -> char {

@@ -28,12 +28,17 @@ impl BarLook for Widget {
             words: true,
         };
         let says = match self {
+            // A clock says its label and its seconds of what it was set
+            // for, `RT 3/5`, as a vital says its current/max.
             Widget::Health
             | Widget::Mana
             | Widget::Stamina
             | Widget::Spirit
             | Widget::FieldExperience
-            | Widget::BloodPoints => vital,
+            | Widget::BloodPoints
+            | Widget::Roundtime
+            | Widget::CastTime
+            | Widget::Stun => vital,
             // The game words these: the label, its word and the percent.
             Widget::Stance | Widget::Encumbrance | Widget::Mind | Widget::NextLevel => worded,
             Widget::Pulse => Says {
@@ -67,7 +72,9 @@ impl BarLook for Widget {
             track: crate::bar::Track::default(),
             fill_image: None,
             ring: Look::RING,
-            clock: false,
+            // The three clocks are a clock, as they always were, until the
+            // page asks for the bar.
+            clock: matches!(self, Widget::Roundtime | Widget::CastTime | Widget::Stun),
             text_color: None,
             outline_color: None,
             outline: Look::OUTLINE,

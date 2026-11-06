@@ -237,9 +237,11 @@ fn the_characters_widgets_say_what_it_is() {
         "Next level: 11999265 experience 40%",
         "Level 100",
         "PTPs 3,673 · MTPs 0",
-        "Total 68,809,898",
-        "Field 12/1,403",
-        "Ascension 24,904,977",
+        // (the experience numbers are rows: a line says its label and
+        // number, the field experience is a bar against its most)
+        "Total: 68,809,898",
+        "Field 12/1403",
+        "Ascension: 24,904,977",
         "Spell: Spirit Warding I",
         "Council of Light, rank 20",
         "Covert Arts charges 120/200",

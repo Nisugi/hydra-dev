@@ -257,7 +257,7 @@ pub(super) fn draw(
             T::Spirit,
             look,
         ),
-        Widget::Vitals => vitals_stack(ui, state, look),
+        Widget::Vitals => vitals_stack(ui, state, look, chosen.rows.as_ref()),
         Widget::FieldExperience => vital(
             ui,
             &named("Field"),
@@ -284,13 +284,16 @@ pub(super) fn draw(
             let clicked = held(ui, &label, hand, seen.who.is_none());
             return clicked.or_else(|| place(ui, id, "left", hand));
         }
-        Widget::Roundtime => clock(
+        Widget::Roundtime => countdown(
             ui,
             &named("RT"),
-            state.and_then(GameState::roundtime_remaining),
-            T::Warning,
+            (
+                state.and_then(GameState::roundtime_remaining),
+                state.and_then(|state| state.roundtime_length),
+            ),
+            (T::Warning, look, widget),
         ),
-        Widget::Stun => stun(ui, &named("ST"), state),
+        Widget::Stun => stun(ui, &named("ST"), state, (look, widget)),
         // Where the character aims, as the game last said, and until it
         // has said this run, as remembered from the last; the game's aim
         // timer has not been seen in practice, so it is not drawn from.
@@ -317,11 +320,14 @@ pub(super) fn draw(
                 },
             );
         }
-        Widget::CastTime => clock(
+        Widget::CastTime => countdown(
             ui,
             &named("CT"),
-            state.and_then(GameState::casttime_remaining),
-            T::Mana,
+            (
+                state.and_then(GameState::casttime_remaining),
+                state.and_then(|state| state.cast_time_length),
+            ),
+            (T::Mana, look, widget),
         ),
         Widget::RoomTitle => line(
             ui,
@@ -392,13 +398,19 @@ pub(super) fn draw(
         Widget::ConvertedTrainingPoints => {
             line(ui, named(&hydra_ui::sheet::converted_training(state)));
         }
-        Widget::ExperienceTotals => scrolled(ui, &mut |ui| character::experience(ui, state)),
+        Widget::ExperienceTotals => {
+            let looks = chosen.rows.clone().unwrap_or_default();
+            scrolled(ui, &mut |ui| character::experience(ui, state, &looks));
+        }
         Widget::Prepared => {
             let label = named(&labels::label(widget, chosen.label.as_ref()));
             return spell_hand(ui, &label, state, seen.who.is_none());
         }
         Widget::Society => line(ui, named(&hydra_ui::sheet::society(state))),
-        Widget::Resources => scrolled(ui, &mut |ui| character::resources(ui, state)),
+        Widget::Resources => {
+            let looks = chosen.rows.clone().unwrap_or_default();
+            scrolled(ui, &mut |ui| character::resources(ui, state, &looks));
+        }
         Widget::Objectives => scrolled(ui, &mut |ui| character::objectives(ui, state)),
         Widget::Indicator(indicator) => {
             status::indicator(
@@ -545,15 +557,29 @@ pub(super) fn vital(
 /// health, mana and stamina rings round it, in the largest square the
 /// widget has, centred. The rings draw with `look`'s fill strip, strip
 /// background and track; the orb with the glass Hydra ships.
-fn vitals_stack(ui: &mut egui::Ui, state: Option<&GameState>, look: Option<&bar::Look>) {
+fn vitals_stack(
+    ui: &mut egui::Ui,
+    state: Option<&GameState>,
+    look: Option<&bar::Look>,
+    rows: Option<&hydra_board::rows::RowLooks>,
+) {
     use bar::stack::{Art, Part, Stack};
-    let part = |vital: Option<Vital>, token: T| Part {
-        amount: vital.map(|vital| Amount {
+    let rows = rows.cloned().unwrap_or_default();
+    // Each ring's colour is its row's: by how full, or chosen, or the
+    // theme's.
+    let part = |vital: Option<Vital>, (key, token): (&str, T)| {
+        let amount = vital.map(|vital| Amount {
             percent: vital.percent,
             current: vital.current,
             max: vital.max,
-        }),
-        color: theme::color(ui.ctx(), token),
+        });
+        let ring = rows.of(key);
+        Part {
+            amount,
+            color: super::rows::fill_at(&ring, amount)
+                .or(ring.color)
+                .map_or_else(|| theme::color(ui.ctx(), token), theme::rgb),
+        }
     };
     let fill = look
         .and_then(|look| look.fill_image.as_deref())
@@ -570,11 +596,11 @@ fn vitals_stack(ui: &mut egui::Ui, state: Option<&GameState>, look: Option<&bar:
             })
         });
     let stack = Stack {
-        spirit: part(state.and_then(GameState::spirit), T::Spirit),
+        spirit: part(state.and_then(GameState::spirit), ("spirit", T::Spirit)),
         rings: [
-            part(state.and_then(GameState::health), T::Health),
-            part(state.and_then(GameState::mana), T::Mana),
-            part(state.and_then(GameState::stamina), T::Stamina),
+            part(state.and_then(GameState::health), ("health", T::Health)),
+            part(state.and_then(GameState::mana), ("mana", T::Mana)),
+            part(state.and_then(GameState::stamina), ("stamina", T::Stamina)),
         ],
         art: Art {
             fill,
@@ -780,15 +806,66 @@ fn clock(ui: &mut egui::Ui, label: &str, seconds: Option<u32>, token: T) {
     }
 }
 
+/// Whether `widget`, a clock, is drawn as its words alone, as `look` says
+/// or as its kind does without one.
+fn as_clock(look: Option<&bar::Look>, widget: &Widget) -> bool {
+    look.map_or_else(
+        || widget.bar_look().is_some_and(|own| own.clock),
+        |look| look.clock,
+    )
+}
+
+/// A clock counting `seconds` down from the `length` it was set for: its
+/// words alone, or a bar draining as `look` says, its label and its
+/// seconds of the length over it (`RT 3/5`), in `token`'s colour unless
+/// the look says.
+fn countdown(
+    ui: &mut egui::Ui,
+    label: &str,
+    (seconds, length): (Option<u32>, Option<u32>),
+    (token, look, widget): (T, Option<&bar::Look>, &Widget),
+) {
+    if as_clock(look, widget) {
+        return clock(ui, label, seconds, token);
+    }
+    let amount = seconds.map(|seconds| {
+        let length = length.unwrap_or(seconds).max(1);
+        Amount {
+            percent: (seconds.min(length) * 100 / length),
+            current: i32::try_from(seconds).ok(),
+            max: i32::try_from(length).ok(),
+        }
+    });
+    let color = theme::color(ui.ctx(), token);
+    let drawn = as_looks(ui, Bar::new(label, amount).fill(color), look);
+    ui.add(drawn.fitted(ui));
+}
+
 /// The stun left, as a clock: its seconds while the rounds the game gave
 /// run, and `stunned` while the indicator stays lit past them or the game
-/// gave none (`hydra_model`'s `state/stun.rs`).
-fn stun(ui: &mut egui::Ui, label: &str, state: Option<&GameState>) {
+/// gave none (`hydra_model`'s `state/stun.rs`); or a bar, as its look
+/// says, full while the indicator stays lit past the rounds.
+fn stun(
+    ui: &mut egui::Ui,
+    label: &str,
+    state: Option<&GameState>,
+    (look, widget): (Option<&bar::Look>, &Widget),
+) {
     let left = state.and_then(GameState::stun_remaining).unwrap_or(0);
+    let lit = state.is_some_and(|state| state.status.get("stunned"));
+    if !as_clock(look, widget) {
+        let seconds = match (left, lit) {
+            (0, false) => None,
+            (0, true) => Some(0),
+            (left, _) => Some(left),
+        };
+        let length = state.and_then(|state| state.stun_length);
+        return countdown(ui, label, (seconds, length), (T::Wrong, look, widget));
+    }
     let wrong = theme::color(ui.ctx(), T::Wrong);
     if left > 0 {
         line(ui, RichText::new(format!("{label} {left}s")).color(wrong));
-    } else if state.is_some_and(|state| state.status.get("stunned")) {
+    } else if lit {
         line(ui, RichText::new(format!("{label}: stunned")).color(wrong));
     } else {
         line(ui, RichText::new(format!("{label} —")).weak());

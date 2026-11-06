@@ -19,6 +19,11 @@ fn a_cast_roundtime_runs_to_its_end_instant() {
         fed(b"<castTime value=\"1789775824\"/><prompt time=\"1789775821\">C&gt;</prompt>\n");
     assert_eq!(state.cast_time_ends, Some(1_789_775_824));
     assert_eq!(state.in_casttime_after(0), Some(true));
+    assert_eq!(
+        state.cast_time_length,
+        Some(3),
+        "set for three seconds: what a bar counting it down is full at"
+    );
     assert_eq!(state.casttime_remaining_after(0), Some(3));
     assert_eq!(
         state.in_casttime_after(3),

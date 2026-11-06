@@ -1356,11 +1356,7 @@ impl Page {
         let Some(shown) = &self.shown else {
             return;
         };
-        let symbols = (
-            shown.seat.symbol().unwrap_or('.'),
-            shown.seat.lich_symbol().unwrap_or(';'),
-        );
-        match game_line(line, symbols) {
+        match game_line(line) {
             Ok(line) => shown.seat.send(line),
             Err(why) => self.out.push(Out::Said {
                 text: format!("Not sent: {why}"),

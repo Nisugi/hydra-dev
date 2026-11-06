@@ -119,24 +119,40 @@ fn a_bars_words_take_their_colours() {
 }
 
 /// A vital's bar's own rows, in order, before its window's.
-const BAR_ROWS: [&str; 17] = [
-    "fills",
-    "ring",
-    "text",
+const BAR_ROWS: [&str; 25] = [
+    "",
     "label",
     "numbers",
     "percent",
-    "color",
-    "text_color",
-    "outline_color",
-    "outline",
-    "thresholds",
+    "",
+    "fills",
+    "ring",
+    "text",
     "fill_image",
     "background",
     "track",
     "overlay",
+    "",
+    "color",
+    "thresholds",
+    "text_color",
+    "outline_color",
+    "outline",
+    "",
+    "widget_text_color",
+    "widget_background",
+    "widget_border",
+    "",
     "font",
     "text_size",
+];
+
+/// The *Colours* fold every widget's page has, and its rows.
+const COLOUR_ROWS: [&str; 4] = [
+    "# Colours",
+    "widget_text_color",
+    "widget_background",
+    "widget_border",
 ];
 
 /// The rows every widget's page ends with: its window's own, under the
@@ -356,6 +372,11 @@ fn the_rooms_right_click_opens_its_page() {
             ("players", &Value::On(true)),
             ("exits", &Value::On(true)),
             ("apart", &Value::On(false)),
+            ("", &Value::Unset),
+            ("widget_text_color", &Value::Text(String::new())),
+            ("widget_background", &Value::Text(String::new())),
+            ("widget_border", &Value::Text(String::new())),
+            ("", &Value::Unset),
             ("font", &Value::Unset),
             ("text_size", &Value::Unset),
             ("", &Value::Unset),
@@ -463,7 +484,14 @@ fn keys(harness: &Harness<'_, Scene>, page: &str) -> Vec<String> {
         .widget_pages(&crate::play::Pictures::default())
         .into_iter()
         .find(|found| found.id == page)
-        .map(|found| found.rows.into_iter().map(|row| row.key).collect())
+        .map(|found| {
+            found
+                .rows
+                .into_iter()
+                .filter(|row| !row.key.is_empty())
+                .map(|row| row.key)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -512,23 +540,31 @@ fn an_effects_windows_page_follows_every_one() {
         );
     let page = crate::play::options::page_id(placed);
     let named = named(&harness, &page);
-    let expected: Vec<String> = ["# Bars", "spell_numbers", "bar_height", "bar_gap"]
-        .into_iter()
-        .chain(["# Text", "font", "text_size", "# Window"])
-        .chain(WINDOW_ROWS)
-        .chain([
-            "# Every effects window",
-            "every_spell_numbers",
-            "every_bar_height",
-            "every_bar_gap",
-            "every_effects_font",
-            "every_effects_text_size",
-            "tracked",
-            "# Spell circle colours",
-            "circles",
-        ])
-        .map(str::to_owned)
-        .collect();
+    let expected: Vec<String> = [
+        "# Bars",
+        "spell_numbers",
+        "bar_height",
+        "bar_gap",
+        "word_outline",
+    ]
+    .into_iter()
+    .chain(COLOUR_ROWS)
+    .chain(["# Text", "font", "text_size", "# Window"])
+    .chain(WINDOW_ROWS)
+    .chain([
+        "# Every effects window",
+        "every_spell_numbers",
+        "every_bar_height",
+        "every_bar_gap",
+        "every_word_outline",
+        "every_effects_font",
+        "every_effects_text_size",
+        "tracked",
+        "# Spell circle colours",
+        "circles",
+    ])
+    .map(str::to_owned)
+    .collect();
     assert_eq!(named, expected);
 
     let mut change = |key: &str, to: Option<&str>| {
@@ -665,6 +701,9 @@ fn with_tab_keys(own: &[&str]) -> Vec<String> {
     own.iter()
         .copied()
         .chain([
+            "widget_text_color",
+            "widget_background",
+            "widget_border",
             "font",
             "text_size",
             "tab_title",
@@ -677,7 +716,6 @@ fn with_tab_keys(own: &[&str]) -> Vec<String> {
             "tab_bar",
             "tab_look",
             "tab_height",
-            "",
         ])
         .chain(WINDOW_ROWS)
         .map(str::to_owned)
@@ -792,12 +830,10 @@ fn an_indicators_page_is_in_groups() {
         "indicator_hide",
         "indicator_faded",
         "indicator_grey",
-        "# Pill text",
-        "font",
-        "text_size",
-        "# Window",
     ]
     .into_iter()
+    .chain(COLOUR_ROWS)
+    .chain(["# Pill text", "font", "text_size", "# Window"])
     .chain(WINDOW_ROWS)
     .chain([
         "# Every indicator",
@@ -956,11 +992,10 @@ fn a_custom_indicators_page_takes_its_rule() {
         "indicator_hide",
         "indicator_faded",
         "indicator_grey",
-        "# Pill text",
-        "font",
-        "text_size",
-        "# Window",
-    ];
+    ]
+    .into_iter()
+    .chain(COLOUR_ROWS)
+    .chain(["# Pill text", "font", "text_size", "# Window"]);
     // Every indicator's, but the style, which no custom indicator wears.
     let every = [
         "# Every indicator",
@@ -971,10 +1006,7 @@ fn a_custom_indicators_page_takes_its_rule() {
     ];
     assert_eq!(
         keys,
-        own.into_iter()
-            .chain(WINDOW_ROWS)
-            .chain(every)
-            .collect::<Vec<_>>(),
+        own.chain(WINDOW_ROWS).chain(every).collect::<Vec<_>>(),
         "its rule, how it is drawn, its window's, then every indicator's"
     );
 
@@ -1292,10 +1324,7 @@ fn stance_is_a_bar_with_its_word() {
         .find(|found| found.id == page)
         .expect("its page");
     let keys: Vec<&str> = own.rows.iter().map(|row| row.key.as_str()).collect();
-    assert_eq!(
-        &keys[..6],
-        ["fills", "ring", "text", "label", "words", "percent"]
-    );
+    assert_eq!(&keys[..6], ["", "label", "words", "percent", "", "fills"]);
 
     let play = &mut harness.state_mut().play;
     play.widget_change(&page, "words", Some("off"))
@@ -1905,4 +1934,290 @@ fn the_windows_own_pages_are_window_and_drawers() {
     play.widget_change(DRAWERS_PAGE, "left_open", None)
         .expect("put back");
     assert!(!layout(&harness).drawers.left.open);
+}
+
+/// The Resources widget's page is a fold for each row the character has,
+/// then one for all rows; a change on it is kept with the layout by the
+/// widget's id, and a row with nothing left set is let go.
+#[test]
+fn the_resources_page_sets_each_rows_look() {
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .build_ui_state(
+            |ui, scene: &mut Scene| scene.draw(ui),
+            Scene {
+                play: Play::new(0, "Ashryn", None, None),
+                ..Scene::new()
+            },
+        );
+    harness.run();
+    let resources = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| layout.add_widget(Widget::Resources, None))
+        .unwrap_or_default();
+    let page = format!("widget:{resources}");
+    let mut state = hydra_model::GameState::default();
+    state.character.standing.suffused = Some(12_000);
+    state.character.standing.shadow_essence = Some(2);
+    let rows = |harness: &Harness<'_, Scene>| -> Vec<String> {
+        harness
+            .state()
+            .play
+            .widget_pages_at(&crate::play::Pictures::default(), None, Some(&state))
+            .into_iter()
+            .find(|found| found.id == page)
+            .map(|found| {
+                found
+                    .rows
+                    .into_iter()
+                    .map(|row| match row.kind {
+                        hydra_ui::settings::RowKind::Fold => format!("# {}", row.label),
+                        _ => row.key,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let listed = rows(&harness);
+    assert_eq!(listed[0], "# Suffused", "a fold for each row it has");
+    assert!(listed.contains(&"# Shadow essence".to_owned()));
+    assert!(listed.contains(&"# All rows".to_owned()));
+    assert!(listed.contains(&"row:shadow_essence:color".to_owned()));
+    assert!(
+        !listed.contains(&"# Covert Arts charges".to_owned()),
+        "a row the character has not is not listed"
+    );
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "row:shadow_essence:says_label", Some("off"))
+        .expect("changed");
+    play.widget_change(&page, "row:suffused:label", Some("Flux"))
+        .expect("changed");
+    let kept = layout(&harness)
+        .row_looks
+        .get(&resources)
+        .cloned()
+        .expect("kept by the widget's id");
+    assert!(!kept.of("shadow_essence").says_label);
+    assert_eq!(kept.of("suffused").label.as_deref(), Some("Flux"));
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "row:shadow_essence:says_label", None)
+        .expect("put back");
+    play.widget_change(&page, "row:suffused:label", None)
+        .expect("put back");
+    assert!(
+        !layout(&harness).row_looks.contains_key(&resources),
+        "nothing set, nothing kept"
+    );
+}
+
+/// The Experience totals page is a fold a row the game has told, the field
+/// experience's a bar's; the Vitals stack's page is its bar's rows then a
+/// fold an orb or ring with colours alone; each change is kept by the
+/// widget's id among the rows' looks, a bar's key still the bar's.
+#[test]
+fn experience_rows_and_vitals_rings_have_their_own_folds() {
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .build_ui_state(
+            |ui, scene: &mut Scene| scene.draw(ui),
+            Scene {
+                play: Play::new(0, "Ashryn", None, None),
+                ..Scene::new()
+            },
+        );
+    harness.run();
+    let (experience, vitals) = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| {
+            (
+                layout.add_widget(Widget::ExperienceTotals, None),
+                layout.add_widget(Widget::Vitals, None),
+            )
+        })
+        .unwrap_or_default();
+    let mut state = hydra_model::GameState::default();
+    state.character.experience.total_experience = Some(1_000_000);
+    state.character.experience.field_experience = Some(988);
+    state.character.experience.field_experience_max = Some(1405);
+    let rows = |harness: &Harness<'_, Scene>, placed: u32| -> Vec<String> {
+        harness
+            .state()
+            .play
+            .widget_pages_at(&crate::play::Pictures::default(), None, Some(&state))
+            .into_iter()
+            .find(|found| found.id == format!("widget:{placed}"))
+            .map(|found| {
+                found
+                    .rows
+                    .into_iter()
+                    .map(|row| match row.kind {
+                        hydra_ui::settings::RowKind::Fold => format!("# {}", row.label),
+                        _ => row.key,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let listed = rows(&harness, experience);
+    assert_eq!(listed[0], "# Total");
+    assert!(listed.contains(&"# Field".to_owned()));
+    assert!(listed.contains(&"row:field:color".to_owned()), "a bar");
+    assert!(!listed.contains(&"row:total:color".to_owned()), "a line");
+    assert!(!listed.contains(&"# Deeds".to_owned()), "not told");
+    let listed = rows(&harness, vitals);
+    assert!(listed.contains(&"fills".to_owned()), "its bar's rows too");
+    assert!(
+        listed.iter().position(|key| key == "fills")
+            < listed.iter().position(|key| key == "# Spirit orb"),
+        "the bar's rows first"
+    );
+    assert!(listed.contains(&"# Spirit orb".to_owned()));
+    assert!(listed.contains(&"row:health:stops".to_owned()));
+    assert!(
+        !listed.contains(&"row:health:shown".to_owned()),
+        "a ring has nothing to say"
+    );
+    let play = &mut harness.state_mut().play;
+    let page = format!("widget:{vitals}");
+    play.widget_change(&page, "row:health:color", Some("#00ff00"))
+        .expect("changed");
+    play.widget_change(&page, "color", Some("#0000ff"))
+        .expect("the bar's own");
+    let kept = layout(&harness);
+    assert_eq!(
+        kept.row_looks
+            .get(&vitals)
+            .map(|looks| looks.of("health").color),
+        Some(Some([0, 255, 0])),
+        "the ring's, among the rows' looks"
+    );
+    assert_eq!(
+        kept.looks.get(&vitals).and_then(|look| look.color),
+        Some([0, 0, 255]),
+        "the bar's, as before"
+    );
+    let play = &mut harness.state_mut().play;
+    play.widget_change(
+        &format!("widget:{experience}"),
+        "row:total:label",
+        Some("XP"),
+    )
+    .expect("changed");
+    assert_eq!(
+        layout(&harness)
+            .row_looks
+            .get(&experience)
+            .map(|looks| looks.of("total").label),
+        Some(Some("XP".to_owned()))
+    );
+}
+
+/// Every widget's page has its colours, folded: its words, its ground, a
+/// border; one set is kept with the layout by the widget's id and drawn,
+/// and a widget with none set keeps nothing.
+#[test]
+fn a_widgets_colours_are_its_own() {
+    let (mut harness, room, page) = with_the_room_widget();
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "widget_text_color", Some("#ff8800"))
+        .expect("changed");
+    play.widget_change(&page, "widget_border", Some("#0000ff"))
+        .expect("changed");
+    assert!(
+        play.widget_change(&page, "widget_background", Some("blue"))
+            .is_err(),
+        "not a colour"
+    );
+    let kept = layout(&harness)
+        .colours
+        .get(&room)
+        .cloned()
+        .expect("kept by the widget's id");
+    assert_eq!(kept.text, Some([0xff, 0x88, 0x00]));
+    assert_eq!(kept.border, Some([0, 0, 0xff]));
+    assert_eq!(kept.background, None);
+    harness.run();
+    let rows: Vec<(String, bool)> = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default())
+        .into_iter()
+        .find(|found| found.id == page)
+        .map(|found| {
+            found
+                .rows
+                .into_iter()
+                .filter(|row| row.key.starts_with("widget_"))
+                .map(|row| (row.key, row.here))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        rows,
+        [
+            ("widget_text_color".to_owned(), true),
+            ("widget_background".to_owned(), false),
+            ("widget_border".to_owned(), true),
+        ]
+    );
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "widget_text_color", None)
+        .expect("put back");
+    play.widget_change(&page, "widget_border", Some(""))
+        .expect("put back");
+    assert!(
+        !layout(&harness).colours.contains_key(&room),
+        "nothing set, nothing kept"
+    );
+}
+
+/// A clock -- the roundtime's -- has a bar's page, its *Clock* row on
+/// until the player asks for the bar, and takes a bar's changes.
+#[test]
+fn a_clock_has_a_bars_page_as_a_clock_until_asked() {
+    let (mut harness, _, _) = with_the_room_widget();
+    let roundtime = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| layout.add_widget(Widget::Roundtime, None))
+        .unwrap_or_default();
+    let page = format!("widget:{roundtime}");
+    let rows = |harness: &Harness<'_, Scene>| {
+        harness
+            .state()
+            .play
+            .widget_pages(&crate::play::Pictures::default())
+            .into_iter()
+            .find(|found| found.id == page)
+            .map(|found| found.rows)
+            .unwrap_or_default()
+    };
+    let before = rows(&harness);
+    let clock = before
+        .iter()
+        .find(|row| row.key == "clock")
+        .expect("a clock row");
+    assert_eq!(clock.value, hydra_ui::settings::Value::On(true));
+    assert!(!clock.here, "a clock as it comes");
+    assert!(before.iter().any(|row| row.key == "fills"), "a bar's page");
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "clock", Some("off"))
+        .expect("the bar");
+    play.widget_change(&page, "percent", Some("on"))
+        .expect("its percent");
+    let kept = layout(&harness)
+        .looks
+        .get(&roundtime)
+        .cloned()
+        .expect("kept by the widget's id");
+    assert!(!kept.clock && kept.says.percent);
+    harness.run();
 }

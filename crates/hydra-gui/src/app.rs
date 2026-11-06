@@ -491,19 +491,16 @@ impl App {
                 }
             }
             Asked::Quietly(line) => seat.send(&line),
-            Asked::FromGame(line) => {
-                let symbols = (self.symbol_of(seat), self.lich_symbol_of(seat));
-                match crate::play::game_line(&line, symbols) {
-                    Ok(line) => seat.send(line),
-                    Err(why) => {
-                        let said = hydra_session::Notice::line(
-                            hydra_session::NoticeKind::Warn,
-                            format!("Not sent: {why}"),
-                        );
-                        seat.story().push(hydra_ui::Shown::Said(said.answering()));
-                    }
+            Asked::FromGame(line) => match crate::play::game_line(&line) {
+                Ok(line) => seat.send(line),
+                Err(why) => {
+                    let said = hydra_session::Notice::line(
+                        hydra_session::NoticeKind::Warn,
+                        format!("Not sent: {why}"),
+                    );
+                    seat.story().push(hydra_ui::Shown::Said(said.answering()));
                 }
-            }
+            },
             Asked::Command(line) => seat.send(&format!("{}{line}", self.symbol_of(seat))),
             Asked::Trainer(ask) => self.trainer_asked(seats, seat, ask),
             Asked::SavePreset(preset) => self.presets.keep(preset),

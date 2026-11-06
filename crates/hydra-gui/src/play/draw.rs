@@ -42,6 +42,8 @@ pub(super) struct Drawing<'a> {
     pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
     /// Each Uberbar widget's rows, by id (`Layout::uberbars`).
     pub(super) uberbars: &'a BTreeMap<u32, hydra_board::uberbar::UberbarLook>,
+    /// Each widget's rows' looks, by id (`Layout::row_looks`).
+    pub(super) row_looks: &'a BTreeMap<u32, hydra_board::rows::RowLooks>,
     /// Each Enhancive timers widget's look, by id
     /// (`Layout::enhancive_timers`).
     pub(super) enhancive_timers:
@@ -77,6 +79,8 @@ pub(super) struct Drawing<'a> {
     pub(super) minimaps: &'a BTreeMap<u32, crate::widget::minimap::MinimapLook>,
     /// Each widget's own font or size, by id (`Layout::faces`).
     pub(super) faces: &'a BTreeMap<u32, hydra_ui::theme::Face>,
+    /// Each widget's own colours, by id (`Layout::colours`).
+    pub(super) colours: &'a BTreeMap<u32, hydra_board::colours::Colours>,
     /// Each indicator widget's look, by id (`Layout::indicators`).
     pub(super) indicators: &'a BTreeMap<u32, crate::widget::IndicatorLook>,
     /// Each custom indicator's name, rule and look, by id
@@ -163,6 +167,7 @@ impl Drawing<'_> {
                 }
             }),
             enhancive_timers: self.enhancive_timers.get(&placed).cloned(),
+            rows: self.row_looks.get(&placed).cloned(),
             // The window's own character's aim is remembered; another's
             // is only what its own window has heard.
             aim: (*widget == crate::widget::Widget::Aim).then(|| crate::widget::aim::AimShown {
@@ -999,6 +1004,12 @@ fn shown(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
             egui::StrokeKind::Inside,
         );
     }
+    // Its own ground, under everything it draws; its border, over.
+    let colours = drawing.colours.get(&placed.id);
+    if let Some(background) = colours.and_then(|colours| colours.background) {
+        ui.painter()
+            .rect_filled(rect, theme::corner(ui.ctx()), theme::rgb(background));
+    }
     // The theme's room round the widget, inside its pane.
     let inside = padded(rect, theme::shape(ui.ctx()).pane_padding);
     if inside == rect {
@@ -1007,6 +1018,14 @@ fn shown(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
         let mut inner = ui.new_child(UiBuilder::new().max_rect(inside));
         drawn(&mut inner, placed, drawing);
         ui.advance_cursor_after_rect(rect);
+    }
+    if let Some(border) = colours.and_then(|colours| colours.border) {
+        ui.painter().rect_stroke(
+            rect,
+            theme::corner(ui.ctx()),
+            egui::Stroke::new(1.0, theme::rgb(border)),
+            egui::StrokeKind::Inside,
+        );
     }
 }
 
@@ -1019,22 +1038,33 @@ pub(super) fn padded(rect: egui::Rect, padding: f32) -> egui::Rect {
 }
 
 /// `placed` drawn, as [`shown`] says: in its face, when its kind or it has
-/// one of its own; an effects window's own over every effects window's.
+/// one of its own, an effects window's own over every effects window's;
+/// and in its own words' colour, when it has one.
 fn drawn(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
     let key = placed.widget.type_key();
     let own = drawing.faces.get(&placed.id);
     let every = &drawing.every_effects.face;
     let followed = (placed.widget.is_effects_window() && !every.is_empty())
         .then(|| own.map_or_else(|| every.clone(), |own| every.under(own)));
-    if let Some(face) = theme::face(ui.ctx(), &key, followed.as_ref().or(own)) {
-        let families = crate::fonts::loaded(ui.ctx());
-        ui.scope(|ui| {
-            theme::faced(ui.style_mut(), &face, &families);
-            drawn_in(ui, placed, drawing);
-        });
-    } else {
+    let face = theme::face(ui.ctx(), &key, followed.as_ref().or(own));
+    let text = drawing
+        .colours
+        .get(&placed.id)
+        .and_then(|colours| colours.text);
+    if face.is_none() && text.is_none() {
         drawn_in(ui, placed, drawing);
+        return;
     }
+    ui.scope(|ui| {
+        if let Some(face) = &face {
+            let families = crate::fonts::loaded(ui.ctx());
+            theme::faced(ui.style_mut(), face, &families);
+        }
+        if let Some(text) = text {
+            ui.style_mut().visuals.override_text_color = Some(theme::rgb(text));
+        }
+        drawn_in(ui, placed, drawing);
+    });
 }
 
 /// `placed` drawn in the face `ui` has.

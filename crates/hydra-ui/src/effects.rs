@@ -68,31 +68,40 @@ pub fn own_timers(state: &GameState, list: List, game_id: &str) -> Vec<(Effect, 
 }
 
 /// The effects of `category` that are up, one per name: the one with the
-/// most time left, in the game's order; the player's own timers filed with
-/// the list after the game's. One still listed but run out by the clock is
-/// down, as Missing has it.
+/// most time left; the spells by their number, lowest first, then the
+/// rest by name; the player's own timers filed with the list after the
+/// game's. One still listed but run out by the clock is down, as Missing
+/// has it.
 #[must_use]
 pub fn up(state: &GameState, category: Category) -> Vec<Up<'_>> {
     let now = state.game_time_now();
-    let mut rows: Vec<Up<'_>> = Vec::new();
+    let mut rows: Vec<(Order, Up<'_>)> = Vec::new();
     for (id, effect) in state.effects.in_category(category.game_id()) {
         if now.is_some_and(|now| state.effects.active(id, now) == Some(false)) {
             continue;
         }
         let left = now.and_then(|now| state.effects.remaining(id, now));
-        match rows.iter_mut().find(|row| row.effect.text == effect.text) {
-            Some(row) if left > row.left => {
+        match rows
+            .iter_mut()
+            .find(|(_, row)| row.effect.text == effect.text)
+        {
+            Some((_, row)) if left > row.left => {
                 row.effect = Cow::Borrowed(effect);
                 row.left = left;
             }
             Some(_) => {}
-            None => rows.push(Up {
-                category,
-                effect: Cow::Borrowed(effect),
-                left,
-            }),
+            None => rows.push((
+                order(id, &effect.text),
+                Up {
+                    category,
+                    effect: Cow::Borrowed(effect),
+                    left,
+                },
+            )),
         }
     }
+    rows.sort_by(|(a, _), (b, _)| a.cmp(b));
+    let mut rows: Vec<Up<'_>> = rows.into_iter().map(|(_, row)| row).collect();
     let list = List::named(category.game_id()).unwrap_or_default();
     for (effect, left) in own_timers(state, list, category.game_id()) {
         rows.push(Up {
@@ -102,6 +111,26 @@ pub fn up(state: &GameState, category: Category) -> Vec<Up<'_>> {
         });
     }
     rows
+}
+
+/// Where a row stands among its list's: a spell by its number, which its
+/// id is, before every effect that is none, those by name.
+type Order = (u32, String);
+
+/// The order of the effect `id` names, called `text`: a number as the
+/// game ids a spell, or the spell's own number by its name, else after
+/// every number.
+fn order(id: &str, text: &str) -> Order {
+    let id = id.rsplit(':').next().unwrap_or(id);
+    let number = id
+        .parse::<u32>()
+        .ok()
+        .or_else(|| {
+            let name = text.split(" (").next().unwrap_or(text).trim();
+            spells::spell_named(name).map(|spell| u32::from(spell.number))
+        })
+        .unwrap_or(u32::MAX);
+    (number, text.to_lowercase())
 }
 
 /// The circles' colours, by circle number.
@@ -298,15 +327,33 @@ mod tests {
         state
     }
 
-    /// A list's effects up are its rows, in the game's order, one a name;
-    /// another list's are not.
+    /// A list's effects up are its rows, one a name, the spells by their
+    /// number and the rest after by name; another list's are not.
     #[test]
     fn a_lists_effects_up_are_its_rows() {
-        let state = listing(Category::Buffs, &["Rapid Fire", "Heroism"]);
+        let state = listing(
+            Category::Buffs,
+            &[
+                "Rapid Fire",
+                "Heroism",
+                "Stunned",
+                "Spirit Warding II",
+                "Bravery",
+            ],
+        );
         let rows = up(&state, Category::Buffs);
         let names: Vec<&str> = rows.iter().map(|row| row.effect.text.as_str()).collect();
-        assert_eq!(names.len(), 2);
-        assert!(names.contains(&"Heroism") && names.contains(&"Rapid Fire"));
+        assert_eq!(
+            names,
+            [
+                "Spirit Warding II",
+                "Bravery",
+                "Heroism",
+                "Rapid Fire",
+                "Stunned"
+            ],
+            "107, 211 and 215 by number, then the rest by name"
+        );
         assert!(up(&state, Category::Debuffs).is_empty());
         assert!(
             own_timers(&state, List::Custom, "").is_empty(),

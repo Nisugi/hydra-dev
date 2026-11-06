@@ -694,7 +694,8 @@ impl Widget {
     pub fn bar_token(&self) -> Option<Token> {
         Some(match self {
             Widget::Health => Token::Health,
-            Widget::Mana => Token::Mana,
+            // A cast's roundtime in the mana's colour: a cast spends it.
+            Widget::Mana | Widget::CastTime => Token::Mana,
             Widget::Stamina => Token::Stamina,
             Widget::Spirit | Widget::Vitals => Token::Spirit,
             Widget::FieldExperience | Widget::Mind => Token::Mind,
@@ -703,6 +704,8 @@ impl Widget {
             Widget::Encumbrance => Token::Encumbrance,
             Widget::NextLevel => Token::Level,
             Widget::Pulse => Token::Pulse,
+            Widget::Roundtime => Token::Warning,
+            Widget::Stun => Token::Wrong,
             _ => return None,
         })
     }

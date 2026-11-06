@@ -119,7 +119,7 @@ fn every_effects_rows(
     tracked: &crate::tracked::TrackedEffects,
 ) -> Vec<Row> {
     let every = &layout.every_effects;
-    let mut rows = vec![heading("Every effects window")];
+    let mut rows = vec![Row::fold("Every effects window")];
     rows.extend(crate::widget::effects::every_rows(&every.rows));
     rows.extend(
         face_rows(Some(&every.face), None)
@@ -142,6 +142,27 @@ fn every_effects_rows(
     rows.push(Row::fold("Spell circle colours"));
     rows.push(hydra_ui::effects::circles_row(layout.circles.as_ref()));
     rows
+}
+
+/// The *Colours* rows of a widget's page: its words, its ground and its
+/// border, each as `colours` has it or empty for the theme's.
+fn colour_rows(colours: Option<&hydra_board::colours::Colours>) -> Vec<Row> {
+    hydra_board::colours::ROWS
+        .iter()
+        .map(|(key, label, help)| {
+            let set = colours.and_then(|colours| colours.get(key));
+            Row {
+                key: (*key).to_owned(),
+                label: (*label).to_owned(),
+                help: (*help).to_owned(),
+                kind: RowKind::Color,
+                value: Value::Text(set.map(crate::menu::hex).unwrap_or_default()),
+                here: set.is_some(),
+                from: None,
+                needs: None,
+            }
+        })
+        .collect()
 }
 
 /// `face` with the page's `key` set `to`, as the page writes it, or back to
@@ -447,20 +468,6 @@ fn part<'a>(parts: &'a mut RoomParts, key: &str) -> Option<&'a mut bool> {
     })
 }
 
-/// A heading over the rows after it on a page.
-fn heading(label: &str) -> Row {
-    Row {
-        key: String::new(),
-        label: label.to_owned(),
-        help: String::new(),
-        kind: RowKind::Heading,
-        value: Value::Unset,
-        here: false,
-        from: None,
-        needs: None,
-    }
-}
-
 /// Whether the part a page's `key` names is on in `parts`.
 fn shows(mut parts: RoomParts, key: &str) -> bool {
     part(&mut parts, key).is_some_and(|on| *on)
@@ -501,7 +508,7 @@ impl Play {
     /// windows are drawn; `overlays` the images a bar may lay over itself.
     #[cfg(test)]
     pub(crate) fn widget_pages(&self, pictures: &Pictures) -> Vec<Page> {
-        self.widget_pages_at(pictures, None)
+        self.widget_pages_at(pictures, None, None)
     }
 
     /// Where each of [`Play::widget_pages`] stands in Settings' list of
@@ -514,8 +521,15 @@ impl Play {
     }
 
     /// [`Play::widget_pages`], `now` the game's clock (unix seconds) where it
-    /// is known: the time of day a page shows as the game's own.
-    pub(crate) fn widget_pages_at(&self, pictures: &Pictures, now: Option<u32>) -> Vec<Page> {
+    /// is known: the time of day a page shows as the game's own; and
+    /// `state` the character's, where it is known: a widget of several
+    /// rows lists those the character has.
+    pub(crate) fn widget_pages_at(
+        &self,
+        pictures: &Pictures,
+        now: Option<u32>,
+        state: Option<&hydra_model::GameState>,
+    ) -> Vec<Page> {
         let Some(layout) = &self.layout else {
             return Vec::new();
         };
@@ -532,23 +546,21 @@ impl Play {
                 pages.push(custom_window_page(holder, title, &file));
             }
             for one in holder.holds.placed() {
-                let mut rows = self.own_rows(layout, one, pictures, now);
+                let mut rows = self.own_rows(layout, one, pictures, (now, state));
                 let indicator =
                     matches!(one.widget, Widget::Indicator(_) | Widget::CustomIndicator);
                 let effects = one.widget.is_effects_window();
-                // (the Injuries page's text under a heading of its own, over
-                // its statuses' buttons; an effects window's under its bars)
-                if one.widget == Widget::Injuries || effects {
-                    rows.push(heading("Text"));
-                }
-                // An indicator's text is its pill's alone.
-                if indicator {
-                    rows.push(heading("Pill text"));
-                }
+                // Every page ends the same way, each part folded: its
+                // colours, its text, its tab's, its window's, then what is
+                // the character's. An indicator's text is its pill's alone.
+                rows.push(Row::fold("Colours"));
+                rows.extend(colour_rows(layout.colours.get(&one.id)));
+                rows.push(Row::fold(if indicator { "Pill text" } else { "Text" }));
                 let every_face = effects.then_some(&layout.every_effects.face);
                 rows.extend(face_rows(layout.faces.get(&one.id), every_face));
                 // Its tab's own, for what can be a tab of a stack.
                 if one.widget.stacks() {
+                    rows.push(Row::fold("Tab"));
                     rows.extend(crate::widget::tab::rows(layout.tabs.get(&one.id)));
                     rows.push(crate::widget::tab::bar_row(layout.tab_bar(one.id)));
                     rows.push(crate::widget::tab::look_row(layout.tab_look(one.id)));
@@ -595,12 +607,15 @@ impl Play {
         layout: &crate::layout::Layout,
         one: &crate::layout::Placed,
         pictures: &Pictures,
-        now: Option<u32>,
+        (now, state): (Option<u32>, Option<&hydra_model::GameState>),
     ) -> Vec<Row> {
         match (&one.widget, one.widget.bar_look()) {
             (_, Some(default)) => {
-                let pulse = one.widget == Widget::Pulse;
-                bar_rows(
+                let clock = matches!(
+                    one.widget,
+                    Widget::Pulse | Widget::Roundtime | Widget::CastTime | Widget::Stun
+                );
+                let mut rows = bar_rows(
                     layout
                         .looks
                         .get(&one.id)
@@ -610,14 +625,30 @@ impl Play {
                         .as_ref(),
                     &default,
                     pictures,
-                    (pulse, one.widget.emblems()),
-                )
+                    (clock, one.widget.emblems()),
+                );
+                // The stack's orb and rings each have a colour of their own.
+                if one.widget == Widget::Vitals {
+                    rows.extend(crate::widget::rows::rows(
+                        layout.row_looks.get(&one.id),
+                        &crate::widget::rows::rings(),
+                    ));
+                }
+                rows
             }
             (Widget::Injuries, None) => doll_rows(layout.dolls.get(&one.id), &pictures.dolls, now),
             (Widget::Uberbar, None) => crate::widget::uberbar::rows(layout.uberbars.get(&one.id)),
             (Widget::EnhanciveTimers, None) => {
                 crate::widget::enhancive_timers::rows(layout.enhancive_timers.get(&one.id))
             }
+            (Widget::Resources, None) => crate::widget::rows::rows(
+                layout.row_looks.get(&one.id),
+                &crate::widget::character::resource_rows(state),
+            ),
+            (Widget::ExperienceTotals, None) => crate::widget::rows::rows(
+                layout.row_looks.get(&one.id),
+                &crate::widget::character::experience_rows(state),
+            ),
             (Widget::Room, None) => room_rows(layout.rooms.get(&one.id)),
             (Widget::Aim, None) => crate::widget::aim::rows(layout.aims.get(&one.id)),
             (Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve, None) => {
@@ -874,7 +905,23 @@ impl Play {
             self.save();
             return Ok(format!("{}: changed.", widget.name()));
         }
-        layout_change(layout, &widget, placed, (key, to))?;
+        if hydra_board::colours::Colours::has(key) {
+            keep(
+                &mut layout.colours,
+                placed,
+                &hydra_board::colours::Colours::default(),
+                |colours| colours.set(key, to, crate::menu::rgb),
+            )?;
+            self.save();
+            return Ok(format!("{}: changed.", widget.name()));
+        }
+        // A row's key is its rows' look, whichever else the widget's page
+        // holds: a Vitals stack's bar look, an Uberbar's switch.
+        if key.starts_with(hydra_board::rows::PREFIX) {
+            character_panel_change(layout, &widget, placed, (key, to))?;
+        } else {
+            layout_change(layout, &widget, placed, (key, to))?;
+        }
         self.save();
         Ok(format!("{}: changed.", widget.name()))
     }
@@ -940,7 +987,8 @@ fn strip_change(
 
 /// `key` set to `to` on the widget `widget` placed as `placed`, kept in
 /// `layout` by its kind.
-/// The doll's or the Uberbar's own rows, `key` set to `to`.
+/// A character panel's own rows -- the doll's, the Uberbar's, the
+/// Enhancive timers', the Resources' -- `key` set to `to`.
 fn character_panel_change(
     layout: &mut crate::layout::Layout,
     widget: &Widget,
@@ -962,6 +1010,12 @@ fn character_panel_change(
             placed,
             &hydra_board::enhancive_timers::EnhanciveTimersLook::default(),
             |look| crate::widget::enhancive_timers::set(look, key, to),
+        ),
+        Widget::Resources | Widget::ExperienceTotals | Widget::Vitals => keep(
+            &mut layout.row_looks,
+            placed,
+            &hydra_board::rows::RowLooks::default(),
+            |looks| crate::widget::rows::set(looks, key, to),
         ),
         _ => Ok(()),
     }
@@ -988,7 +1042,7 @@ fn layout_change(
             &crate::widget::roster::RosterLook::default(),
             |look| crate::widget::roster::set(look, key, to),
         )?,
-        Widget::Injuries | Widget::Uberbar | Widget::EnhanciveTimers => {
+        Widget::Injuries | Widget::Uberbar | Widget::EnhanciveTimers | Widget::Resources => {
             character_panel_change(layout, widget, placed, (key, to))?;
         }
         Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve => keep(
@@ -1291,7 +1345,7 @@ fn every_indicator_rows(
     widget: &Widget,
     pictures: &Pictures,
 ) -> Vec<Row> {
-    let mut rows = vec![heading("Every indicator")];
+    let mut rows = vec![Row::fold("Every indicator")];
     if matches!(widget, Widget::Indicator(_)) {
         rows.push(indicator_style_row(
             layout.indicator_style.as_deref(),

@@ -167,11 +167,10 @@ impl App {
             .and_then(|session| self.characters.get(&session));
         let widgets = shown
             .map(|character| {
-                let now = character
-                    .seat
-                    .snapshot()
-                    .and_then(|snapshot| snapshot.state.game_time_now());
-                character.play.widget_pages_at(&pictures, now)
+                let snapshot = character.seat.snapshot();
+                let state = snapshot.as_deref().map(|snapshot| &snapshot.state);
+                let now = state.and_then(hydra_model::GameState::game_time_now);
+                character.play.widget_pages_at(&pictures, now, state)
             })
             .unwrap_or_default();
         let shelves = shown

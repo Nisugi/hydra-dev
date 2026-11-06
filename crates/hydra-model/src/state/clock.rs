@@ -48,6 +48,14 @@ impl GameState {
             // its first prompt -- get their end time now (`effects.rs`,
             // `Effects::pending`).
             self.effects.anchor(t);
+            // A clock set before its first prompt, as the login burst's
+            // are, takes its length now.
+            if let (Some(ends), None) = (self.roundtime_ends, self.roundtime_length) {
+                self.roundtime_length = Some(ends.saturating_sub(t));
+            }
+            if let (Some(ends), None) = (self.cast_time_ends, self.cast_time_length) {
+                self.cast_time_length = Some(ends.saturating_sub(t));
+            }
         }
         // The worn and reserve lists end here, popped or not (`worn.rs`).
         self.close_lists();
@@ -232,6 +240,28 @@ impl GameState {
             self.cast_time_ends
                 .map_or(0, |ends| ends.saturating_sub(now)),
         )
+    }
+
+    /// How many seconds a clock set to end at the server second `ends`
+    /// runs for from now: what a bar counting it down is full at. `None`
+    /// when the server clock is not known yet; the next prompt gives it.
+    #[must_use]
+    pub fn length_to(&self, ends: u32) -> Option<u32> {
+        let now = self.game_time_now()?;
+        Some(ends.saturating_sub(now))
+    }
+
+    /// `<roundTime value=>`: the roundtime ends at the server second `ends`,
+    /// and was set for as long as that is from now.
+    pub(super) fn set_roundtime(&mut self, ends: u32) {
+        self.roundtime_ends = Some(ends);
+        self.roundtime_length = self.length_to(ends);
+    }
+
+    /// `<castTime value=>`: as [`Self::set_roundtime`], for a cast.
+    pub(super) fn set_cast_time(&mut self, ends: u32) {
+        self.cast_time_ends = Some(ends);
+        self.cast_time_length = self.length_to(ends);
     }
 
     /// Seconds since the last prompt landed, on the local monotonic clock.

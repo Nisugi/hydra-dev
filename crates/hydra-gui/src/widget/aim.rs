@@ -38,7 +38,7 @@ pub(crate) fn rows(look: Option<&AimLook>) -> Vec<Row> {
     let label = look.is_none_or(|look| look.label);
     vec![Row {
         key: LABEL.to_owned(),
-        label: "Show the Aim label".to_owned(),
+        label: "Says its label".to_owned(),
         help: "`Aim: right eye`, or `right eye` alone.".to_owned(),
         kind: RowKind::Toggle,
         value: Value::On(label),

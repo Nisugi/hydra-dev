@@ -13,7 +13,7 @@
 
 pub(crate) mod aim;
 mod bestiary;
-mod character;
+pub(crate) mod character;
 pub(crate) mod chip;
 pub(crate) mod containers;
 pub(crate) mod custom_indicator;
@@ -41,6 +41,7 @@ pub(crate) mod notes;
 pub(crate) mod quick;
 mod room;
 pub(crate) mod roster;
+pub(crate) mod rows;
 mod split;
 pub(crate) mod tab;
 pub(crate) mod trainer;
@@ -275,6 +276,8 @@ pub(crate) struct Chosen {
     pub(crate) doll: Option<doll::DollLook>,
     /// An Uberbar widget's rows, the day's numbers and its doll's picture.
     pub(crate) uberbar: Option<uberbar::UberbarShown>,
+    /// Each of its rows' looks, for a widget of several rows.
+    pub(crate) rows: Option<hydra_board::rows::RowLooks>,
     /// The Enhancive timers widget's look.
     pub(crate) enhancive_timers: Option<hydra_board::enhancive_timers::EnhanciveTimersLook>,
     /// A hand, spell hand or reserve widget's label, when the player wrote

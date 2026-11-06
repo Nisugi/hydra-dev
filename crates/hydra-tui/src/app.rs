@@ -1006,13 +1006,13 @@ impl App {
                 let Some(found) = self.seat(seat) else {
                     return;
                 };
-                let (context, remote) = (self.context.clone(), self.remote);
+                let remote = self.remote;
                 let window = self.hits.window_at(col, row);
                 let screen = self.seat_screen(seat);
                 if let Some(at) = window {
                     screen.focus_on(at);
                 }
-                let asked = screen.clicked(link, Some((col, row + 1)), &found, &context, remote);
+                let asked = screen.clicked(link, Some((col, row + 1)), &found, remote);
                 self.out.extend(asked.down);
             }
             Some(Target::Hydra { seat, command }) => {
@@ -1065,8 +1065,7 @@ impl App {
         let Some(seat) = self.seat(id) else {
             return;
         };
-        let symbols = seat.symbols(&self.context.data);
-        match hydra_ui::game_line(line, symbols) {
+        match hydra_ui::game_line(line) {
             Ok(line) => seat.send(line),
             Err(why) => {
                 let said = hydra_session::Notice::line(

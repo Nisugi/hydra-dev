@@ -423,6 +423,12 @@ impl<'a> Bar<'a> {
         self
     }
 
+    /// Its words in `color`; none, readable over what is behind them.
+    pub fn words_in(mut self, color: Option<Color32>) -> Self {
+        self.text_color = color;
+        self
+    }
+
     /// What its text says.
     pub fn says(mut self, says: Says) -> Self {
         self.says = says;
@@ -468,6 +474,12 @@ impl<'a> Bar<'a> {
     /// What a ring or a bar shows under its fill with no background.
     pub fn track(mut self, track: Track) -> Self {
         self.track = track;
+        self
+    }
+
+    /// The outline round its words, `width` points wide: 0 none.
+    pub fn outlined(mut self, width: u8) -> Self {
+        self.outline = width.min(Look::OUTLINE_MOST);
         self
     }
 
