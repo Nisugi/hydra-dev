@@ -76,7 +76,10 @@ pub(super) struct Polled {
 /// The pads.
 pub(super) struct Reader {
     gilrs: Gilrs,
-    /// The rumbles playing, each until it is over: gilrs stops one let go.
+    /// The rumbles playing, each until it is over: the effect plays for
+    /// its own length and no longer, and is let go at the first poll after,
+    /// which stops it on the pad; one kept would play on, and again on a
+    /// pad plugged back in.
     playing: Vec<(gilrs::ff::Effect, Instant)>,
 }
 
@@ -97,8 +100,8 @@ impl Reader {
 
     /// `pulses` played at `now` on every pad that can rumble.
     pub(super) fn play(&mut self, pulses: super::rumble::Buzz, now: Instant) {
-        use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Replay, Ticks};
-        self.playing.retain(|(_, until)| *until > now);
+        use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Repeat, Replay, Ticks};
+        self.retire(now);
         let pads: Vec<gilrs::GamepadId> = self
             .gilrs
             .gamepads()
@@ -129,12 +132,18 @@ impl Reader {
         for pad in &pads {
             builder.add_gamepad(&self.gilrs.gamepad(*pad));
         }
+        builder.repeat(Repeat::For(Ticks::from_ms(plays_for_ms(pulses))));
         if let Ok(effect) = builder.finish(&mut self.gilrs)
             && effect.play().is_ok()
         {
             let until = now + pulses.length() + std::time::Duration::from_millis(100);
             self.playing.push((effect, until));
         }
+    }
+
+    /// The rumbles over by `now` let go, which stops each on the pad.
+    pub(super) fn retire(&mut self, now: Instant) {
+        self.playing.retain(|(_, until)| *until > now);
     }
 
     /// What is held now, on any pad.
@@ -152,6 +161,7 @@ impl Reader {
 
     /// The events since the last read.
     pub(super) fn poll(&mut self) -> Polled {
+        self.retire(Instant::now());
         let mut pressed = Vec::new();
         let mut said = Vec::new();
         while let Some(event) = self.gilrs.next_event() {
@@ -208,5 +218,33 @@ impl Reader {
             sticks,
             triggers,
         }
+    }
+}
+
+/// How long `pulses` play for, in milliseconds: every pulse and the gap
+/// after it, and no repeat beyond.
+fn plays_for_ms(pulses: super::rumble::Buzz) -> u32 {
+    pulses.pulses * (pulses.pulse_ms + pulses.gap_ms)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rumble's effect is built to play for the rumble's own length, the
+    /// same the reader keeps it for, so a pad never plays one on.
+    #[test]
+    fn a_rumble_plays_for_its_length_only() {
+        let pulses = super::super::rumble::Buzz {
+            strength: 0.5,
+            pulse_ms: 120,
+            pulses: 3,
+            gap_ms: 80,
+        };
+        assert_eq!(plays_for_ms(pulses), 600);
+        assert_eq!(
+            pulses.length(),
+            std::time::Duration::from_millis(u64::from(plays_for_ms(pulses)))
+        );
     }
 }
