@@ -195,13 +195,13 @@ impl Menu {
                 for line in &lines {
                     match line {
                         Line::Air => {
-                            ui.label("");
+                            ui.allocate_exact_size(egui::vec2(0.0, AIR), egui::Sense::hover());
                         }
                         Line::Heading(label) => {
-                            heading(ui, label, width, None);
+                            heading(ui, label, width);
                         }
                         Line::Fold(row, open) => {
-                            if heading(ui, &row.label, width, Some(*open)).clicked() {
+                            if fold(ui, &row.label, *open).clicked() {
                                 let key = fold_key(page, row);
                                 if *open {
                                     self.unfolded.remove(&key);
@@ -238,8 +238,9 @@ impl Menu {
 
     /// `page`'s grid, line by line: air above each heading, a heading for
     /// each, a page's own or a table's where its settings are in several
-    /// (a hunt profile's), and each setting, under a heading or not; a
-    /// fold's settings only while it is open.
+    /// (a hunt profile's), each fold on its own line with no air, and each
+    /// setting, under a heading or not; a fold's settings only while it is
+    /// open.
     fn lines<'a>(&self, page: &'a Page) -> Vec<Line<'a>> {
         let tables = page
             .rows
@@ -263,7 +264,7 @@ impl Menu {
                     let open = self.unfolded.contains(&fold_key(page, row));
                     folded = !open;
                     under = true;
-                    lines.extend([Line::Air, Line::Fold(row, open)]);
+                    lines.push(Line::Fold(row, open));
                     continue;
                 }
                 _ => {}
@@ -839,46 +840,57 @@ fn fold_key(page: &Page, row: &Row) -> (String, String) {
     (page.id.clone(), key.clone())
 }
 
-/// A heading `label` in its grid row: larger than a setting's name, in the
-/// theme's accent, over a line `width` across, so it reads as a heading
-/// and not a setting; a fold's with its mark, `open` or shut. It takes no
-/// width of the names' column. Its response, for a fold to be clicked.
-fn heading(ui: &mut egui::Ui, label: &str, width: f32, open: Option<bool>) -> egui::Response {
+/// The air above a heading: half a line, so a section is set apart
+/// without a blank row.
+const AIR: f32 = 8.0;
+
+/// A heading `label` in its grid row: in the theme's accent, over a line
+/// `width` across, so it reads as a heading and not a setting, at the
+/// settings' own size, under the page's title. It takes no width of the
+/// names' column.
+fn heading(ui: &mut egui::Ui, label: &str, width: f32) -> egui::Response {
     let accent = crate::theme::color(ui.ctx(), crate::theme::T::Accent);
-    let mut font = egui::TextStyle::Body.resolve(ui.style());
-    font.size *= 1.15;
-    let text = match open {
-        Some(true) => format!("\u{25be} {label}"),
-        Some(false) => format!("\u{25b8} {label}"),
-        None => label.to_owned(),
-    };
-    let galley = ui.painter().layout_no_wrap(text, font, accent);
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, accent);
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(0.0, galley.size().y + 4.0), egui::Sense::hover());
     let at = egui::Rect::from_min_size(rect.min, galley.size());
-    let sense = if open.is_some() {
-        egui::Sense::click()
-    } else {
-        egui::Sense::hover()
-    };
-    let response = ui.interact(at, ui.id().with(("settings-heading", label)), sense);
-    let kind = if open.is_some() {
-        egui::WidgetType::Button
-    } else {
-        egui::WidgetType::Label
-    };
-    response.widget_info(|| egui::WidgetInfo::labeled(kind, true, label));
+    let response = ui.interact(
+        at,
+        ui.id().with(("settings-heading", label)),
+        egui::Sense::hover(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, label));
     ui.painter().galley(at.min, galley, accent);
     ui.painter().hline(
         rect.left()..=rect.left() + width,
         rect.bottom(),
         egui::Stroke::new(1.0, accent.gamma_multiply(0.5)),
     );
-    if open.is_some() {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
-    }
+    response
+}
+
+/// A fold's `label` in its grid row: one plain line in bold with its mark,
+/// `open` or shut, no rule and no air, so folds stack as a list under
+/// their heading. Its response, to be clicked.
+fn fold(ui: &mut egui::Ui, label: &str, open: bool) -> egui::Response {
+    let color = ui.visuals().strong_text_color();
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let mark = if open { '\u{25be}' } else { '\u{25b8}' };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(format!("{mark} {label}"), font, color);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(0.0, galley.size().y + 2.0), egui::Sense::hover());
+    let at = egui::Rect::from_min_size(rect.min, galley.size());
+    let response = ui.interact(
+        at,
+        ui.id().with(("settings-fold", label)),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    ui.painter().galley(at.min, galley, color);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// An icon's row: what it shows, picked as a hotbar button's icon is, from
@@ -1389,22 +1401,21 @@ mod heading_tests {
         let mut menu = Menu::default();
         assert_eq!(
             said(&menu),
-            [
-                "Alone", "air", "# First", "  Under", "air", "> Shut", "air", "> Other"
-            ]
+            ["Alone", "air", "# First", "  Under", "> Shut", "> Other"]
         );
         menu.unfolded.insert(fold_key(&page, &page.rows[3]));
         assert_eq!(
             said(&menu),
             [
-                "Alone", "air", "# First", "  Under", "air", "v Shut", "  Folded", "air", "> Other"
+                "Alone", "air", "# First", "  Under", "v Shut", "  Folded", "> Other"
             ],
             "the one opened alone"
         );
     }
 
-    /// Drawn, a heading is taller than a setting's name, and the setting
-    /// under it is set in from one above every heading; a click on a fold
+    /// Drawn, a heading is in the accent over its rule and a fold is one
+    /// plain line, neither taller than a setting's name; the setting under
+    /// a heading is set in from one above every heading; a click on a fold
     /// opens it.
     #[test]
     fn a_heading_stands_out_and_its_settings_are_set_in() {
@@ -1434,7 +1445,15 @@ mod heading_tests {
         harness.run();
         let label = |name: &str| harness.get_by_role_and_label(Role::Label, name).rect();
         let (alone, under, first) = (label("Alone"), label("Under"), label("First"));
-        assert!(first.height() > alone.height(), "{first:?} {alone:?}");
+        let shut = harness.get_by_role_and_label(Role::Button, "Shut").rect();
+        assert!(
+            (first.height() - alone.height()).abs() < 0.5,
+            "{first:?} {alone:?}"
+        );
+        assert!(
+            (shut.height() - alone.height()).abs() < 0.5,
+            "{shut:?} {alone:?}"
+        );
         assert!(
             (under.min.x - alone.min.x - INDENT).abs() < 0.5,
             "set in: {under:?} {alone:?}"
