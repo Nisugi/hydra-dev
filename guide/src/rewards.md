@@ -40,11 +40,14 @@ It is careful about when:
 
 - Only once the time you set has passed today, by your own clock.
 - Only if Hydra was running when that time came. A Hydra started later
-  waits until nothing has been connected through it for ten minutes, so
-  starting Hydra to play is never met by a login of its own.
+  waits until no character has connected or disconnected through it for
+  five minutes, so starting Hydra to play is never met by a login of its
+  own. A character playing on keeps nothing waiting: the other accounts
+  are claimed for around them.
 - Never on an account that has a character connected through Hydra. That
-  account is left alone and tried again every few minutes until the reward is
-  in or the game's day turns.
+  account is not to be logged out, and its day's reward came with the play;
+  it is left alone and tried again every few minutes until the reward is in
+  or the game's day turns.
 - Only for a character whose reward for today is not already in.
 
 Hydra cannot see a character played in another program, such as Wrayth.
@@ -76,7 +79,7 @@ With `store = true` (**Claim the store's Simucoins** on the Rewards page,
 off until you turn it on, and independent of the login reward) Hydra
 signs in to the store at `store.play.net` and claims the month's Simucoins
 for each account. Signing in to the store does not disturb a character
-playing, so it does not wait for anyone to be idle.
+playing, so it does not wait for the quiet.
 
 The store says when the next one comes, as a countdown on its page: *Next
 Subscription Bonus in 3d, 20h*. Hydra adds that to the time of its visit,

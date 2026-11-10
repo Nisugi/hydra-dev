@@ -15,12 +15,14 @@
 //! The rules, in the order they are asked:
 //!
 //! 1. The set time has passed today (the player's own clock).
-//! 2. Hydra was running when it came, or has since sat idle for
-//!    [`IDLE`]: nothing connected through it that long. A Hydra started
-//!    after the time waits for the idle, so a launch to play is never met by
-//!    a login of its own.
+//! 2. Hydra was running when it came, or has since been quiet for
+//!    [`QUIET`]: no character connected or disconnected through it that
+//!    long. A Hydra started after the time waits for the quiet, so a launch
+//!    to play is never met by a login of its own; a character playing on
+//!    keeps nothing waiting.
 //! 3. The character's account has no character connected through Hydra.
-//!    The account is left alone while anyone is on it.
+//!    The account is left alone while anyone is on it: it is not to be
+//!    logged out, and its day's reward came with the play.
 //! 4. Today's reward (the game's day, Eastern) is not already in.
 
 use std::path::Path;
@@ -31,9 +33,9 @@ use serde::{Deserialize, Serialize};
 /// The file, in the data folder.
 pub const FILE: &str = "rewards.toml";
 
-/// How long Hydra sits with nothing connected before it claims, when it was
-/// started after the set time.
-pub const IDLE: Duration = Duration::from_mins(10);
+/// How long Hydra goes with no character connecting or disconnecting
+/// through it before it claims, when it was started after the set time.
+pub const QUIET: Duration = Duration::from_mins(5);
 
 /// What `rewards.toml` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,11 +165,11 @@ fn time_of_day(text: &str) -> Option<u32> {
 }
 
 /// Rules 1 and 2: whether claims may be made at `now`. `set_at` is the set
-/// time today, `started` when Hydra began, `idle` how long nothing has been
-/// connected through it; all Unix seconds but `idle`.
+/// time today, `started` when Hydra began, `quiet` how long no character
+/// has connected or disconnected through it; all Unix seconds but `quiet`.
 #[must_use]
-pub fn may_claim(set_at: i64, now: i64, started: i64, idle: Duration) -> bool {
-    now >= set_at && (started < set_at || idle >= IDLE)
+pub fn may_claim(set_at: i64, now: i64, started: i64, quiet: Duration) -> bool {
+    now >= set_at && (started < set_at || quiet >= QUIET)
 }
 
 /// A character on the roster that has a password kept.
@@ -245,17 +247,17 @@ mod tests {
         let set = 1_000_000;
         // Started before the time, the time not yet come: no.
         assert!(!may_claim(set, set - 1, set - 500, Duration::ZERO));
-        // The time comes: yes, idle or not.
+        // The time comes: yes, quiet or not.
         assert!(may_claim(set, set, set - 500, Duration::ZERO));
     }
 
     #[test]
-    fn a_hydra_started_late_waits_for_ten_idle_minutes() {
+    fn a_hydra_started_late_waits_for_five_quiet_minutes() {
         let set = 1_000_000;
         let started = set + 3600;
         let now = started + 60;
-        assert!(!may_claim(set, now, started, Duration::from_mins(9)));
-        assert!(may_claim(set, now, started, Duration::from_mins(10)));
+        assert!(!may_claim(set, now, started, Duration::from_mins(4)));
+        assert!(may_claim(set, now, started, Duration::from_mins(5)));
     }
 
     #[test]

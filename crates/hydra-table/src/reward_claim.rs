@@ -2,9 +2,9 @@
 //! login made for the reward alone, at the time the player set.
 //!
 //! The rules are `hydra_rewards::schedule`'s: no set time, no claim; the set
-//! time passed; Hydra up when it came, or idle ten minutes since; an account
-//! with a character connected through Hydra left alone; a day's reward
-//! claimed once. This task looks every half minute, and logs in for one
+//! time passed; Hydra up when it came, or quiet five minutes since, no one
+//! connecting or disconnecting; an account with a character connected
+//! through Hydra left alone; a day's reward claimed once. This task looks every half minute, and logs in for one
 //! character at a time with a pause between, never two at once on an
 //! account. The login is the lightest there is: eAccess, the game's socket,
 //! read until the reward is told, closed. It is recorded in the ledger as a
@@ -56,7 +56,9 @@ type Closed = HashMap<String, (String, u32)>;
 /// reward where the rules allow. `data` is the data folder.
 pub async fn run(sessions: Sessions, data: PathBuf) {
     let started = eastern::now();
-    let mut idle_since = Some(Instant::now());
+    // Quiet since: the last time the characters connected changed, by a
+    // login or a logout; one playing on the whole while keeps it quiet.
+    let (mut were, mut quiet_since) = (connected(&sessions), Instant::now());
     // A character settled for a day, by its key and the day (Eastern).
     let mut settled: HashMap<String, String> = HashMap::new();
     // A character tried and not yet to be tried again.
@@ -66,10 +68,10 @@ pub async fn run(sessions: Sessions, data: PathBuf) {
     let mut looks = tokio::time::interval(LOOK_EVERY);
     loop {
         looks.tick().await;
-        if connected(&sessions).is_empty() {
-            idle_since.get_or_insert_with(Instant::now);
-        } else {
-            idle_since = None;
+        let now = connected(&sessions);
+        if now != were {
+            were = now;
+            quiet_since = Instant::now();
         }
         let settings = match Settings::read(&data) {
             Ok(Some(settings)) => settings,
@@ -82,12 +84,12 @@ pub async fn run(sessions: Sessions, data: PathBuf) {
                 continue;
             }
         };
-        let idle = idle_since.map_or(Duration::ZERO, |at| at.elapsed());
+        let quiet = quiet_since.elapsed();
         // No set time: the login reward is off (the store may still be on).
         let Some(set_at) = settings.today_now() else {
             continue;
         };
-        if !schedule::may_claim(set_at, eastern::now(), started, idle) {
+        if !schedule::may_claim(set_at, eastern::now(), started, quiet) {
             continue;
         }
         claim_all(&data, &sessions, (&mut settled, &mut waiting, &mut closed)).await;
