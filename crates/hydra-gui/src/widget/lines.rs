@@ -673,14 +673,21 @@ pub(super) fn stream(
                 }
                 for (index, (at, runs)) in kept.lines.iter().enumerate() {
                     tops.mark(ui);
+                    // Each line by its own number, as the story's are: a
+                    // selection is kept by the ids of the lines it runs
+                    // between, and a stream that drops old lines as new
+                    // ones come must not move it onto other text.
+                    let number = first + u64::try_from(index).unwrap_or(u64::MAX);
+                    let own = tops.line_id(number);
                     let draw = |ui: &mut egui::Ui| {
-                        let line = (right_click, runs.as_slice(), Sortable::Shown(stream));
-                        clicked = clicked.take().or(options.label(ui, *at, line));
+                        ui.scope_builder(egui::UiBuilder::new().id(own), |ui| {
+                            let line = (right_click, runs.as_slice(), Sortable::Shown(stream));
+                            clicked = clicked.take().or(options.label(ui, *at, line));
+                        });
                     };
                     if let Some(finder) = &mut finder {
                         finder.line(ui, (&plain(runs), tops.player()), draw);
                     } else {
-                        let number = first + u64::try_from(index).unwrap_or(u64::MAX);
                         tops.line(ui, number, true, draw);
                     }
                 }
