@@ -133,7 +133,15 @@ pub fn tree(text: &str) -> Vec<Line> {
     let mut open: Vec<(String, char, Vec<Line>)> = vec![(String::new(), ' ', Vec::new())];
     for line in text.lines().map(str::trim) {
         if line.starts_with(['}', ']', ')']) {
-            close(&mut open, line.ends_with(','));
+            // A map keyed by a tuple or a struct closes the key and opens
+            // its value on one line, `): RoomSpell {`: both are done.
+            let rest = line[1..].trim();
+            let opens = rest.chars().last().filter(|c| matches!(c, '{' | '[' | '('));
+            close(&mut open, opens.is_none() && line.ends_with(','));
+            if let Some(bracket) = opens {
+                let label = rest[..rest.len() - 1].trim_end().to_owned();
+                open.push((label, bracket, Vec::new()));
+            }
         } else if let Some(bracket) = line.chars().last().filter(|c| matches!(c, '{' | '[' | '(')) {
             let label = line[..line.len() - 1].trim_end().to_owned();
             open.push((label, bracket, Vec::new()));

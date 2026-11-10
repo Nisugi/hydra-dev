@@ -152,3 +152,32 @@ fn a_print_is_kept_until_it_is_old() {
     prints.retain(|key| *key == "GS3:Maravel");
     assert_eq!(prints.len(), 1);
 }
+
+/// A map keyed by pairs keeps every field after it where it is: the line
+/// that closes a key and opens its value does both.
+#[test]
+fn a_map_keyed_by_pairs_keeps_what_follows() {
+    #![allow(dead_code, reason = "the structs are only printed")]
+    #[derive(Debug)]
+    struct Spell {
+        name: String,
+    }
+    #[derive(Debug)]
+    struct State {
+        laid: std::collections::BTreeMap<(String, String), Spell>,
+        profession: Option<String>,
+    }
+    let laid = std::collections::BTreeMap::from([(
+        ("a".to_owned(), "b".to_owned()),
+        Spell {
+            name: "Sanctuary".to_owned(),
+        },
+    )]);
+    let state = State {
+        laid,
+        profession: Some("Ranger".to_owned()),
+    };
+    let lines = tree(&format!("{state:#?}"));
+    let path = ["profession".to_owned()];
+    assert_eq!(value(top(&lines), &path).as_deref(), Some("Ranger"));
+}
