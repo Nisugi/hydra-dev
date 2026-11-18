@@ -22,6 +22,11 @@
 //! the anchor raised, the sail let out -- it is given [`GRACE`] seconds to
 //! come there itself, and only then walked there. It is never walked back.
 //!
+//! A character knocked down -- a wave across the deck puts it on its knees --
+//! is stood up before it is walked: a step is refused while down. Standing
+//! and stepping are each sent [`MOST`] times at most with nothing changing,
+//! and then the voyage stops and says why, rather than send them forever.
+//!
 //! # What goes wrong at sea
 //!
 //! The model reads each of these off the game and the voyage sees it in the
@@ -31,10 +36,11 @@
 //!
 //! # Wind
 //!
-//! A character who can calls wind into the sail every [`BREEZE_EVERY`]
-//! seconds: the wind's ending is said at the sail, a deck from the wheel,
-//! so the clock is kept and not the game's word. It walks there as the ship
-//! enters a room, when the next room is longest off.
+//! A character who can calls wind into the sail again before it dies
+//! ([`wind_lasts`]): the wind's ending is said at the sail, a deck from the
+//! wheel, so the clock is kept and not the game's word. It walks there as
+//! the ship enters a room, when the next room is longest off, and at the
+//! last room the wind would not outlast.
 
 use hydra_map::{Heading, Ocean, Sailing};
 use hydra_model::GameState;
@@ -43,8 +49,25 @@ use hydra_model::state::ship::{Aboard, aboard};
 
 use super::{Act, go};
 
-/// Seconds between calls of wind into the sail.
-pub const BREEZE_EVERY: u64 = 360;
+/// Seconds the wind lasts when nothing better is known: a caster whose
+/// level is not known, or a spell whose time is not.
+pub const WIND_LASTS: u64 = 300;
+
+/// The seconds a wave of wind lasts: Breeze is counted in whole waves.
+const WAVE: u64 = 9;
+
+/// About how long the ship takes to cross a room of the ocean.
+const A_ROOM: u64 = 20;
+
+/// How long wind called with `spell` by a character of `level` lasts:
+/// Breeze three seconds a level, in whole waves, so 297 at level 100.
+#[must_use]
+pub fn wind_lasts(spell: u32, level: Option<u16>) -> u64 {
+    match (spell, level) {
+        (612, Some(level)) => u64::from(level) * 3 / WAVE * WAVE,
+        _ => WIND_LASTS,
+    }
+}
 
 /// Seconds a character elsewhere on the ship is given to come to what
 /// needs doing before it is walked there.
@@ -52,6 +75,9 @@ pub const GRACE: u64 = 5;
 
 /// The most times one thing is sent while nothing changes.
 const MOST: u8 = 6;
+
+/// Seconds a `stand` is given to take before another is sent.
+const STAND_TAKES: u64 = 3;
 
 /// What a voyage is doing, for its counts: a change of it starts them over.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -78,6 +104,9 @@ enum Wind {
 pub struct Voyage {
     /// The room of the ocean sailed for: a port's, or one of the open sea.
     goal: i64,
+    /// Whether the anchor goes down at a room of the open sea sailed for:
+    /// not when the ship is only passing through it.
+    anchor: bool,
     /// The spell the character calls wind into the sail with, if any.
     breeze: Option<u32>,
     /// When wind was last called, in the voyage's seconds.
@@ -89,6 +118,13 @@ pub struct Voyage {
     doing: Doing,
     /// When something first needed the character on another deck.
     needed: Option<u64>,
+    /// Whether the game last said the character is off its feet.
+    down: bool,
+    /// When `stand` was last sent, in the voyage's seconds.
+    stood: Option<u64>,
+    /// The deck the last step was sent from: a step that arrives starts
+    /// the count over.
+    stepped_from: Option<String>,
     /// Whether Hydra itself walked the character off the helm, for the
     /// sail: it walks back, so the next turn of the wheel is not late.
     strayed: bool,
@@ -124,18 +160,33 @@ impl Voyage {
     pub fn new(goal: i64, breeze: Option<u32>, now: u64) -> Self {
         Self {
             goal,
+            anchor: true,
             breeze,
             breezed: now,
             moves: 0,
             wind: Wind::Still,
             doing: Doing::default(),
             needed: None,
+            down: false,
+            stood: None,
+            stepped_from: None,
             strayed: false,
             wanted: None,
             notes: Vec::new(),
             found: None,
             course: Vec::new(),
             sailed: None,
+        }
+    }
+
+    /// To the room of the open sea `goal` and through it: done on reaching
+    /// it, the anchor left up and the ship sailing on the way the wheel is
+    /// turned. No wind is called.
+    #[must_use]
+    pub fn passing(goal: i64, now: u64) -> Self {
+        Self {
+            anchor: false,
+            ..Self::new(goal, None, now)
         }
     }
 
@@ -184,6 +235,10 @@ impl Voyage {
         let Some(deck) = aboard(&state.room) else {
             return Act::Stop("you have left the ship.".to_owned());
         };
+        self.down = off_its_feet(state);
+        if !self.down {
+            self.stood = None;
+        }
         let gear = &state.ship.gear;
         let room = match at {
             // Brought in: the gangplank out, and it is over -- at the port
@@ -215,7 +270,7 @@ impl Voyage {
             Sailing::At { room, .. } if room == self.goal && ocean.port_at(room).is_none() => {
                 self.sailed = Some(room);
                 self.course = vec![room];
-                if gear.anchor_up == Some(false) {
+                if !self.anchor || gear.anchor_up == Some(false) {
                     return Act::Done;
                 }
                 return self
@@ -334,12 +389,32 @@ impl Voyage {
                 .then(|| Act::Send(line.to_owned()));
         };
         let since = *self.needed.get_or_insert(now);
-        Some(if now.saturating_sub(since) < GRACE {
-            Act::Wait
-        } else {
-            self.strayed = true;
-            step
-        })
+        if now.saturating_sub(since) < GRACE {
+            return Some(Act::Wait);
+        }
+        // Down, a step is refused: stood up first, a `stand` at a time.
+        if self.down {
+            if self
+                .stood
+                .is_some_and(|stood| now.saturating_sub(stood) < STAND_TAKES)
+            {
+                return Some(Act::Wait);
+            }
+            if !self.again(what.0, "stand") {
+                return Some(Act::Stop("I cannot get up off the deck.".to_owned()));
+            }
+            self.stood = Some(now);
+            return Some(Act::Send("stand".to_owned()));
+        }
+        if self.stepped_from.as_deref() != Some(deck.deck.as_str()) {
+            self.stepped_from = Some(deck.deck.clone());
+            self.doing = Doing::default();
+        }
+        if !self.again(what.0, "step") {
+            return Some(Act::Stop(format!("I cannot get to the {wanted}.")));
+        }
+        self.strayed = true;
+        Some(step)
     }
 
     /// Wind called into the sail when it is due, begun as the ship enters a
@@ -352,8 +427,10 @@ impl Voyage {
             self.moves = state.ship.moves;
             // By the clock: the game says nothing of the wind ending where the
             // wheel is, and what it says by the sail is of a recast's extra
-            // gust, not the wind itself.
-            let due = now.saturating_sub(self.breezed) >= BREEZE_EVERY;
+            // gust, not the wind itself. Due at the room it would not
+            // outlast, so the sail is never left empty for a room.
+            let lasts = wind_lasts(spell, state.level());
+            let due = now.saturating_sub(self.breezed) + A_ROOM >= lasts;
             if !entered || !due {
                 return None;
             }
@@ -381,6 +458,14 @@ impl Voyage {
         }
         act
     }
+}
+
+/// Whether the game last said the character is kneeling, sitting or lying
+/// down. Not known is not down: the game refuses a step if it matters.
+fn off_its_feet(state: &GameState) -> bool {
+    let status = state.status.known();
+    status.standing() == Some(false)
+        || [status.kneeling(), status.sitting(), status.prone()].contains(&Some(true))
 }
 
 /// Whether the wheel, as the game last said it is turned, is turned to
@@ -548,6 +633,45 @@ mod tests {
         assert!(voyage.course().is_empty());
     }
 
+    /// Knocked to its knees and brought in: stood up before the step to the
+    /// gangplank, one `stand` at a time, then walked and the gangplank put
+    /// out.
+    #[test]
+    fn a_character_knocked_down_is_stood_up_before_it_is_walked() {
+        let mut sea = Sea::off_solhaven();
+        let mut voyage = Voyage::new(SOLHAVEN, None, 0);
+        assert_eq!(sea.ask(&mut voyage, 0), send("turn wheel port"));
+        sea.told(&["You grab hold of the wooden wheel and do your best to steer the ship toward the diverse port."]);
+        sea.state.status.set("kneeling", true);
+        sea.told(&["The mistwood sloop drifts steadily toward the diverse port.  Shouts are heard from the piers nearby directing the sloop to North 'Haven Quay, Green Pier.  As the mistwood sloop sails toward the designated pier, a pair of workers swing aboard from a nearby platform."]);
+        assert_eq!(sea.ask(&mut voyage, 20), Act::Wait);
+        assert_eq!(sea.ask(&mut voyage, 25), send("stand"));
+        assert_eq!(sea.ask(&mut voyage, 26), Act::Wait, "the stand given time");
+        sea.state.status.set("kneeling", false);
+        sea.state.status.set("standing", true);
+        assert_eq!(sea.ask(&mut voyage, 27), send("east"));
+        sea.on("Main Deck");
+        assert_eq!(sea.ask(&mut voyage, 28), send("push gangplank"));
+    }
+
+    /// A step refused over and over, the character never arriving: the
+    /// voyage stops and says so, rather than step forever.
+    #[test]
+    fn a_step_that_never_arrives_stops_the_voyage() {
+        let mut sea = Sea::off_solhaven();
+        let mut voyage = Voyage::new(SOLHAVEN, None, 0);
+        sea.told(&["You grab hold of the wooden wheel and do your best to steer the ship toward the diverse port."]);
+        sea.told(&["The mistwood sloop drifts steadily toward the diverse port.  Shouts are heard from the piers nearby directing the sloop to North 'Haven Quay, Green Pier.  As the mistwood sloop sails toward the designated pier, a pair of workers swing aboard from a nearby platform."]);
+        assert_eq!(sea.ask(&mut voyage, 20), Act::Wait);
+        for tick in 0..u64::from(MOST) {
+            assert_eq!(sea.ask(&mut voyage, 25 + tick), send("east"), "step {tick}");
+        }
+        let Act::Stop(why) = sea.ask(&mut voyage, 40) else {
+            panic!("stepped on forever");
+        };
+        assert!(why.contains("Main Deck"), "{why}");
+    }
+
     /// Brought in at a port that is not the one sailed for: the voyage is
     /// not over, and says so rather than putting the gangplank out.
     #[test]
@@ -611,7 +735,8 @@ mod tests {
         assert_eq!(sea.ask(&mut voyage, 407), send("turn wheel south"));
     }
 
-    /// Wind is called six minutes on, as the ship enters a room.
+    /// Wind is called again as the ship enters a room, a room before it
+    /// would die: five minutes for a caster whose level is not known.
     #[test]
     fn wind_is_called_again_by_the_clock_as_a_room_is_entered() {
         let mut sea = Sea::off_solhaven();
@@ -633,6 +758,59 @@ mod tests {
         assert_eq!(sea.ask(&mut voyage, 409), send("west"));
         sea.on("Helm");
         assert_eq!(sea.ask(&mut voyage, 410), Act::Wait);
+    }
+
+    /// Breeze lasts three seconds a level, in whole nine-second waves; a
+    /// level not known, or another spell, five minutes.
+    #[test]
+    fn breeze_lasts_three_seconds_a_level_in_whole_waves() {
+        assert_eq!(wind_lasts(612, Some(100)), 297);
+        assert_eq!(wind_lasts(612, Some(50)), 144);
+        assert_eq!(wind_lasts(612, Some(30)), 90);
+        assert_eq!(wind_lasts(612, None), WIND_LASTS);
+        assert_eq!(wind_lasts(912, Some(100)), WIND_LASTS);
+    }
+
+    /// At level 30 the wind lasts ninety seconds: it is called again at the
+    /// first room entered once a room's crossing or less is left of it.
+    #[test]
+    fn a_casters_level_sets_when_wind_is_called_again() {
+        let mut sea = Sea::off_solhaven();
+        sea.told(&["<dialogData id='expr'><label id='yourLvl' value='Level 30' top='0' left='0' align='n'/></dialogData>"]);
+        assert_eq!(sea.state.level(), Some(30));
+        let mut voyage = Voyage::new(KRAKENS_FALL, Some(612), 0);
+        sea.turned("northwest");
+        assert_eq!(sea.ask(&mut voyage, 1), Act::Wait);
+        sea.moved("northwest");
+        sea.turned("southwest");
+        sea.moved("southwest");
+        assert_eq!(sea.ask(&mut voyage, 69), Act::Wait, "more than a room left");
+        sea.moved("southwest");
+        assert_eq!(sea.ask(&mut voyage, 70), Act::Wait, "a moment to go there");
+        assert_eq!(sea.ask(&mut voyage, 75), send("east"));
+    }
+
+    /// Wind cast while making ready, the voyage begun 24 seconds after: the
+    /// wind is counted from the cast, so at level 100 it is called again at
+    /// the first room entered from second 277, and not 24 seconds late.
+    #[test]
+    fn wind_cast_before_the_voyage_is_counted_from_the_cast() {
+        let mut sea = Sea::off_solhaven();
+        sea.told(&["<dialogData id='expr'><label id='yourLvl' value='Level 100' top='0' left='0' align='n'/></dialogData>"]);
+        let mut voyage = Voyage::new(KRAKENS_FALL, Some(612), 0);
+        sea.turned("northwest");
+        assert_eq!(sea.ask(&mut voyage, 24), Act::Wait);
+        sea.moved("northwest");
+        sea.turned("southwest");
+        sea.moved("southwest");
+        assert_eq!(
+            sea.ask(&mut voyage, 276),
+            Act::Wait,
+            "more than a room left"
+        );
+        sea.moved("southwest");
+        assert_eq!(sea.ask(&mut voyage, 277), Act::Wait, "a moment to go there");
+        assert_eq!(sea.ask(&mut voyage, 282), send("east"));
     }
 
     #[test]

@@ -14,6 +14,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::commands::Handler;
 
+mod sea;
+
 /// Where the run files go, under the data folder.
 const FOLDER: &str = "survey";
 
@@ -27,6 +29,11 @@ const HELP: &[&str] = &[
     "survey status            where it is: rooms, exits left, the last room entered",
     "survey stop              stop after the command under way; resume picks it up",
     "                         (the run is survey-<name>-<stamp>.jsonl in the data folder's survey/)",
+    "survey sea               at sea, aboard: time 40 moves in every sea, nearest first, no wind",
+    "survey sea <sea>         the same in that one sea",
+    "survey sea status        each sea's moves so far, and what is left",
+    "survey sea fresh         put this ship's sea survey aside and start over (the old file is kept)",
+    "                         (one file a game and hull: sea-<game>-<hull>.jsonl in survey/)",
 ];
 
 /// What a running survey says of itself.
@@ -108,6 +115,10 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
         let (sub, arg) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
         let notice = match sub.to_lowercase().as_str() {
             "" | "help" => Notice::help_table(NoticeKind::Info, HELP),
+            "sea" => {
+                sea::command(&handle, &roster_name, arg.trim());
+                return Some(Claimed::Done);
+            }
             "start" => start(&handle, &roster_name, Resume::New),
             "resume" if arg.is_empty() => start(&handle, &roster_name, Resume::Newest),
             "resume" => start(

@@ -29,7 +29,7 @@ use hydra_session::{Notice, NoticeKind};
 
 use super::super::Trip;
 use super::super::preflight::{
-    WORKROOM, gigas_least, gigas_way, out_of_a_shop, silver_for, withdraw_command,
+    HINTERWILDS_SIDE, WORKROOM, gigas_least, gigas_way, out_of_a_shop, silver_for, withdraw_command,
 };
 use super::super::routines::day_pass;
 use super::{Driver, Ended, Setting};
@@ -177,8 +177,8 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
     /// the long way ([`gigas_way`]), the Travel page says so, and `wealth
     /// gigas` counts at least the fragments kept back: the teleporter
     /// walked to and used. Which side was entered by is remembered
-    /// (`hinterwilds_location`) while the walker is there. The trip then
-    /// plans from wherever that landed.
+    /// (`hinterwilds_location`), and kept after leaving. The trip then plans
+    /// from wherever that landed.
     async fn by_gigas(
         &mut self,
         trip: &mut Trip,
@@ -214,17 +214,15 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         for command in commands {
             self.put(trip, command).await?;
         }
-        // The side entered by is remembered only when the walker landed in
-        // the workroom; anywhere else it is forgotten.
+        // The side entered by is written on landing in the workroom, and
+        // nothing else touches it: leaving keeps it.
         let landed = self.locate(map);
         let there = landed.is_some_and(|room| map.ids_for_uid(Uid(WORKROOM)).contains(&room));
-        match side.filter(|_| there) {
-            Some(side) => self
-                .memories
-                .insert("hinterwilds_location".to_owned(), side.to_owned()),
-            None => self.memories.remove("hinterwilds_location"),
-        };
-        (self.wrote)(&self.memories);
+        if let Some(side) = side.filter(|_| there) {
+            self.memories
+                .insert(HINTERWILDS_SIDE.to_owned(), side.to_owned());
+            (self.wrote)(&self.memories);
+        }
         Ok(())
     }
 

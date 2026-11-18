@@ -221,3 +221,160 @@ async fn a_remembered_day_pass_opens_its_way_with_no_look() {
     assert_eq!(walked.ended, Ended::Arrived);
     assert_eq!(game.lines(), ["go portal"]);
 }
+
+type Written = std::sync::Arc<std::sync::Mutex<Option<BTreeMap<String, String>>>>;
+
+/// Set out for 3 with `memories`, and what the walk last wrote of them.
+async fn set_out_writing(
+    map: Map,
+    settings: TravelSettings,
+    memories: BTreeMap<String, String>,
+) -> (JoinHandle<Walked>, TranscriptHandle, Written) {
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    game.say(&arrival(1001));
+    let session = Session::new(source);
+    let handle = session.handle();
+    tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let written = Written::default();
+    let writes = written.clone();
+    let walking = tokio::spawn(async move {
+        let setting = Setting {
+            settings,
+            memories,
+            ..Setting::default()
+        };
+        let stop = CancellationToken::new();
+        walk(
+            &handle,
+            &map,
+            RoomId(3),
+            setting,
+            &stop,
+            |_| {},
+            |now: &BTreeMap<String, String>| {
+                *writes
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(now.clone());
+            },
+        )
+        .await
+    });
+    (walking, game, written)
+}
+
+fn side_of(written: &Written) -> Option<String> {
+    let written = written
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    written.as_ref()?.get("hinterwilds_location").cloned()
+}
+
+fn on_the_side(side: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([("hinterwilds_location".to_owned(), side.to_owned())])
+}
+
+/// The caravan out asks both memories forgotten: the side stays.
+const CARAVAN_OUT: &str = r#"[
+  {"id":1,"uid":[1001],"location":"the Hinterwilds","exits":[
+     {"to":3,"kind":"scripted","cost":1,"steps":[
+        {"move":"go wagon"},{"forget":"hinterwilds_location"},{"forget":"another"}]}]},
+  {"id":3,"uid":[1003],"location":"Icemule Trace"}
+]"#;
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_caravan_out_keeps_the_hinterwilds_side() {
+    let mut memories = on_the_side("IM");
+    memories.insert("another".to_owned(), "x".to_owned());
+    let (walking, game, written) = set_out_writing(
+        map_of(CARAVAN_OUT).unwrap(),
+        TravelSettings::default(),
+        memories,
+    )
+    .await;
+    game.answer("go wagon", &arrival(1003));
+    assert_eq!(walking.await.unwrap().ended, Ended::Arrived);
+    assert_eq!(side_of(&written).as_deref(), Some("IM"));
+    let written = written
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(
+        !written.as_ref().unwrap().contains_key("another"),
+        "any other memory is forgotten as asked"
+    );
+}
+
+/// Leaving by `order 3` in the workroom writes nothing of the side.
+const WORKROOM_OUT: &str = r#"[
+  {"id":1,"uid":[1001],"location":"the Hinterwilds","exits":[
+     {"to":29860,"kind":"cardinal","cmd":"north","cost":5},
+     {"to":29876,"kind":"cardinal","cmd":"south","cost":1}]},
+  {"id":29860,"uid":[7503001],"location":"the Hinterwilds","exits":[
+     {"to":3,"kind":"cardinal","cmd":"northeast","cost":500}]},
+  {"id":29876,"uid":[7503253],"location":"the Hinterwilds"},
+  {"id":31064,"uid":[4132054],"location":"the Abbey","exits":[
+     {"to":3,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":3,"uid":[1003],"location":"Icemule Trace"}
+]"#;
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn leaving_by_fragments_keeps_the_hinterwilds_side() {
+    let (walking, game, written) = set_out_writing(
+        map_of(WORKROOM_OUT).unwrap(),
+        switched_on(&["use_gigas_hwtravel"]),
+        on_the_side("IM"),
+    )
+    .await;
+    game.answer(
+        "wealth gigas",
+        &said("You are carrying 6 gigas artifact fragments."),
+    );
+    game.answer("south", &arrival(7_503_253));
+    game.answer("order 3", PROMPT);
+    game.answer("order confirm", &arrival(4_132_054));
+    game.answer("east", &arrival(1003));
+    assert_eq!(walking.await.unwrap().ended, Ended::Arrived);
+    assert!(
+        game.lines().contains(&"order 3".to_owned()),
+        "left by the workroom"
+    );
+    assert_eq!(
+        *written.lock().unwrap(),
+        None,
+        "nothing written, nothing lost"
+    );
+}
+
+/// Going in by a teleporter writes the side, over one left from before.
+const TELEPORTER_IN: &str = r#"[
+  {"id":1,"uid":[1001],"location":"Icemule Trace","exits":[
+     {"to":29860,"kind":"cardinal","cmd":"north","cost":500},
+     {"to":31064,"kind":"cardinal","cmd":"east","cost":1},
+     {"to":31073,"kind":"cardinal","cmd":"west","cost":1}]},
+  {"id":31064,"uid":[4132054],"location":"the Abbey"},
+  {"id":31073,"uid":[13205202],"location":"Ta'Illistim"},
+  {"id":29860,"uid":[7503001],"location":"the Hinterwilds","exits":[
+     {"to":3,"kind":"cardinal","cmd":"south","cost":1}]},
+  {"id":29876,"uid":[7503253],"location":"the Hinterwilds","exits":[
+     {"to":3,"kind":"cardinal","cmd":"out","cost":1}]},
+  {"id":3,"uid":[1003],"location":"the Hinterwilds"}
+]"#;
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_abbey_teleporter_writes_the_icemule_side() {
+    let (walking, game, written) = set_out_writing(
+        map_of(TELEPORTER_IN).unwrap(),
+        switched_on(&["use_gigas_hwtravel"]),
+        on_the_side("EN"),
+    )
+    .await;
+    game.answer(
+        "wealth gigas",
+        &said("You are carrying 6 gigas artifact fragments."),
+    );
+    game.answer("east", &arrival(4_132_054));
+    game.answer("go sliver", &arrival(7_503_253));
+    game.answer("out", &arrival(1003));
+    assert_eq!(walking.await.unwrap().ended, Ended::Arrived);
+    assert_eq!(side_of(&written).as_deref(), Some("IM"));
+}

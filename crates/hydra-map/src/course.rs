@@ -6,10 +6,12 @@
 //! The wheel stays where it is turned, and the ship moves a room that way
 //! again and again until the wheel is turned or the water ends, where it
 //! stops. So a course is sailed as straight runs, the wheel touched only
-//! where it bends. The shortest course wins; among courses as short, the
-//! one that bends least. The search is therefore over a room *and the
-//! heading held in it*, and changing heading has a small price of its own
-//! ([`TURN`]) beside the price of a room.
+//! where it bends. The course of fewest rooms wins, whatever it bends: a
+//! turn of the wheel is made while the ship crosses a room, and costs no
+//! time. Among courses as short, the one that bends least, so a ship
+//! re-planned part way down a run is kept on it. The search is therefore
+//! over a room *and the heading held in it*, its price the rooms crossed
+//! and then the turns made ([`Cost`]).
 //!
 //! Only a heading that runs true is sailed ([`Ocean::runs_true`]), and an
 //! odd room is never sailed into unless the course ends there.
@@ -19,12 +21,10 @@ use std::collections::BinaryHeap;
 
 use crate::ocean::{Heading, Ocean};
 
-/// What a room costs to cross, and what a turn of the wheel costs beside
-/// it. A room is some twenty seconds; a turn, with its roundtime and the
-/// walk to the wheel, half of that or less. So the fewest rooms wins, and
-/// among courses of as many rooms the one with fewest turns.
-const ROOM: u32 = 2;
-const TURN: u32 = 1;
+/// What a course has cost so far: the rooms crossed, then the turns of the
+/// wheel, compared in that order. A turn only chooses between courses of
+/// as many rooms.
+type Cost = (u32, u32);
 
 /// One straight run: a heading, and the rooms it is held for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,14 +75,15 @@ impl Ocean {
         let at = |uid: i64| self.index_of(uid);
         let (start, goal) = (at(from)?, at(to)?);
         // The least cost found to each place, and the place it came from.
-        let mut least = vec![[u32::MAX; 9]; rooms.len()];
+        let mut least = vec![[(u32::MAX, u32::MAX); 9]; rooms.len()];
         let mut came: Vec<[Option<Place>; 9]> = vec![[None; 9]; rooms.len()];
         let mut open = BinaryHeap::new();
         let holding = held.map_or(STILL, |held| held as usize);
-        *least.get_mut(start)?.get_mut(holding)? = 0;
-        open.push(Reverse((0u32, start, holding)));
+        *least.get_mut(start)?.get_mut(holding)? = (0, 0);
+        open.push(Reverse(((0, 0), start, holding)));
         let mut arrived = None;
-        while let Some(Reverse((cost, room, held))) = open.pop() {
+        while let Some(Reverse(((crossed, turned), room, held))) = open.pop() {
+            let cost: Cost = (crossed, turned);
             if room == goal {
                 arrived = Some((room, held));
                 break;
@@ -101,8 +102,8 @@ impl Ocean {
                 if rooms.get(next)?.odd && next != goal {
                     continue;
                 }
-                let turn = if way == held { 0 } else { TURN };
-                let reached = cost + ROOM + turn;
+                let turn = u32::from(way != held);
+                let reached: Cost = (crossed + 1, turned + turn);
                 let best = least.get_mut(next)?.get_mut(way)?;
                 if reached < *best {
                     *best = reached;
@@ -220,6 +221,61 @@ mod tests {
             }
         }
         assert!(apart.is_empty(), "{apart:#?}");
+    }
+
+    /// The fewest rooms from `from` to `to` by the course's own rules,
+    /// turns not counted at all.
+    fn fewest_rooms(ocean: &Ocean, from: i64, to: i64) -> Option<usize> {
+        let rooms = ocean.rooms();
+        let goal = ocean.index_of(to)?;
+        let mut rooms_to = vec![None; rooms.len()];
+        let start = ocean.index_of(from)?;
+        *rooms_to.get_mut(start)? = Some(0);
+        let mut next = std::collections::VecDeque::from([start]);
+        while let Some(room) = next.pop_front() {
+            let crossed = (*rooms_to.get(room)?)?;
+            if room == goal {
+                return Some(crossed);
+            }
+            let here = rooms.get(room)?;
+            for heading in Heading::ALL {
+                if !ocean.runs_true(here, heading) {
+                    continue;
+                }
+                let Some(on) = here.toward(heading).and_then(|uid| ocean.index_of(uid)) else {
+                    continue;
+                };
+                if (rooms.get(on)?.odd && on != goal) || rooms_to.get(on)?.is_some() {
+                    continue;
+                }
+                *rooms_to.get_mut(on)? = Some(crossed + 1);
+                next.push_back(on);
+            }
+        }
+        None
+    }
+
+    /// A turn of the wheel costs no time: no course is a room longer than
+    /// it need be to bend less.
+    #[test]
+    fn every_course_is_of_the_fewest_rooms() {
+        let ocean = built_in();
+        let mut longer = Vec::new();
+        for from in ocean.ports() {
+            for to in ocean.ports() {
+                let course = ocean.course(from.uid, to.uid).expect("a course");
+                let fewest = fewest_rooms(ocean, from.uid, to.uid).expect("a way");
+                if course.rooms.len() != fewest {
+                    longer.push((
+                        from.name.as_str(),
+                        to.name.as_str(),
+                        course.rooms.len(),
+                        fewest,
+                    ));
+                }
+            }
+        }
+        assert!(longer.is_empty(), "{longer:#?}");
     }
 
     #[test]

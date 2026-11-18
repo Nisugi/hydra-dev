@@ -83,6 +83,10 @@ pub fn out_of_a_shop(room: &hydra_model::state::room::Room) -> Option<Vec<String
 /// the long way to the Hinterwilds.
 const HINTERWILDS_WAYS: [u32; 2] = [29860, 22154];
 
+/// The memory of which side the Hinterwilds were entered from: written going
+/// in and kept after leaving, whatever a crossing's steps say.
+pub const HINTERWILDS_SIDE: &str = "hinterwilds_location";
+
 /// Sparkfinger's workroom in Cold River, where `order 3` takes a walker
 /// out of the Hinterwilds by gigas fragments, and where the teleporters
 /// bring one in.

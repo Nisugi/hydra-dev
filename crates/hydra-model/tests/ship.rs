@@ -281,6 +281,29 @@ fn a_watched_ocean_states_the_waters_at_every_move() {
     assert_eq!(waters.port, None);
 }
 
+/// The ocean watched on one voyage is not taken for watched on the next:
+/// the game stops watching it between voyages without a word.
+#[test]
+fn each_voyage_watches_the_ocean_afresh() {
+    let first = after(&[BOARD, DECK_WALK, DEPART, VOYAGE, LEAVE]);
+    assert!(first.ship.watched_ocean, "watched on the first voyage");
+    // Aboard again: a line is read for the ship only while aboard.
+    let second = after(&[
+        BOARD,
+        DECK_WALK,
+        DEPART,
+        VOYAGE,
+        LEAVE,
+        BOARD,
+        DECK_WALK,
+        SECOND_VOYAGE,
+    ]);
+    assert!(
+        !second.ship.watched_ocean,
+        "the second departure forgets it"
+    );
+}
+
 /// The dock handler names the pier the ship is put at.
 #[test]
 fn a_ship_retrieved_lies_at_the_pier_named() {

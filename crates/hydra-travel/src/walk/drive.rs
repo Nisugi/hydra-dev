@@ -494,6 +494,8 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
                 self.memories.insert(name, value);
                 (self.wrote)(&self.memories);
             }
+            // The caravan out asks this forgotten; it is kept for the next time.
+            Said::Do(Deed::Forget(name)) if name == super::preflight::HINTERWILDS_SIDE => {}
             Said::Do(Deed::Forget(name)) => {
                 self.memories.remove(&name);
                 (self.wrote)(&self.memories);

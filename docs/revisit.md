@@ -329,11 +329,10 @@ back; whether the room the map calls the bank is one a withdrawal can be
 made in has not been seen in every town. Not handled: a ship that lies in another port than the nearest. The journey has no test of its own: it is a chain of
 walks and a voyage that each have theirs.
 
-What goes wrong at sea is read by wording not yet seen on the wire (`A
-large swell crashes into the side of the`, `The sound of ropes coming free
-of the rigging`, `suddenly drifts from its course as the`): to be checked the first time each is met. So is what
-each does to the ship: that a swell lets the anchor go, and that loose
-ropes furl the sails.
+What goes wrong at sea has been seen on the wire: a swell letting the
+anchor go, ropes coming free of the rigging, and the wheel spinning out of
+control. One wording read for the wheel is not yet seen: `wheel slowly
+turns off course.`
 
 Making ready knows a sloop: one sail, on the main deck. A ship with more
 masts has a sail on other decks, which it does not lower, and the way
@@ -341,9 +340,9 @@ between decks other than the main deck, helm, crow's nest, hold and
 captain's quarters is not known to it.
 
 The wheel stays where it is turned, and the ship keeps its heading from
-room to room. So a course is a few long straight runs, and the way to find
-one counts a turn as dearer than a room: the search is over a room and the
-heading held in it, not over rooms alone. Open with it:
+room to room. A turn is made while the ship crosses a room and costs no
+time, so the course of fewest rooms wins, and turns only choose between
+courses as short. Open with it:
 
 - A ship sailed for its captain flies the white flag, so no enemy ship is
   sent against it: `SHIP FLAG WHITE` before departing, from the crow's
@@ -353,9 +352,12 @@ heading held in it, not over rooms alone. Open with it:
   sails on: a sloop outruns them.
 - A character who knows it casts Breeze (612) at the sail before departing
   and as it lapses, for speed: `The surface of the canvas sail ripples and
-  billows with the sudden gust of wind.` The wind is thought to last ten
-  to twelve minutes, and its ending is said at the sail, not at the wheel,
-  so it is cast again by the clock, every six minutes. The sail is a deck
+  billows with the sudden gust of wind.` Breeze lasts three seconds a
+  level in whole nine-second waves (297 at level 100), and its ending is
+  said at the sail, not at the wheel, so it is cast again by the clock, at
+  the room it would not outlast. How long Call Wind (912) lasts is not
+  known: it is taken as five minutes, the same as a caster whose level is
+  not known, until someone times it. The sail is a deck
   away from the wheel, and a room of the ocean takes ten seconds and more
   to cross: the walk there, the cast and the walk back fit in one room,
   begun as the ship enters it, and the cast's roundtime does not hold the
@@ -364,8 +366,8 @@ heading held in it, not over rooms alone. Open with it:
   place asked for is across the sea: walk to the pier the ship lies at
   (`Ship::berth` names it), sail port to port, walk on from the pier the
   ship is brought in to.
-- Whether Hydra should send `WATCH OCEAN` itself on boarding, so every move
-  states its room. The ship is followed without it.
+- `WATCH OCEAN` is sent once the ship is at sea, so every move states its
+  room: the game refuses it at a pier. The ship is followed without it.
 - A ship that left from the flotilla, a port that moves: its room of the
   ocean is not in the table, so the ship is lost until a room is stated.
 - Aboard another captain's ship of the same hull the rooms have the same

@@ -134,6 +134,9 @@ pub struct Boarded {
 /// count only grows: a change of one is the answer to an asking.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Launch {
+    /// The hull a handler last named in launching it, as a room's title
+    /// names it.
+    pub hull: Option<&'static str>,
     /// The silvers it costs, as a handler last put it.
     pub fee: Option<u32>,
     /// How many times a handler has named the fee.
@@ -292,7 +295,7 @@ fn patterns() -> &'static Patterns {
         ),
         peered: Pat::new(r"^You peer (\w+) and see \.\.\.$"),
         sighted: Pat::new(r"^An? (.+?) carves through the ocean toward your "),
-        fee: Pat::new(r"You're about to launch your .+?  It'll cost about ([\d,]+) silvers to get it ready\."),
+        fee: Pat::new(r"You're about to launch your (.+?)\.  It'll cost about ([\d,]+) silvers to get it ready\."),
         retrieved: Pat::new(
             r#"(?:"Looks like we have some space around the (.+?)\."|"What\?  You already have a ship docked at the (.+?)!")"#,
         ),
@@ -406,7 +409,11 @@ impl Ship {
         }
         for text in texts {
             if let Some(found) = patterns().fee.captures(text) {
-                self.launch.fee = super::numbers::grouped(&found[1]);
+                self.launch.hull = HULLS
+                    .iter()
+                    .copied()
+                    .find(|hull| hull.eq_ignore_ascii_case(&found[1]));
+                self.launch.fee = super::numbers::grouped(&found[2]);
                 self.launch.fees = self.launch.fees.wrapping_add(1);
             }
             if text.contains("come back to me when you have enough money for our arrangement") {
@@ -450,6 +457,9 @@ impl Ship {
             self.moved(&found);
         } else if text.ends_with("starts to rock as it drifts out into the open sea...") {
             self.berth = None;
+            // The game stops watching the ocean between voyages, and does
+            // not say when: each voyage watches it afresh.
+            self.watched_ocean = false;
             self.note(ShipEvent::Departed);
         } else if text.starts_with("You begin to watch the ocean waters")
             || text == "You are already watching the ocean."

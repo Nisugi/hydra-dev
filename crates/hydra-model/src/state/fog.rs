@@ -269,7 +269,8 @@ impl GameState {
     ///
     /// `Experience::level` is the wire's label verbatim -- `"Level 100"` --
     /// by the deliberate decision its own doc records.
-    fn level(&self) -> Option<u16> {
+    #[must_use]
+    pub fn level(&self) -> Option<u16> {
         let label = self.character.experience.level.as_deref()?;
         label
             .trim()

@@ -26,16 +26,15 @@
 //! the course is worked out from where the ship is each time it moves, and
 //! shown, until the ship lies at the port.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use hydra_map::{Navigator, Ocean, Sailing};
 use hydra_model::GameState;
 use hydra_model::state::ship::gear::Sail;
 use hydra_model::state::ship::{Aboard, aboard};
-use hydra_protocol::Frame;
-use hydra_session::{Event, Origin, SessionHandle, State};
-use tokio::sync::broadcast::Receiver;
-use tokio::sync::broadcast::error::RecvError;
+use hydra_session::ask::{Listener, Lost};
+use hydra_session::{Origin, SessionHandle};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -51,6 +50,7 @@ pub fn wind_known(state: &GameState) -> Option<u32> {
         .find(|spell| state.known_spells.knows(*spell) == Some(true))
 }
 
+pub mod survey;
 mod voyage;
 
 pub use voyage::Voyage;
@@ -68,10 +68,15 @@ pub const SHIPS: [&str; 6] = [
     "man",
 ];
 
-/// How long the game's answer to a line is waited for, and the longest a
-/// roundtime is.
+/// Whether a room's thing of the noun `noun` is a ship: `man o' war` is
+/// one noun of three words.
+fn a_ship(noun: &str) -> bool {
+    let noun = noun.to_lowercase();
+    SHIPS.contains(&noun.as_str()) || noun == "man o' war"
+}
+
+/// How long the game's answer to a line is waited for.
 const ANSWER_WAIT: Duration = Duration::from_secs(4);
-const LONGEST_ROUNDTIME: Duration = Duration::from_secs(20);
 const BEAT: Duration = Duration::from_millis(250);
 
 /// The most lines one making-ready sends before it gives up.
@@ -151,12 +156,6 @@ impl MakeReady {
             self.sent.look += 1;
             return Act::Send("look ocean".to_owned());
         }
-        // The ocean watched, so every move states the room: a voyage is
-        // steered by it.
-        if !state.ship.watched_ocean && self.sent.watch == 0 {
-            self.sent.watch += 1;
-            return Act::Send("watch ocean".to_owned());
-        }
         // At sea already: the game has shown open water and no pier since.
         let at_sea = state.ship.berth.is_none()
             && state
@@ -171,6 +170,12 @@ impl MakeReady {
         // wheel to the course, the anchor up, and then wind in the sail --
         // so the ship does not pull at its anchor the wrong way.
         if at_sea {
+            // The ocean watched, so every move states the room: a voyage is
+            // steered by it. The game will not watch it from a pier.
+            if !state.ship.watched_ocean && self.sent.watch == 0 {
+                self.sent.watch += 1;
+                return Act::Send("watch ocean".to_owned());
+            }
             return Act::Done;
         }
         if gear.gangplank_out != Some(false) && self.sent.gangplank < 2 {
@@ -216,31 +221,28 @@ impl MakeReady {
         })
     }
 
-    /// From the pier: up the gangplank when it is out, else toward the ship,
-    /// which puts it out. A gangplank the room shows is out, whatever the
-    /// gear has been told: a ship left at a pier in an earlier session has
-    /// its gangplank down and nothing has said so this one.
+    /// From the pier: onto the ship itself, by its link. A ship is boarded
+    /// so whether its gangplank is out or not, and a gangplank in the room
+    /// may be another ship's. The ship of the hull a handler last launched
+    /// is taken first, else the first ship the room shows.
     fn board(&mut self, state: &GameState) -> Act {
         if self.sent.board >= 4 {
             return Act::Stop("I could not get aboard.".to_owned());
         }
         self.sent.board += 1;
-        if state.ship.gear.gangplank_out != Some(false)
-            && state
-                .room
-                .objects
-                .iter()
-                .any(|thing| thing.noun == "gangplank")
-        {
-            return Act::Send("go gangplank".to_owned());
-        }
-        let ship = state
+        let ships: Vec<_> = state
             .room
             .objects
             .iter()
-            .find(|thing| SHIPS.contains(&thing.noun.as_str()));
-        match ship {
-            Some(ship) => Act::Send(format!("go {}", ship.noun)),
+            .filter(|thing| a_ship(&thing.noun))
+            .collect();
+        let launched = state.ship.launch.hull.and_then(|hull| {
+            ships
+                .iter()
+                .find(|thing| hull.to_lowercase().starts_with(&thing.noun.to_lowercase()))
+        });
+        match launched.or(ships.first()) {
+            Some(ship) => Act::Send(format!("go #{}", ship.id)),
             None => Act::Stop("there is no ship here to board.".to_owned()),
         }
     }
@@ -303,138 +305,86 @@ pub enum Sailed {
     Halted(String),
 }
 
-/// A session being sailed: its model kept up from the game's own frames.
-struct Runner<'a> {
-    handle: &'a SessionHandle,
-    stop: &'a CancellationToken,
-    state: GameState,
-    events: Receiver<Event>,
+/// A session being sailed: its model kept up from the game's own frames,
+/// and each line asked as the rest of travel asks one.
+struct Runner {
+    listener: Listener,
+    /// Where the wheel is turned when the game's answer named no way and
+    /// the model could not read it, with what the model held then: kept
+    /// until the model says something else of the wheel.
+    wheel: Option<(String, Option<String>)>,
 }
 
-/// What a wait heard.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Heard {
-    /// Nothing, in the time given, or nothing that matters.
-    Nothing,
-    /// A prompt: a chunk of the game's closed.
-    Prompt,
-    /// A line of travel's own went out: this one.
-    Sent(String),
+impl From<Lost> for Sailed {
+    fn from(lost: Lost) -> Self {
+        match lost {
+            Lost::Connection => Self::Lost,
+            Lost::Stopped => Self::Stopped,
+        }
+    }
 }
 
-impl Runner<'_> {
-    /// One of the game's events folded in, or `most` gone by with none.
-    async fn hold(&mut self, most: Duration) -> Result<Heard, Sailed> {
-        let event = tokio::select! {
-            biased;
-            () = self.stop.cancelled() => return Err(Sailed::Stopped),
-            event = self.events.recv() => event,
-            () = tokio::time::sleep(most) => return Ok(Heard::Nothing),
-        };
-        match event {
-            Ok(Event::Frame(frame)) => {
-                self.state.apply(&frame);
-                Ok(if matches!(*frame, Frame::Prompt { .. }) {
-                    Heard::Prompt
-                } else {
-                    Heard::Nothing
-                })
+impl Runner {
+    /// What the character knows, the wheel set where the game would not
+    /// say.
+    fn state(&self) -> Cow<'_, GameState> {
+        let state = self.listener.state();
+        match &self.wheel {
+            Some((wheel, held)) if state.ship.gear.wheel == *held => {
+                let mut state = state.clone();
+                state.ship.gear.wheel = Some(wheel.clone());
+                Cow::Owned(state)
             }
-            Ok(Event::Sent {
-                line,
-                origin: Origin::Travel,
-            }) => Ok(Heard::Sent(line)),
-            Ok(Event::StateChanged(State::Reconnecting | State::Closed))
-            | Err(RecvError::Closed) => Err(Sailed::Lost),
-            // Events were lost: the state is taken afresh.
-            Err(RecvError::Lagged(_)) => {
-                let (snapshot, fresh) = self.handle.join().await.ok_or(Sailed::Lost)?;
-                self.state = snapshot.state;
-                self.events = fresh;
-                Ok(Heard::Prompt)
-            }
-            Ok(_) => Ok(Heard::Nothing),
+            _ => Cow::Borrowed(state),
         }
     }
 
-    /// Until the roundtime the game stated is over.
-    async fn out_of_roundtime(&mut self) -> Result<(), Sailed> {
-        let by = Instant::now() + LONGEST_ROUNDTIME;
-        while self.state.in_roundtime() == Some(true) && Instant::now() < by {
-            // To the tick: whatever comes before it is folded, and looked at.
-            self.hold(
-                self.state
-                    .until_roundtime_over()
-                    .unwrap_or_default()
-                    .max(hydra_session::ask::TICK_SLACK)
-                    .min(by - Instant::now()),
-            )
-            .await?;
-        }
-        Ok(())
+    /// The game's word folded for `most`.
+    async fn hold(&mut self, most: Duration) -> Result<(), Sailed> {
+        Ok(self.listener.hold(most).await?)
     }
 
-    /// Send `line` once any roundtime is over, and wait for its own prompt
-    /// and then its roundtime.
+    /// Send `line` and take its whole answer: any roundtime over and the
+    /// game quiet first, the answer the lines up to the first prompt that
+    /// closes some, and whatever follows them closely.
     ///
-    /// **Its own prompt is the first after the line is seen to go out.** A
-    /// line is often sent on the word of a line of the game's, whose prompt
-    /// is still to come: taken for the answer, the model would be read
-    /// before the game had answered, and the line sent again.
+    /// **A prompt that closes nothing of its own is not the answer.** A
+    /// companion trotting in, a thought, someone leaving: each comes with
+    /// a prompt, and read as the answer the ship would be looked at before
+    /// the game had answered, and the line sent again.
     async fn send(&mut self, line: &str) -> Result<(), Sailed> {
-        self.out_of_roundtime().await?;
-        if self.stop.is_cancelled() {
-            return Err(Sailed::Stopped);
-        }
-        if !self.handle.write(line, Origin::Travel).await {
-            return Err(Sailed::Lost);
-        }
-        let answer_by = Instant::now() + ANSWER_WAIT;
-        let mut gone_out = false;
-        while Instant::now() < answer_by {
-            match self.hold(BEAT).await? {
-                Heard::Sent(sent) if sent.trim() == line.trim() => gone_out = true,
-                Heard::Prompt if gone_out => break,
-                _ => self.wheel_already_turned(line),
-            }
-        }
-        if self.not_the_captain() {
+        let reply = self.listener.ask(line, Origin::Travel, ANSWER_WAIT).await?;
+        let texts = reply.texts();
+        if texts
+            .iter()
+            .any(|text| text.contains("Only the Captain can begin your voyage"))
+        {
             return Err(Sailed::Halted(
                 "this is not your ship: only its captain can sail it.".to_owned(),
             ));
         }
-        self.out_of_roundtime().await
-    }
-
-    /// `[Only the Captain can begin your voyage.]`: the ship stood on is
-    /// another's, whatever it looks like.
-    fn not_the_captain(&self) -> bool {
-        self.state.open_chunk().lines().iter().any(|heard| {
-            heard
-                .text()
-                .contains("Only the Captain can begin your voyage")
-        })
+        self.wheel_already_turned(line, &texts);
+        self.listener.out_of_roundtime().await?;
+        Ok(())
     }
 
     /// `turn wheel <way>` answered with `The wooden wheel is already turned
     /// that way!`: the game names no way, so the model cannot read where
-    /// the wheel is from it. The way is the one just asked for, and the
-    /// model is told so, else the wheel would be turned again and again.
-    fn wheel_already_turned(&mut self, line: &str) {
+    /// the wheel is from it. The way is the one just asked for, and is kept
+    /// so, else the wheel would be turned again and again.
+    fn wheel_already_turned(&mut self, line: &str, texts: &[String]) {
         let Some(way) = line.trim().strip_prefix("turn wheel ") else {
             return;
         };
-        let already = self
-            .state
-            .open_chunk()
-            .lines()
+        if texts
             .iter()
-            .any(|heard| heard.text().ends_with("wheel is already turned that way!"));
-        if already {
-            self.state.ship.gear.wheel = Some(match way {
+            .any(|text| text.ends_with("wheel is already turned that way!"))
+        {
+            let wheel = match way {
                 "port" => "toward a port".to_owned(),
                 way => format!("to the {way}"),
-            });
+            };
+            self.wheel = Some((wheel, self.listener.state().ship.gear.wheel.clone()));
         }
     }
 }
@@ -467,17 +417,12 @@ pub async fn sail(
     mut shown: impl FnMut(Option<&[i64]>),
     mut told: impl FnMut(String),
 ) -> Sailed {
-    let Some((snapshot, events)) = handle.join().await else {
+    let Some(listener) = Listener::join(handle, stop.clone()).await else {
         return Sailed::Lost;
     };
-    if matches!(snapshot.lifecycle, State::Reconnecting | State::Closed) {
-        return Sailed::Lost;
-    }
     let mut runner = Runner {
-        handle,
-        stop,
-        state: snapshot.state,
-        events,
+        listener,
+        wheel: None,
     };
     let sailed = match helm {
         Helm::Hydra { wind } => voyage(&mut runner, ocean, goal, wind, &mut shown, &mut told).await,
@@ -544,7 +489,7 @@ fn guided(ocean: &Ocean, state: &GameState, at: Sailing, goal: i64, sailed: bool
 
 /// The course kept before a player who sails: nothing is sent.
 async fn guide(
-    runner: &mut Runner<'_>,
+    runner: &mut Runner,
     ocean: &Ocean,
     goal: i64,
     shown: &mut impl FnMut(Option<&[i64]>),
@@ -553,9 +498,9 @@ async fn guide(
     let mut last_shown: Vec<i64> = Vec::new();
     let mut sailed = false;
     for _ in 0..MOST_TURNS {
-        let at = navigator.fix(ocean, &runner.state);
+        let at = navigator.fix(ocean, &runner.state());
         sailed |= matches!(at, Sailing::At { .. });
-        match guided(ocean, &runner.state, at, goal, sailed) {
+        match guided(ocean, &runner.state(), at, goal, sailed) {
             Guided::Course(rooms) => {
                 if rooms != last_shown {
                     shown(Some(&rooms));
@@ -574,28 +519,36 @@ async fn guide(
 }
 
 async fn voyage(
-    runner: &mut Runner<'_>,
+    runner: &mut Runner,
     ocean: &Ocean,
     goal: i64,
     wind: bool,
     shown: &mut impl FnMut(Option<&[i64]>),
     told: &mut impl FnMut(String),
 ) -> Result<(), Sailed> {
-    let breeze = wind_known(&runner.state).filter(|_| wind);
+    let breeze = wind_known(&runner.state()).filter(|_| wind);
     let mut ready = MakeReady::new(breeze);
     // The course from the port, shown while the ship is made ready.
     let mut in_port = Navigator::default();
     let mut ready_shown: Vec<i64> = Vec::new();
+    // When wind was cast into the sail while making ready.
+    let mut breezed = None;
     for _ in 0..MOST_LINES {
-        let at = in_port.fix(ocean, &runner.state);
-        if let Guided::Course(rooms) = guided(ocean, &runner.state, at, goal, false)
+        let at = in_port.fix(ocean, &runner.state());
+        if let Guided::Course(rooms) = guided(ocean, &runner.state(), at, goal, false)
             && rooms != ready_shown
         {
             shown(Some(&rooms));
             ready_shown = rooms;
         }
-        match ready.next(&runner.state) {
-            Act::Send(line) => runner.send(&line).await?,
+        let act = ready.next(&runner.state());
+        match act {
+            Act::Send(line) => {
+                if line == "cast sail" {
+                    breezed = Some(Instant::now());
+                }
+                runner.send(&line).await?;
+            }
             Act::Wait => {
                 runner.hold(BEAT).await?;
             }
@@ -603,7 +556,10 @@ async fn voyage(
             Act::Stop(why) => return Err(Sailed::Halted(why)),
         }
     }
-    let began = Instant::now();
+    // The voyage's clock starts when the wind was cast, so the wind is
+    // counted from then and not from the anchor raised and the departure
+    // after it.
+    let began = breezed.unwrap_or_else(Instant::now);
     let mut navigator = Navigator::default();
     let mut voyage = Voyage::new(goal, breeze, 0);
     // Wind not called while making ready is called once under way.
@@ -612,9 +568,9 @@ async fn voyage(
     }
     let mut last_shown: Vec<i64> = Vec::new();
     for _ in 0..MOST_TURNS {
-        let at = navigator.fix(ocean, &runner.state);
+        let at = navigator.fix(ocean, &runner.state());
         let now = began.elapsed().as_secs();
-        let act = voyage.next(ocean, &runner.state, at, now);
+        let act = voyage.next(ocean, &runner.state(), at, now);
         for note in voyage.notes() {
             told(note);
         }
@@ -696,11 +652,6 @@ mod tests {
         on(&mut state, "Main Deck");
         assert_eq!(ready.next(&state), send("look ocean"));
         at_a_pier(&mut state);
-        assert_eq!(ready.next(&state), send("watch ocean"));
-        told(
-            &mut state,
-            &["You begin to watch the ocean waters surrounding the ship...."],
-        );
         assert_eq!(ready.next(&state), send("ship flag"));
         told(
             &mut state,
@@ -761,6 +712,12 @@ mod tests {
                 "Open waters: north, northwest",
             ],
         );
+        // Watched from open water: the game will not watch it from a pier.
+        assert_eq!(ready.next(&state), send("watch ocean"));
+        told(
+            &mut state,
+            &["You begin to watch the ocean waters surrounding the ship...."],
+        );
         assert_eq!(ready.next(&state), Act::Done);
     }
 
@@ -793,11 +750,6 @@ mod tests {
         let mut ready = MakeReady::new(None);
         assert_eq!(ready.next(&state), send("look ocean"));
         at_a_pier(&mut state);
-        assert_eq!(ready.next(&state), send("watch ocean"));
-        told(
-            &mut state,
-            &["You begin to watch the ocean waters surrounding the ship...."],
-        );
         assert_eq!(ready.next(&state), send("west"));
         on(&mut state, "Helm");
         assert_eq!(ready.next(&state), send("depart"));
@@ -816,11 +768,6 @@ mod tests {
         let mut ready = MakeReady::new(None);
         assert_eq!(ready.next(&state), send("look ocean"));
         at_a_pier(&mut state);
-        assert_eq!(ready.next(&state), send("watch ocean"));
-        told(
-            &mut state,
-            &["You begin to watch the ocean waters surrounding the ship...."],
-        );
         assert_eq!(ready.next(&state), send("ship flag white"));
         told(&mut state, &["Time until flag can be changed: 14 minutes"]);
         assert_eq!(ready.next(&state), send("down"));
@@ -849,11 +796,6 @@ mod tests {
         let mut ready = MakeReady::new(None);
         assert_eq!(ready.next(&state), send("look ocean"));
         at_a_pier(&mut state);
-        assert_eq!(ready.next(&state), send("watch ocean"));
-        told(
-            &mut state,
-            &["You begin to watch the ocean waters surrounding the ship...."],
-        );
         // The gangplank's state is not known: it is drawn in twice at most.
         assert_eq!(ready.next(&state), send("pull gangplank"));
         assert_eq!(ready.next(&state), send("pull gangplank"));
@@ -869,38 +811,41 @@ mod tests {
         assert_eq!(ready.next(&state), send("pull gangplank"));
     }
 
+    /// From the pier the ship itself is boarded, by its link: a gangplank in
+    /// the room is never taken, for it may be another ship's.
     #[test]
-    fn from_the_pier_the_ship_is_boarded_and_none_is_said_so() {
+    fn from_the_pier_the_ship_is_boarded_by_its_link() {
         let mut state = GameState::default();
         told(
             &mut state,
             &[
-                "<nav rm='7124001'/><streamWindow id='room' title='Room' subtitle=\" - North 'Haven Quay, Green Pier\" location='center' target='drop'/>",
-                "<component id='room objs'>You also see a <a exist=\"1\" noun=\"sloop\">shadowy black mistwood sloop</a>.</component>",
+                "<nav rm='7150106'/><streamWindow id='room' title='Room' subtitle=\" - Talon Isle, Docks\" location='center' target='drop'/>",
+                "<component id='room objs'>You also see a <a exist=\"2\" noun=\"gangplank\">willow gangplank</a> and a <a exist=\"1\" noun=\"sloop\">sloop</a>.</component>",
             ],
         );
-        let mut ready = MakeReady::new(None);
-        assert_eq!(ready.next(&state), send("go sloop"));
+        assert_eq!(MakeReady::new(None).next(&state), send("go #1"));
+        // A man o' war, one noun of three words.
+        let mut war = GameState::default();
         told(
-            &mut state,
-            &[
-                "As you approach the mistwood sloop you realize there is already a shadowy black mistwood gangplank deployed!",
-            ],
-        );
-        // The gangplank is out, but the room does not show it yet.
-        assert_eq!(ready.next(&state), send("go sloop"));
-        // A gangplank the room shows is taken, though nothing has said it
-        // is out: the ship was left at the pier by an earlier session.
-        let mut left = GameState::default();
-        told(
-            &mut left,
+            &mut war,
             &[
                 "<nav rm='7118240'/><streamWindow id='room' title='Room' subtitle=\" - Kraken's Fall, Fourth Pier\" location='center' target='drop'/>",
-                "<component id='room objs'>You also see a <a exist=\"2\" noun=\"gangplank\">slender gangplank</a> and a <a exist=\"1\" noun=\"sloop\">sloop</a>.</component>",
+                "<component id='room objs'>You also see a <a exist=\"2616403\" noun=\"man o' war\">man o' war</a>.</component>",
             ],
         );
-        assert_eq!(left.ship.gear.gangplank_out, None);
-        assert_eq!(MakeReady::new(None).next(&left), send("go gangplank"));
+        assert_eq!(MakeReady::new(None).next(&war), send("go #2616403"));
+        // Two ships: the hull a handler just launched.
+        let mut two = GameState::default();
+        told(
+            &mut two,
+            &[
+                "A dock handler says, \"You're about to launch your brigantine.  It'll cost about 7,500 silvers to get it ready.  I'll take silvers or a note.  Are you ready for adventure?\"",
+                "<nav rm='7118240'/><streamWindow id='room' title='Room' subtitle=\" - Kraken's Fall, Fourth Pier\" location='center' target='drop'/>",
+                "<component id='room objs'>You also see a <a exist=\"5\" noun=\"sloop\">sloop</a> and a <a exist=\"6\" noun=\"brigantine\">brigantine</a>.</component>",
+            ],
+        );
+        assert_eq!(two.ship.launch.hull, Some("Brigantine"));
+        assert_eq!(MakeReady::new(None).next(&two), send("go #6"));
         let mut bare = GameState::default();
         told(
             &mut bare,

@@ -345,6 +345,28 @@ impl Listener {
         Ok(())
     }
 
+    /// Fold what the game says until `done` holds of the state, or `most`
+    /// has gone by: whether it held. Seen as the frame that makes it hold
+    /// is folded, so the moment it came is known to the frame.
+    ///
+    /// # Errors
+    ///
+    /// The connection or the session went, or the stop was cancelled.
+    pub async fn hold_until_state(
+        &mut self,
+        most: Duration,
+        done: impl Fn(&GameState) -> bool,
+    ) -> Result<bool, Lost> {
+        let until = Instant::now() + most;
+        while Instant::now() < until {
+            if done(&self.state) {
+                return Ok(true);
+            }
+            self.hold_until(until).await?;
+        }
+        Ok(done(&self.state))
+    }
+
     /// Until the roundtime and cast roundtime the game stated are over, or
     /// [`LONGEST_ROUNDTIME`].
     ///

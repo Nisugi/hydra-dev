@@ -190,12 +190,10 @@ impl Navigator {
             .into_iter()
             .flatten()
             .max_by_key(|start| start.as_of);
-        // Aboard with nothing said yet: the ship lies where it was boarded.
-        latest.or(Some(Start {
-            place: Place::Pier(None),
-            as_of: ship.moves,
-            stated: false,
-        }))
+        // Aboard with nothing said at all, as after logging in on deck:
+        // nothing says the ship is in port, so it is lost until the game
+        // shows the water or the pier.
+        latest
     }
 
     /// The place a room seen from the deck is, when anything says.
@@ -337,6 +335,27 @@ mod tests {
         }
         assert!(state.ship.berth.is_none(), "no dock handler said");
         assert_eq!(Navigator::default().fix(ocean, &state), DOCKED);
+    }
+
+    /// Logged in on deck, nothing yet shown of the water or a pier: the
+    /// ship is lost, not taken to be in port.
+    #[test]
+    fn a_deck_logged_in_on_is_lost_until_the_water_is_shown() {
+        let ocean = ocean().as_ref().expect("the tables read");
+        let deck = BOARD
+            .lines()
+            .filter(|line| line.starts_with("<nav rm="))
+            .nth(1)
+            .expect("the deck");
+        let mut parser = Parser::new();
+        let mut state = GameState::default();
+        for line in [deck, "<prompt time=\"1\">&gt;</prompt>"] {
+            for frame in parser.parse_line(line) {
+                state.apply(&frame);
+            }
+        }
+        assert!(state.ship.boarded.is_none(), "not stepped aboard from land");
+        assert_eq!(Navigator::default().fix(ocean, &state), Sailing::Lost);
     }
 
     /// The same voyage with no room numbers shown: the port names the room

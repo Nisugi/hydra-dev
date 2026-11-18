@@ -451,6 +451,11 @@ fn passage(here: &Here, ocean: &'static Ocean, state: &GameState, what: &str) ->
             _ => ocean.port_of_pier_titled(&state.ship.berth.as_ref()?.pier),
         }?
     } else if let Some(port) = docked_at(ocean, state) {
+        // No other port will do, so a dock that cannot be walked to is no
+        // way: known before anything is spent or walked.
+        if let Some(handler) = port.handler.and_then(|uid| room_of(&here.map, uid)) {
+            steps(here.room, handler)?;
+        }
         port
     } else {
         ocean
