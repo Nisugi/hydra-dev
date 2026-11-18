@@ -61,12 +61,16 @@ pub(crate) trait CustomGeometry: Sized {
     fn inside(&self) -> Vec2;
 
     /// An inside now `inside`, its cells left their size: a window resized
-    /// while arranging.
+    /// while arranging. An inside smaller than the smallest window
+    /// ([`super::SMALLEST`]) is a minimized window's, not a size: nothing
+    /// is kept.
     fn keep(&mut self, inside: Vec2);
 
     /// Keep the cells to an inside now `inside` across, as the module says:
     /// scaled across, the bottom row kept to the bottom. Whether anything
-    /// moved.
+    /// moved. An inside smaller than the smallest window is a minimized
+    /// window's, not a size: nothing moves, so the window restored finds
+    /// its cells where they were.
     fn fit(&mut self, inside: Vec2) -> bool;
 }
 
@@ -174,10 +178,16 @@ impl CustomGeometry for Custom {
     }
 
     fn keep(&mut self, inside: Vec2) {
+        if !drawable(inside) {
+            return;
+        }
         self.inside = [inside.x, inside.y];
     }
 
     fn fit(&mut self, inside: Vec2) -> bool {
+        if !drawable(inside) {
+            return false;
+        }
         let [width, height] = self.inside;
         if (inside.x - width).abs() < TOUCHING && (inside.y - height).abs() < TOUCHING {
             return false;
@@ -195,6 +205,13 @@ impl CustomGeometry for Custom {
         self.inside = [inside.x, inside.y];
         true
     }
+}
+
+/// Whether `inside` is one a window can be drawn at: at least the smallest
+/// window. A minimized window's play area is nothing, and the insides it
+/// hands out are no size to keep cells to.
+fn drawable(inside: Vec2) -> bool {
+    inside.x >= super::SMALLEST.x && inside.y >= super::SMALLEST.y
 }
 
 /// A cell's place as the window measures it.

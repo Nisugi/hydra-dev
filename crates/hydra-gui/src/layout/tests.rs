@@ -161,11 +161,40 @@ fn a_resized_custom_window_keeps_its_cells_to_it() {
             at(150.0, LINE, 150.0, 100.0 - LINE),
         ]
     );
-    assert!(custom.fit(Vec2::new(30.0, 10.0)));
+    assert!(custom.fit(Vec2::new(130.0, 70.0)));
     for cell in &custom.cells {
         let rect = cell.rect();
         assert!(rect.width() >= 20.0 && rect.height() >= LINE, "{rect:?}");
     }
+}
+
+/// A minimized window hands its custom windows an inside of nothing. That
+/// is no size: the cells are neither fitted nor kept to it, so the window
+/// restored finds them where they were, not every one stretched to its
+/// bottom from a kept height of nothing.
+#[test]
+fn a_minimized_window_leaves_a_custom_windows_cells_where_they_were() {
+    let placed = |id, widget| Placed { id, widget };
+    let mut custom = Custom::rows(
+        "Loadout",
+        vec![
+            vec![placed(1, Widget::RightHand)],
+            vec![placed(2, Widget::Roundtime), placed(3, Widget::CastTime)],
+        ],
+        Vec2::new(200.0, 60.0).into(),
+    );
+    let before: Vec<Rect> = custom.cells.iter().map(Cell::rect).collect();
+    for nothing in [Vec2::ZERO, Vec2::new(-10.0, -4.0), Vec2::new(30.0, 10.0)] {
+        assert!(!custom.fit(nothing), "{nothing:?} moves nothing");
+        custom.keep(nothing);
+        assert_eq!(custom.inside(), Vec2::new(200.0, 60.0), "{nothing:?}");
+    }
+    assert!(
+        !custom.fit(Vec2::new(200.0, 60.0)),
+        "restored: nothing moves"
+    );
+    let after: Vec<Rect> = custom.cells.iter().map(Cell::rect).collect();
+    assert_eq!(after, before);
 }
 
 /// One file per character on every filesystem: its name in lower case,

@@ -126,7 +126,9 @@ fn a_cards_size_from_its_file_is_held() {
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).expect("its folder");
     let mut card = hydras();
-    card.keep(Vec2::new(-500.0, 84.0));
+    // Set whole, as a hand-edited file would have it: `keep` takes no
+    // size smaller than the smallest window.
+    card.inside = [-500.0, 84.0];
     hydra_board::card::save(&mut crate::store::Later::default(), &data, &card);
     crate::store::flush();
     assert_eq!(
