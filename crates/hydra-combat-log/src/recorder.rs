@@ -2,8 +2,8 @@
 //!
 //! The recorder holds a writing connection of its own and the ids it has
 //! handed out this hunt: the row of each creature by its `exist` id, and
-//! the last damaging attack on each, for crediting a death the room feed
-//! confirms later. Each chunk is one transaction.
+//! the last damaging attack and the last attack of any kind on each, for
+//! crediting a death the room feed confirms later. Each chunk is one transaction.
 //!
 //! # Kill credit
 //!
@@ -12,7 +12,14 @@
 //! | `crit` | a fatal crit on the hit: the killing blow itself |
 //! | `last_own_hit` | the room feed confirmed the death; the last damaging attack on it was ours |
 //! | `last_hit` | the same, but the last damaging attack was someone else's |
-//! | none | the death was confirmed with no damaging attack on record |
+//! | `last_own_attack` | no damaging attack on record; the last attack of any kind on it was ours |
+//! | `last_attack` | the same, but that attack was someone else's |
+//! | none | the death was confirmed with no attack on record |
+//!
+//! A damaging attack is one with a hit of more than no damage. An effect's
+//! tick with no owning cast, a bleed from a crit among them, is never the
+//! last damaging attack: the hit before it stands, so a creature that bleeds
+//! out is credited to whoever opened the wound.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -60,6 +67,8 @@ pub struct Recorder {
     /// The last damaging attack on each creature row: its id, and whether
     /// it was ours.
     last_hit: HashMap<i64, (i64, bool)>,
+    /// The last attack of any kind on each creature row, damaging or not.
+    last_attack: HashMap<i64, (i64, bool)>,
     /// The flares of ours on each creature this hunt, by creature row: a
     /// lasting effect's tick is ours only when one of these set it off.
     own_flares: HashMap<i64, HashSet<String>>,
@@ -107,6 +116,7 @@ impl Recorder {
             chunk_seq: 0,
             creatures: HashMap::new(),
             last_hit: HashMap::new(),
+            last_attack: HashMap::new(),
             own_flares: HashMap::new(),
             killed: HashSet::new(),
             gemstones: None,
@@ -162,6 +172,7 @@ impl Recorder {
         self.open_gear.clear();
         self.creatures.clear();
         self.last_hit.clear();
+        self.last_attack.clear();
         self.own_flares.clear();
         self.killed.clear();
         self.seq = 0;
@@ -369,6 +380,7 @@ impl Recorder {
             seq: &mut self.seq,
             creatures: &mut self.creatures,
             last_hit: &mut self.last_hit,
+            last_attack: &mut self.last_attack,
             own_flares: &mut self.own_flares,
             killed: &mut self.killed,
             attack_ids: Vec::new(),
@@ -455,6 +467,7 @@ struct ChunkWriter<'a> {
     seq: &'a mut i64,
     creatures: &'a mut HashMap<i64, i64>,
     last_hit: &'a mut HashMap<i64, (i64, bool)>,
+    last_attack: &'a mut HashMap<i64, (i64, bool)>,
     own_flares: &'a mut HashMap<i64, HashSet<String>>,
     killed: &'a mut HashSet<i64>,
     /// The attack row of each event, by its index in the chunk.
@@ -609,13 +622,17 @@ impl ChunkWriter<'_> {
         for (seq, hit) in event.hits.iter().enumerate() {
             self.hit(attack, None, own_target, seq + 1, hit)?;
         }
-        if let Some(creature) = own_target
-            && !event.hits.is_empty()
-        {
-            self.last_hit.insert(creature, (attack, event.is_ours()));
+        if let Some(creature) = own_target {
+            self.touched(
+                creature,
+                attack,
+                event.is_ours(),
+                &event.hits,
+                event.unowned,
+            );
         }
         for (seq, flare) in event.flares.iter().enumerate() {
-            let flare_id = self.flare(
+            let (flare_id, ours) = self.flare(
                 attack,
                 seq + 1,
                 flare,
@@ -635,19 +652,34 @@ impl ChunkWriter<'_> {
             for (hseq, hit) in flare.hits.iter().enumerate() {
                 self.hit(attack, Some(flare_id), target, hseq + 1, hit)?;
             }
-            if let Some(creature) = target
-                && !flare.hits.is_empty()
-            {
-                self.last_hit.insert(
+            if let Some(creature) = target {
+                self.touched(
                     creature,
-                    (
-                        attack,
-                        flare.is_ours() && event.flares_can_be_ours() && !event.inbound,
-                    ),
+                    attack,
+                    ours && !event.inbound,
+                    &flare.hits,
+                    event.unowned,
                 );
             }
         }
         Ok(())
+    }
+
+    /// An attack or flare that reached `creature`: always its last attack,
+    /// and its last damaging one when a hit did damage and the attack is not
+    /// an unowned tick.
+    fn touched(
+        &mut self,
+        creature: i64,
+        attack: i64,
+        ours: bool,
+        hits: &[hydra_model::state::combat::event::Hit],
+        unowned: bool,
+    ) {
+        self.last_attack.insert(creature, (attack, ours));
+        if !unowned && hits.iter().any(|h| h.damage > 0) {
+            self.last_hit.insert(creature, (attack, ours));
+        }
     }
 
     fn resolution(
@@ -687,7 +719,7 @@ impl ChunkWriter<'_> {
         swing_creature: Option<i64>,
         can_be_ours: bool,
         named: bool,
-    ) -> Result<i64, Error> {
+    ) -> Result<(i64, bool), Error> {
         let creature = match flare.target.as_ref().filter(|a| a.id.is_some()) {
             Some(actor) => self.creature(actor)?,
             None => swing_creature,
@@ -743,7 +775,7 @@ impl ChunkWriter<'_> {
                 flare_source(flare),
             ],
         )?;
-        Ok(self.tx.last_insert_rowid())
+        Ok((self.tx.last_insert_rowid(), ours))
     }
 
     fn hit(
@@ -784,13 +816,18 @@ impl ChunkWriter<'_> {
         if let (Some(creature), Some(crit)) = (creature, crit)
             && crit.fatal
         {
-            self.kill(creature, Some(attack), "crit")?;
+            self.kill(creature, Some(attack), Some("crit"))?;
         }
         Ok(())
     }
 
     /// A creature killed, once: the first word on it stands.
-    fn kill(&mut self, creature: i64, attack: Option<i64>, credit: &str) -> Result<(), Error> {
+    fn kill(
+        &mut self,
+        creature: i64,
+        attack: Option<i64>,
+        credit: Option<&str>,
+    ) -> Result<(), Error> {
         if self.killed.contains(&creature) {
             return Ok(());
         }
@@ -928,10 +965,19 @@ impl ChunkWriter<'_> {
                 let Some(row) = self.creature(creature)? else {
                     return Ok(());
                 };
-                match self.last_hit.get(&row).copied() {
-                    Some((attack, true)) => self.kill(row, Some(attack), "last_own_hit"),
-                    Some((attack, false)) => self.kill(row, Some(attack), "last_hit"),
-                    None => self.kill(row, None, "window"),
+                match (
+                    self.last_hit.get(&row).copied(),
+                    self.last_attack.get(&row).copied(),
+                ) {
+                    (Some((attack, true)), _) => self.kill(row, Some(attack), Some("last_own_hit")),
+                    (Some((attack, false)), _) => self.kill(row, Some(attack), Some("last_hit")),
+                    (None, Some((attack, true))) => {
+                        self.kill(row, Some(attack), Some("last_own_attack"))
+                    }
+                    (None, Some((attack, false))) => {
+                        self.kill(row, Some(attack), Some("last_attack"))
+                    }
+                    (None, None) => self.kill(row, None, None),
                 }
             }
         }

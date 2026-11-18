@@ -782,3 +782,120 @@ fn effects_are_kept_as_intervals_over_the_hunt() {
         "{text}"
     );
 }
+
+mod room_feed_deaths {
+    use super::{Scratch, count, who};
+    use hydra_combat_log::Recorder;
+    use hydra_ledger::Ledger;
+    use hydra_model::state::combat::event::{AttackEvent, ChunkFacts, EventTarget, Fact, Hit};
+    use hydra_model::state::combat::target::Actor;
+
+    fn rat() -> Actor {
+        Actor {
+            id: Some(4242),
+            noun: Some("rat".to_owned()),
+            name: "a giant rat".to_owned(),
+        }
+    }
+
+    fn attack(name: &str, damage: &[u32]) -> AttackEvent {
+        let mut event = AttackEvent::default();
+        name.clone_into(&mut event.name);
+        event.target = EventTarget::Creature(rat());
+        event.hits = damage
+            .iter()
+            .enumerate()
+            .map(|(line, &damage)| Hit {
+                damage,
+                crit: None,
+                line,
+            })
+            .collect();
+        event
+    }
+
+    /// Each chunk recorded in turn, then the room feed's death: the kill's
+    /// credit and whether its attack is ours.
+    fn credit_after(test: &str, chunks: Vec<Vec<AttackEvent>>) -> (Option<String>, i64) {
+        let dir =
+            std::env::temp_dir().join(format!("hydra-combat-log-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _scratch = Scratch(dir.clone());
+        let ledger = Ledger::open(Ledger::path_in(&dir)).expect("a ledger");
+        let mut recorder = Recorder::open(&ledger, who()).expect("a recorder");
+        let mut at = 1_000_000;
+        for events in chunks {
+            let facts = ChunkFacts {
+                events,
+                ..ChunkFacts::default()
+            };
+            recorder.record(&facts, at).expect("recorded");
+            at += 1;
+        }
+        let dead = ChunkFacts {
+            facts: vec![Fact::Dead { creature: rat() }],
+            ..ChunkFacts::default()
+        };
+        recorder.record(&dead, at).expect("recorded");
+        recorder.close().expect("closed");
+        let credit = ledger
+            .reader()
+            .expect("a reader")
+            .connection()
+            .query_row(
+                "SELECT kill_credit FROM creatures WHERE killed_at IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .expect("one creature killed");
+        let ours = count(
+            &ledger,
+            "SELECT COUNT(*) FROM creatures c JOIN attacks a ON a.id = c.killed_by_attack_id
+             WHERE a.ours = 1",
+        );
+        (credit, ours)
+    }
+
+    #[test]
+    fn a_bleed_out_is_credited_to_the_hit_that_opened_the_wound() {
+        let mut bleed = attack("bleed", &[4]);
+        bleed.unowned = true;
+        let (credit, ours) = credit_after(
+            "bleed-out",
+            vec![vec![attack("hamstring", &[30])], vec![bleed]],
+        );
+        assert_eq!(credit.as_deref(), Some("last_own_hit"));
+        assert_eq!(ours, 1, "the hamstring, not the tick");
+    }
+
+    #[test]
+    fn a_kill_with_no_damage_on_record_goes_to_the_last_attack() {
+        let (credit, ours) = credit_after("no-damage", vec![vec![attack("tremors", &[])]]);
+        assert_eq!(credit.as_deref(), Some("last_own_attack"));
+        assert_eq!(ours, 1);
+    }
+
+    #[test]
+    fn a_swing_that_did_no_damage_takes_no_kill_from_one_that_did() {
+        let mut blocked = attack("attack", &[0]);
+        blocked.foreign_caster = true;
+        blocked.attacker = Some(Actor {
+            id: Some(-7),
+            noun: None,
+            name: "Someone".to_owned(),
+        });
+        let (credit, ours) = credit_after(
+            "no-damage-swing",
+            vec![vec![attack("attack", &[50])], vec![blocked]],
+        );
+        assert_eq!(credit.as_deref(), Some("last_own_hit"));
+        assert_eq!(ours, 1);
+    }
+
+    #[test]
+    fn a_death_with_no_attack_on_record_carries_no_credit() {
+        let (credit, ours) = credit_after("no-attack", vec![]);
+        assert_eq!(credit, None);
+        assert_eq!(ours, 0);
+    }
+}
