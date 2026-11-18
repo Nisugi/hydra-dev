@@ -1419,7 +1419,7 @@ dependencies = [
 [[package]]
 name = "ecolor"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 dependencies = [
  "bytemuck",
  "emath",
@@ -1428,7 +1428,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1463,7 +1463,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 dependencies = [
  "accesskit",
  "ahash",
@@ -1481,7 +1481,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1500,7 +1500,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 dependencies = [
  "arboard",
  "bytemuck",
@@ -1520,7 +1520,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 dependencies = [
  "bytemuck",
  "egui",
@@ -1534,7 +1534,7 @@ dependencies = [
 [[package]]
 name = "egui_kittest"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 dependencies = [
  "dify",
  "eframe",
@@ -1580,7 +1580,7 @@ dependencies = [
 [[package]]
 name = "emath"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 dependencies = [
  "bytemuck",
 ]
@@ -1673,7 +1673,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1697,7 +1697,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.35.0"
-source = "git+https://github.com/Nisugi/egui.git?rev=8060c25352e8a4f0ab943b28e1a159e5c15bd7a8#8060c25352e8a4f0ab943b28e1a159e5c15bd7a8"
+source = "git+https://github.com/Nisugi/egui.git?rev=4f8ef5cb258545d288e28bc566f0ccb9215ceec7#4f8ef5cb258545d288e28bc566f0ccb9215ceec7"
 
 [[package]]
 name = "equivalent"
@@ -2457,7 +2457,7 @@ dependencies = [
 [[package]]
 name = "gs_base"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#8e76bc747a34391ea907d5067493b2628bb3cf9e"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#6388a6741df2f63b411011ed00504bdeb9c8ab17"
 dependencies = [
  "anyhow",
  "dirs",
@@ -2471,7 +2471,7 @@ dependencies = [
 [[package]]
 name = "gs_puppet"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#8e76bc747a34391ea907d5067493b2628bb3cf9e"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#6388a6741df2f63b411011ed00504bdeb9c8ab17"
 dependencies = [
  "ruzstd",
  "serde",
@@ -2481,7 +2481,7 @@ dependencies = [
 [[package]]
 name = "gs_render"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#8e76bc747a34391ea907d5067493b2628bb3cf9e"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#6388a6741df2f63b411011ed00504bdeb9c8ab17"
 dependencies = [
  "bytemuck",
  "egui",
@@ -3510,7 +3510,7 @@ dependencies = [
 [[package]]
 name = "injury_doll"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#8e76bc747a34391ea907d5067493b2628bb3cf9e"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#6388a6741df2f63b411011ed00504bdeb9c8ab17"
 dependencies = [
  "egui",
  "gs_base",
@@ -7196,7 +7196,7 @@ dependencies = [
 [[package]]
 name = "vellum_light"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#8e76bc747a34391ea907d5067493b2628bb3cf9e"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#6388a6741df2f63b411011ed00504bdeb9c8ab17"
 
 [[package]]
 name = "version-compare"
