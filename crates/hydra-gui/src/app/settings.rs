@@ -158,7 +158,9 @@ impl App {
             .pages(&self.themes.names(), self.theme_problem.as_deref());
         hydra_board::lookout::with_trigger_row(&mut own, &self.sessions.highlights());
         let pictures = self.pictures();
-        if self.font_names.is_none() {
+        // Asked each frame until the computer's fonts are read, which no
+        // frame waits for; kept once they are.
+        if self.font_names.as_ref().is_none_or(|names| !names.complete) {
             self.font_names = Some(self.fonts.names());
         }
         let icons = self.icon_folder(std::time::Instant::now());

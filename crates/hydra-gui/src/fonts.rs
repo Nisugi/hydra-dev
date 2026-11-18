@@ -82,6 +82,9 @@ pub(crate) struct Names {
     pub(crate) folder: Vec<String>,
     /// The computer's, by family.
     pub(crate) system: Vec<String>,
+    /// Whether the computer's are all here: `false` while they are still
+    /// being read, and `system` is empty.
+    pub(crate) complete: bool,
 }
 
 impl Names {
@@ -139,7 +142,11 @@ pub(crate) fn picker(
 pub(crate) struct Fonts {
     /// The data folder's `fonts`.
     folder: PathBuf,
-    /// The computer's fonts, once looked for.
+    /// The computer's fonts being read on a thread of their own: every
+    /// file in its font folders opened and parsed, seconds where many are
+    /// installed.
+    reading: Option<std::thread::JoinHandle<fontdb::Database>>,
+    /// The computer's fonts, once read.
     system: Option<fontdb::Database>,
     /// The fonts and the fallbacks last given to egui.
     given: Option<(Vec<String>, Vec<String>)>,
@@ -156,21 +163,42 @@ impl std::fmt::Debug for Fonts {
     }
 }
 
+/// The computer's fonts, read here and now.
+fn read_system() -> fontdb::Database {
+    let mut database = fontdb::Database::new();
+    database.load_system_fonts();
+    database
+}
+
 impl Fonts {
-    /// Fonts found in `data`'s `fonts`, and on the computer.
+    /// Fonts found in `data`'s `fonts`, and on the computer: the computer's
+    /// begun reading now, so no window waits for them.
     pub(crate) fn new(data: &Path) -> Self {
+        // With no thread to be had, they are read when first wanted.
+        let reading = std::thread::Builder::new()
+            .name("hydra-fonts".to_owned())
+            .spawn(read_system)
+            .ok();
         Self {
             folder: data.join("fonts"),
+            reading,
             ..Self::default()
         }
     }
 
     /// The fonts in the folder, by stem, and the computer's, by family:
-    /// what a theme may name.
+    /// what a theme may name. Never waits: while the computer's are still
+    /// being read, the folder's alone, said not complete.
     pub(crate) fn names(&mut self) -> Names {
         let folder = files(&self.folder).into_keys().collect();
-        let mut families: Vec<String> = self
-            .system()
+        let Some(database) = self.system_if_read() else {
+            return Names {
+                folder,
+                system: Vec::new(),
+                complete: false,
+            };
+        };
+        let mut families: Vec<String> = database
             .faces()
             .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
             .collect();
@@ -179,16 +207,34 @@ impl Fonts {
         Names {
             folder,
             system: families,
+            complete: true,
         }
     }
 
-    /// The computer's fonts, looked for the first time they are wanted.
+    /// The computer's fonts once they are read; `None` while they are
+    /// still being read.
+    fn system_if_read(&mut self) -> Option<&fontdb::Database> {
+        if self
+            .reading
+            .as_ref()
+            .is_none_or(std::thread::JoinHandle::is_finished)
+        {
+            self.system();
+        }
+        self.system.as_ref()
+    }
+
+    /// The computer's fonts, waited for if they are still being read, and
+    /// read here if they were never begun.
     fn system(&mut self) -> &fontdb::Database {
-        self.system.get_or_insert_with(|| {
-            let mut database = fontdb::Database::new();
-            database.load_system_fonts();
-            database
-        })
+        if self.system.is_none() {
+            let database = match self.reading.take() {
+                Some(reading) => reading.join().unwrap_or_default(),
+                None => read_system(),
+            };
+            self.system = Some(database);
+        }
+        self.system.get_or_insert_with(fontdb::Database::new)
     }
 
     /// Give egui the fonts `kinds` name -- Hydra's theme's and each
@@ -341,6 +387,29 @@ mod tests {
                 "{family:?}"
             );
         }
+    }
+
+    /// The names never wait on the computer's fonts: while they are being
+    /// read, the folder's alone, not complete; once read, every one, the
+    /// same each time asked.
+    #[test]
+    fn the_names_never_wait_for_the_computers_fonts() {
+        let data = std::env::temp_dir().join(format!("hydra-fonts-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(data.join("fonts")).expect("made");
+        std::fs::write(data.join("fonts").join("Mine.ttf"), b"").expect("written");
+        let mut fonts = Fonts::new(&data);
+        let early = fonts.names();
+        assert_eq!(early.folder, ["Mine"]);
+        if !early.complete {
+            assert!(early.system.is_empty(), "none until all are read");
+        }
+        let _ = fonts.system();
+        let read = fonts.names();
+        assert!(read.complete);
+        assert_eq!(read.folder, ["Mine"]);
+        assert_eq!(fonts.names().system, read.system);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     /// A file that is not a font is refused, and a name nothing knows is
