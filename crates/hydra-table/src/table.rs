@@ -403,9 +403,13 @@ impl Table {
                 return self.settings(&character);
             }
             HubRequest::Change(change) => {
-                let done = crate::pages::apply(&self.dir, &change);
-                if let Some(symbols) = done.symbols {
+                let mut done = crate::pages::apply(&self.dir, &change);
+                if let Some(symbols) = done.symbols.take() {
                     self.new_symbols(&change.character, symbols).await;
+                }
+                if change.page == crate::pages::LOG && change.key == crate::pages::RECORD_SESSIONS {
+                    let now = self.record_now(&change.character).await;
+                    done.said = format!("{} {now}", done.said);
                 }
                 let failed = self.settings(&change.character);
                 return if failed.is_empty() { done.said } else { failed };
@@ -517,6 +521,57 @@ impl Table {
                 format!("Starting {character}.")
             }
             Err(e) => e,
+        }
+    }
+
+    /// `character` (`GAME:Name`) recorded, or not, as its Record switch now
+    /// says, at once while it plays: a session log opened on the running
+    /// session, or its own put on disk and stopped. What became of it.
+    async fn record_now(&self, character: &str) -> String {
+        let Some((game, name)) = character.split_once(':') else {
+            return String::new();
+        };
+        let wanted = crate::pages::log_settings(&self.dir, character)
+            .record_sessions
+            .unwrap_or_else(hydra_board::records_by_default);
+        let playing = {
+            let host = self.host.lock().await;
+            host.sessions()
+                .find(|(_, hosted)| {
+                    hosted.is_running()
+                        && hosted.who.game.eq_ignore_ascii_case(game)
+                        && hosted.who.character.eq_ignore_ascii_case(name)
+                })
+                .map(|(id, hosted)| (id, hosted.handle.clone()))
+        };
+        let Some((id, handle)) = playing else {
+            return "From its next login.".to_owned();
+        };
+        if !wanted {
+            return match handle.record(None).await {
+                Some(path) => format!("Recording stopped: {} saved.", path.display()),
+                None => "Nothing was being recorded.".to_owned(),
+            };
+        }
+        if let Some(path) = handle.save_recording().await {
+            return format!("Already recording: {}.", path.display());
+        }
+        let login = self
+            .started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&id)
+            .map(|started| started.login.clone());
+        let Some(login) = login else {
+            return "From its next login.".to_owned();
+        };
+        let sink = match crate::session::recording(&login) {
+            Ok(sink) => sink,
+            Err(why) => return format!("Not recording: {why}."),
+        };
+        match handle.record(Some(sink)).await {
+            Some(path) => format!("Recording from now: {}.", path.display()),
+            None => "Not recording: the session has ended.".to_owned(),
         }
     }
 

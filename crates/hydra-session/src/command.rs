@@ -156,6 +156,14 @@ pub(crate) enum Inbox {
     /// Hand the recording to disk now, saying where its wire went: `None`
     /// when the session records nothing.
     SaveRecording(oneshot::Sender<Option<std::path::PathBuf>>),
+    /// Record to this sink from now, or, with none, stop recording, the
+    /// file put on disk. Says where the wire goes or went: `None` when
+    /// nothing was recorded and nothing is to be.
+    Record {
+        /// Boxed: a recorder is large beside every other message.
+        sink: Option<Box<hydra_net::SessionSink>>,
+        reply: oneshot::Sender<Option<std::path::PathBuf>>,
+    },
     /// Hand back what the session holds, and every event from just after.
     Join(oneshot::Sender<(Snapshot, broadcast::Receiver<Event>)>),
     /// Drop every command still waiting to be sent, saying how many.
@@ -985,6 +993,23 @@ impl SessionHandle {
     pub async fn save_recording(&self) -> Option<std::path::PathBuf> {
         let (reply, answer) = oneshot::channel();
         self.commands.send(Inbox::SaveRecording(reply)).await.ok()?;
+        answer.await.ok().flatten()
+    }
+
+    /// Record to `sink` from now, across every connection after, or with
+    /// `None` stop recording, what was recorded put on disk. A session
+    /// already recording keeps its own file and `sink` is dropped. Where
+    /// the wire goes, or went when stopped; `None` when nothing was
+    /// recorded and nothing is to be, or the session has ended.
+    pub async fn record(&self, sink: Option<hydra_net::SessionSink>) -> Option<std::path::PathBuf> {
+        let (reply, answer) = oneshot::channel();
+        self.commands
+            .send(Inbox::Record {
+                sink: sink.map(Box::new),
+                reply,
+            })
+            .await
+            .ok()?;
         answer.await.ok().flatten()
     }
 

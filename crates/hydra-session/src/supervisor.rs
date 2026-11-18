@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 use crate::actor::SessionActor;
 use crate::command::{COMMAND_CHANNEL_BOUND, Farewell, Inbox, Outcome, SessionHandle, Snapshot};
 use crate::event::{EVENT_CHANNEL_BOUND, Event};
-use crate::lifecycle::{GenerationCell, State};
+use crate::lifecycle::{Generation, GenerationCell, State};
 
 /// The backoff ladder, in seconds: climbs, then holds at the last rung.
 const BACKOFF_SECONDS: &[u64] = &[1, 2, 5, 10, 30];
@@ -411,12 +411,9 @@ impl<C: Connector> SupervisedSession<C> {
                 connected = &mut connecting => return Some(connected),
                 message = self.commands.recv(), if asking => match message {
                     Some(message) => {
-                        let snapshot = || Snapshot {
-                            state: self.state.clone(),
-                            lifecycle: self.lifecycle,
-                            generation: self.generation.get(),
-                        };
-                        if answer_between(message, &snapshot, &self.events) {
+                        let snapshot =
+                            || Self::snapshot_of(&self.state, self.lifecycle, self.generation.get());
+                        if answer_between(message, &snapshot, &self.events, &mut self.sink) {
                             return None;
                         }
                     }
@@ -463,7 +460,9 @@ impl<C: Connector> SupervisedSession<C> {
                     // Every handle is gone; nothing more will be asked.
                     None => return true,
                     Some(message) => {
-                        if answer_between(message, &|| self.snapshot(), &self.events) {
+                        let snapshot =
+                            || Self::snapshot_of(&self.state, self.lifecycle, self.generation.get());
+                        if answer_between(message, &snapshot, &self.events, &mut self.sink) {
                             return false;
                         }
                     }
@@ -472,11 +471,13 @@ impl<C: Connector> SupervisedSession<C> {
         }
     }
 
-    fn snapshot(&self) -> Snapshot {
+    /// What a handle joining now is handed: taken from the fields, so it
+    /// can be made while another field is borrowed.
+    fn snapshot_of(state: &GameState, lifecycle: State, generation: Generation) -> Snapshot {
         Snapshot {
-            state: self.state.clone(),
-            lifecycle: self.lifecycle,
-            generation: self.generation.get(),
+            state: state.clone(),
+            lifecycle,
+            generation,
         }
     }
 
@@ -496,13 +497,7 @@ impl<C: Connector> SupervisedSession<C> {
         // it, not the threads the other characters play on. Counted until it
         // has, so Hydra waits for it before it exits.
         if let Some(sink) = self.sink.take() {
-            let live = hydra_net::behind::Live::new();
-            let _ = std::thread::Builder::new()
-                .name("hydra-recording".to_owned())
-                .spawn(move || {
-                    let _live = live;
-                    drop(sink);
-                });
+            close_recording(sink);
         }
         SupervisedEnd {
             stopped_because,
@@ -526,13 +521,52 @@ impl<C: Connector> SupervisedSession<C> {
     }
 }
 
+/// A recording finished on a thread of its own: a stalled disk holds it,
+/// not the threads the other characters play on. Counted until it has, so
+/// Hydra waits for it before it exits.
+pub(crate) fn close_recording(sink: SessionSink) {
+    let live = hydra_net::behind::Live::new();
+    let _ = std::thread::Builder::new()
+        .name("hydra-recording".to_owned())
+        .spawn(move || {
+            let _live = live;
+            drop(sink);
+        });
+}
+
+/// `recording` recording to `sink` from now, or, with none, stopped and
+/// put on disk. A recording already going keeps its own file, and `sink`
+/// is closed unused. Where the wire goes or went.
+pub(crate) fn record_to(
+    recording: &mut Option<SessionSink>,
+    sink: Option<SessionSink>,
+) -> Option<std::path::PathBuf> {
+    if let Some(sink) = sink {
+        if recording.is_some() {
+            close_recording(sink);
+        } else {
+            *recording = Some(sink);
+        }
+        return recording
+            .as_ref()
+            .map(|sink| sink.bytes_path().to_path_buf());
+    }
+    let mut stopped = recording.take()?;
+    let _ = stopped.hand_over();
+    let path = stopped.bytes_path().to_path_buf();
+    close_recording(stopped);
+    Some(path)
+}
+
 /// Answer `message` while there is no connection: a command is told so, a
 /// line of Lich's is not written, what is known is given, and a quit is
-/// unsent. `true` when it was a quit, and the session is to stop.
+/// unsent. A recording started or stopped is kept in `recording` for the
+/// next connection. `true` when it was a quit, and the session is to stop.
 fn answer_between(
     message: Inbox,
     snapshot: &dyn Fn() -> Snapshot,
     events: &broadcast::Sender<Event>,
+    recording: &mut Option<SessionSink>,
 ) -> bool {
     match message {
         Inbox::Command(envelope) => {
@@ -548,6 +582,9 @@ fn answer_between(
         // No connection, so nothing is being recorded.
         Inbox::SaveRecording(reply) => {
             let _ = reply.send(None);
+        }
+        Inbox::Record { sink, reply } => {
+            let _ = reply.send(record_to(recording, sink.map(|sink| *sink)));
         }
         Inbox::Join(reply) => {
             let _ = reply.send((snapshot(), events.subscribe()));

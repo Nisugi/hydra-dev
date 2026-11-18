@@ -74,7 +74,7 @@ const MACROS_TABLE: &str = "macros";
 /// The *Logs* page's key for whether the log is kept at all.
 const PLAYER_LOG: &str = "player_log";
 /// The *Logs* page's key for whether sessions are recorded to `.bytes`.
-const RECORD_SESSIONS: &str = "record_sessions";
+pub(crate) const RECORD_SESSIONS: &str = "record_sessions";
 /// The *Player log* page's key for how old days are kept.
 const ARCHIVE: &str = "archive";
 /// The *Player log* page's key for how many days are kept.
@@ -244,7 +244,7 @@ fn rewards_page(dir: &Path) -> Page {
         row(
             "claim",
             "Claim the login reward",
-            "Log in for the game's daily login reward for a character that has not had it, at the              time below. Hydra logs in only when it is running: at that time, or, if it was started              after it, once nothing has been connected through it for ten minutes. An account with              a character connected through Hydra is left alone, and tried again until the game's              day (midnight Eastern) turns. Every character on the roster whose account has a kept              password is claimed for. A character played in another program on the same account              is not seen: choose a time you are not playing, or list it below.",
+            "Log in for the game's daily login reward for a character that has not had it, at the              time below. Hydra logs in only when it is running: at that time, or, if it was started              after it, once no character has connected or disconnected through it for five minutes. An account with              a character connected through Hydra is left alone, and tried again until the game's              day (midnight Eastern) turns. Every character on the roster whose account has a kept              password is claimed for. A character played in another program on the same account              is not seen: choose a time you are not playing, or list it below.",
             RowKind::Toggle,
             Value::On(login),
             login,
@@ -1136,8 +1136,9 @@ fn log_rows(log: &LogSettings, character: &str, recording: &Recording) -> Vec<Ro
         "Record sessions",
         "Write each of this character's sessions, the raw game stream, to a .bytes file in \
          the logs folder, for hydra import to read back. Unset, on in a development build \
-         and off in a release, and HYDRA_RECORD=1 or 0 overrides either. Takes effect the \
-         next time the character logs in.",
+         and off in a release, and HYDRA_RECORD=1 or 0 overrides either. Takes effect at \
+         once while the character plays: turned on, a new file starts from now; turned \
+         off, the file is saved and closed.",
         log.record_sessions,
         hydra_board::records_by_default(),
     );
@@ -1665,11 +1666,9 @@ fn log_change(log: &mut LogSettings, key: &str, to: Option<&str>) -> Result<Stri
         RECORD_SESSIONS => {
             log.record_sessions = switch(key, to)?;
             match log.record_sessions {
-                Some(true) => "Sessions are recorded, from the next login.".to_owned(),
-                Some(false) => "Sessions are not recorded, from the next login.".to_owned(),
-                None => {
-                    "Sessions are recorded as the build has it, from the next login.".to_owned()
-                }
+                Some(true) => "Sessions are recorded.".to_owned(),
+                Some(false) => "Sessions are not recorded.".to_owned(),
+                None => "Sessions are recorded as the build has it.".to_owned(),
             }
         }
         PLAYER_LOG => {
@@ -2283,7 +2282,7 @@ mod tests {
             "The player log is not kept, from the next login."
         );
         let done = apply(&dir, &change(LOG, RECORD_SESSIONS, Some("on")));
-        assert_eq!(done.said, "Sessions are recorded, from the next login.");
+        assert_eq!(done.said, "Sessions are recorded.");
         assert_eq!(log_settings(&dir, "GS3:Ashryn").record_sessions, Some(true));
         assert_eq!(log_settings(&dir, "GS3:Ashryn").kept, Some(false));
         let pages = super::pages(&dir, "GS3:Ashryn").expect("pages");

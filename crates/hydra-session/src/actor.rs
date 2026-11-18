@@ -654,6 +654,12 @@ impl<S: ByteSource> SessionActor<S> {
             Inbox::SaveRecording(reply) => {
                 let _ = reply.send(self.save_recording());
             }
+            Inbox::Record { sink, reply } => {
+                let _ = reply.send(crate::supervisor::record_to(
+                    &mut self.sink,
+                    sink.map(|sink| *sink),
+                ));
+            }
             // The frames are this actor's to publish, so a stream taken here
             // starts exactly after the snapshot.
             Inbox::Join(reply) => {

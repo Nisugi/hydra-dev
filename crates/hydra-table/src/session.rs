@@ -11,6 +11,33 @@ use hydra_session::player_log::feed::LogSettings;
 use hydra_session::player_log::{Capture, archive, retention, writer};
 use std::sync::Arc;
 
+/// A session log for `login`, opened now in today's folder of the logs,
+/// its account's name kept out of it: at login, or when its Record switch
+/// is turned on while it plays.
+///
+/// # Errors
+///
+/// The session log could not be made.
+pub fn recording(login: &Login) -> Result<SessionSink, String> {
+    let mut redactions = Redactions::new();
+    redactions.account_of(&login.account, &login.character);
+    let dir = hydra_net::log_dir().join(hydra_net::date_dir());
+    let sink = SessionSink::create(
+        &dir,
+        &format!("{}_{}", login.game_code, login.character),
+        &hydra_net::file_stamp(),
+        redactions,
+    )
+    .map_err(|e| format!("cannot open the session log in {}: {e}", dir.display()))?;
+    eprintln!(
+        "[hydra] recording {} on {} in {}",
+        login.character,
+        login.game_code,
+        dir.display()
+    );
+    Ok(sink)
+}
+
 /// A supervised session for `login` with `password`, not yet running: its
 /// session log open while sessions are recorded (`hydra_board::
 /// records_sessions`: on in a development build, the hub's Record switch,
@@ -43,23 +70,7 @@ pub fn supervised_with(
         .record_sessions
         .unwrap_or_else(hydra_board::records_by_default)
     {
-        let mut redactions = Redactions::new();
-        redactions.account_of(&login.account, &login.character);
-        let dir = hydra_net::log_dir().join(hydra_net::date_dir());
-        let sink = SessionSink::create(
-            &dir,
-            &format!("{}_{}", login.game_code, login.character),
-            &hydra_net::file_stamp(),
-            redactions,
-        )
-        .map_err(|e| format!("cannot open the session log in {}: {e}", dir.display()))?;
-        eprintln!(
-            "[hydra] recording {} on {} in {}",
-            login.character,
-            login.game_code,
-            dir.display()
-        );
-        session = session.with_sink(sink);
+        session = session.with_sink(recording(login)?);
     }
     if let Some(crit) = crit {
         session = session.with_crit_tables(crit);
